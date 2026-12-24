@@ -1,0 +1,222 @@
+import { deadline } from "./management";
+import type { ZodType } from "zod";
+import {
+  detailSchema,
+  healthSchema,
+  jobSchema,
+  jobsSchema,
+  librarySchema,
+  projectList,
+  readingSchema,
+  sessionSchema,
+  workspaceSchema,
+} from "./contracts";
+
+const problems: Record<string, string> = {
+  bad_invite: "邀请码不正确。可直接在访达中双击拾知，或重新复制备用邀请码。",
+  scan_consent_required: "请先选择位置并打开扫描开关。",
+  login_required: "登录已过期，请重新登录。",
+  rate_limited: "尝试过多，请稍等一分钟再试。",
+  invalid_input: "请检查输入的内容。",
+  invalid_origin: "请从本机拾知页面打开。",
+  configuration: "请用本机启动入口重新打开拾知。",
+  offline: "暂时连不上本机服务，请确认拾知正在运行。",
+  not_found: "这条记录已不存在，返回今日看看。",
+  issue_not_found: "这期简报暂时不可用，请重新读取。",
+  permission_denied: "当前会话无法读取此内容。",
+  stale: "数据已变化，请重新读取。",
+  stale_version: "另一处已更新这条记录，未覆盖新版本。",
+  timeout: "本机服务响应较慢，请重新读取。",
+  demo_only: "虚构体验已关闭添加位置、文件导入、账号检查和模型操作。",
+  request_too_large: "内容过长，请缩小文件或精简正文。",
+  metered_disabled: "按量调用未授权，已保留本机摘录。",
+  no_selection: "未选定位置，可重新选择或手动填写完整路径。",
+  scan_unavailable: "安装位置暂不可读，仍保留上次结果。请稍后重新扫描。",
+  invalid_choice: "应用或读取方式不匹配，请重新选择。",
+  discovery_disabled: "请从本机个人库打开应用发现。",
+  missing_history: "暂未找到匹配的本机记录，可以手动选择导出文件。",
+  history_format: "未能识别当前会话格式，建议选择兼容的导出文件。",
+  already_selected: "这个位置已添加，请回到已有来源查看或恢复。",
+  scope_overlap: "此位置与其他来源重叠，请选择独立位置。",
+  invalid_path:
+    "请选择本机的单个文件或专用文件夹，避开隐藏位置、链接和宽泛目录。",
+  unreadable: "读不到已选位置，请检查路径和本机权限。",
+  unsupported: "请选择 PDF、DOCX、Markdown、TXT、HTML 或 CSV。",
+  unsafe_file: "文件名或真实格式不符合要求，请核实类型并使用简单的文件名。",
+  too_large: "文件上限 5 MiB，提取文字最多 12 万字。请拆分后导入。",
+  invalid_text: "文件结构或文字编码无法识别。纯文本请另存为 UTF-8。",
+  empty: "未提取到文字。扫描件请先转为可搜索的文字。",
+  sensitive: "检测到疑似凭据，请移除后再试。",
+  unsafe_content: "请移除疑似凭据，并检查单行字段是否含有换行。",
+  empty_body: "正文不能留空。",
+  invalid_category: "研究问答不能修改为报告。",
+  not_followed: "请先在项目跟进中选择跟进，再操作。",
+  no_change: "没有字段发生变化。",
+  empty_edit: "请修改内容后再保存。",
+  review_closed: "项目或建议已变化，请重新读取。",
+  stale_preview: "内容或配置已变化，请重新核对当前版本。",
+  invalid_endpoint: "请填写公开的 HTTPS 基础地址，不能含账号、密钥或查询参数。",
+  invalid_setting: "配置中含有不支持的字符。",
+  key_required: "首次配置或更换地址，请重新输入密钥。",
+  secret_in_metadata: "密钥只能填写在专用密码框中。",
+  busy: "当前有任务正在处理，请稍后再试。",
+  paused: "来源或项目已暂停，请重新读取。",
+  already_syncing: "该来源正在同步，请回查最近的任务。",
+  api_disabled: "请先保存并启用自填 API。",
+  pair_active: "已有配对等待确认。请刷新后查看或取消原配对。",
+  pair_closed: "此配对已结束或还未扫码。请重新核对申请。",
+  pair_locked: "核对次数已用完，请重新生成二维码。",
+  reader_disabled: "本次未开启手机阅读入口。",
+  invalid_label: "请填写简单的设备名称，不要包含凭据。",
+  wrong_digits: "与手机显示的六位数字不一致，请核对后再试。",
+  archived: "原日报已更新，请回到列表查看当前资料。",
+  empty_preferences: "没有已保存的偏好，请先重新读取。",
+  mixed_version: "请只保留同一版本的依据，不要混用评测。",
+  wrong_version: "版本与原文不符，请核对原始记录。",
+  wrong_role: "请核对原文链接和证据类别。",
+  missing_version: "请重新打开原文，核对版本。",
+  unexpected: "暂时无法读取，请稍后再试。",
+};
+export class ReadError extends Error {
+  constructor(
+    readonly code: string,
+    readonly status = 0,
+  ) {
+    super(Object.hasOwn(problems, code) ? problems[code] : problems.unexpected);
+  }
+  get unauthorized() {
+    return this.status === 401 || this.status === 403;
+  }
+}
+
+export function explain(error: unknown) {
+  return error instanceof ReadError ? error : new ReadError("unexpected");
+}
+
+function fromStatus(status: number, value: unknown) {
+  const fault =
+    value && typeof value === "object" && "error" in value ? value.error : null;
+  const code =
+    fault && typeof fault === "object" && "code" in fault ? fault.code : "";
+  if (typeof code === "string" && Object.hasOwn(problems, code))
+    return new ReadError(code, status);
+  const map: Record<number, string> = {
+    401: "login_required",
+    403: "permission_denied",
+    404: "not_found",
+    409: "stale",
+    413: "invalid_input",
+    415: "invalid_input",
+    422: "invalid_input",
+    429: "rate_limited",
+    503: "offline",
+  };
+  return new ReadError(map[status] ?? "unexpected", status);
+}
+
+const events: {
+  time: number;
+  page: string;
+  code: string;
+  status: number;
+  task?: string;
+  recoverable: boolean;
+  version: string;
+}[] = [];
+export function recentErrors() {
+  return events.slice();
+}
+
+export async function call<T>(
+  path: string,
+  schema: ZodType<T>,
+  signal?: AbortSignal,
+  method = "GET",
+  data?: object,
+): Promise<T> {
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  const timer = setTimeout(
+    cancel,
+    deadline(path.replace(/^desk\//, "")) + 1000,
+  );
+  signal?.addEventListener("abort", cancel, { once: true });
+  try {
+    if (signal?.aborted) throw new DOMException("Stopped", "AbortError");
+    const response = await fetch("/api/v1/" + path, {
+      method,
+      credentials: "same-origin",
+      cache: "no-store",
+      redirect: "error",
+      referrerPolicy: "no-referrer",
+      signal: controller.signal,
+      ...(data && {
+        headers: { "Content-Type": "application/json", "X-Shizhi-Action": "1" },
+        body: JSON.stringify(data),
+      }),
+    });
+    let result: unknown;
+    try {
+      result = await response.json();
+    } catch {
+      throw new ReadError("stale", response.status);
+    }
+    if (!response.ok) throw fromStatus(response.status, result);
+    const parsed = schema.safeParse(result);
+    if (!parsed.success) throw new ReadError("stale", response.status);
+    return parsed.data;
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    const clean =
+      error instanceof ReadError
+        ? error
+        : new ReadError(controller.signal.aborted ? "timeout" : "offline");
+    // An in-memory diagnostic ring contains no URLs, request bodies or response text.
+    events.push({
+      time: Date.now(),
+      page:
+        /^\/(login|projects|sources|library|models|devices|briefs|news|preferences|bookmarks|methods)(?:\/|$)/.exec(
+          location.pathname,
+        )?.[1] ?? "today",
+      task: /^(?:desk\/)?(?:jobs|sync-runs)\/([0-9a-f]{32})(?:\/confirm)?$/.exec(
+        path,
+      )?.[1],
+      code: clean.code,
+      status: clean.status,
+      recoverable: !clean.unauthorized,
+      version: "1.0.0",
+    });
+    if (events.length > 10) events.shift();
+    throw clean;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", cancel);
+  }
+}
+
+export const client = {
+  health: (s?: AbortSignal) => call("health", healthSchema, s),
+  session: (s?: AbortSignal) => call("session/status", sessionSchema, s),
+  login: (code: string) =>
+    call("session", sessionSchema, undefined, "POST", { invite_code: code }),
+  logout: () => call("session", sessionSchema, undefined, "DELETE", {}),
+  workspace: (s?: AbortSignal) => call("workspace", workspaceSchema, s),
+  projects: (s?: AbortSignal) => call("projects", projectList, s),
+  library: (s?: AbortSignal) => call("library?limit=12", librarySchema, s),
+  detail: (id: string, s?: AbortSignal) =>
+    call("library/" + id, detailSchema, s),
+  live: (s?: AbortSignal) => call("briefs", readingSchema, s),
+  issue: (cutoff: number, s?: AbortSignal, offset = 0, newsOffset = 0) =>
+    call(
+      "briefs?cutoff=" +
+        cutoff +
+        "&offset=" +
+        offset +
+        "&news_offset=" +
+        newsOffset,
+      readingSchema,
+      s,
+    ),
+  jobs: (s?: AbortSignal) => call("jobs?limit=1", jobsSchema, s),
+  job: (id: string, s?: AbortSignal) => call("jobs/" + id, jobSchema, s),
+};

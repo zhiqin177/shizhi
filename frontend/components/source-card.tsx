@@ -1,0 +1,441 @@
+import Link from "next/link";
+import { useState } from "react";
+import { AppIcon } from "./app-icon";
+import { ReadError } from "@/lib/client";
+import {
+  type Source,
+  type Run,
+  source,
+  run,
+  write,
+  read,
+  sources,
+  decision,
+  byId,
+  sameId,
+  isDaily,
+  pending,
+} from "@/lib/operations";
+import { stamp, originNames } from "@/lib/today";
+import {
+  ArrowsClockwise,
+  CaretDown,
+  ChatCircleText,
+  FolderOpen,
+  Newspaper,
+  Stack,
+  WarningCircle,
+} from "./icons";
+import { useAction, usePolling, useWorkspace } from "./use-work";
+import { ActionError, PollNotice } from "./work";
+import { scope } from "./source-form";
+
+const summary = {
+  queued: "等待同步",
+  running: "正在同步",
+  done: "同步完成",
+  partial: "部分完成",
+  failed: "同步失败",
+  interrupted: "同步中断",
+  paused: "读取已暂停",
+};
+const statistics = {
+  checked: "检查",
+  added: "新增",
+  updated: "更新",
+  duplicates: "重复",
+  filtered: "已过滤",
+  missing: "缺失",
+  removed: "已移除",
+  ignored: "已跳过",
+  failed: "失败",
+};
+const issues: Record<string, string> = {
+  daily_missing: "未收到今天的日报，旧资料仍可查阅。",
+  daily_format: "日报标题、日期或正文无法识别。",
+  invalid_path: "已选位置不符合读取要求。",
+  unsafe_file: "文件名或真实类型不安全。",
+  unsupported: "不支持的格式。",
+  too_large: "超出文件或正文上限。",
+  unreadable: "无法读取，请核对路径和本机权限。",
+  changed: "文件在读取过程中有变化。",
+  empty: "没有可提取的文字。",
+  invalid_text: "文本编码或文件结构无法识别。",
+  sensitive: "已跳过疑似含凭据的内容。",
+  timeout: "本机解析超时。",
+  unavailable: "本机历史暂不可用。",
+  incomplete: "仅覆盖了部分记录。",
+  incompatible: "本机数据格式未能识别。",
+  index_off: "Orca 历史索引未开启。",
+  index_busy: "Orca 索引正在生成。",
+  missing_cache: "找不到可读的本机对话缓存。",
+  missing_history: "没有找到可识别的本机会话。可通过「手动添加」选择导出文件。",
+  history_format: "有记录的格式暂不支持。可选择其他格式的导出文件。",
+  unknown_pair: "部分问题没有可靠的同轮回答，已保留问题供检索。",
+  no_fields: "未识别出进度字段。",
+  wrong_project: "项目名不匹配。",
+  stale: "已跳过较早的记录。",
+  interrupted: "同步中断，已保留之前的成果。",
+  paused: "来源或项目已暂停。",
+  scan_limit: "已达到本轮读取上限，请分批或再次同步。",
+  failed: "本轮同步未完成。",
+};
+function times(t: number | null) {
+  return t === null ? "暂无记录" : stamp(t);
+}
+function RunDetails({ job }: { job: Run }) {
+  return (
+    <div className="run-details">
+      <div className="work-line">
+        <strong>{summary[job.state]}</strong>
+        <span className="quiet">
+          {times(job.finished_at ?? job.started_at ?? job.created_at)}
+        </span>
+      </div>
+      {!pending(job.state) && (
+        <div className="work-meta">
+          {(Object.keys(statistics) as (keyof typeof statistics)[]).map((k) => (
+            <span key={k}>
+              {statistics[k]} {job.stats[k]}
+            </span>
+          ))}
+        </div>
+      )}
+      {job.stats.issues.map((s, i) => (
+        <p key={i}>
+          {Object.hasOwn(issues, s)
+            ? issues[s]
+            : "部分资料无法处理，已有内容会保留。"}
+        </p>
+      ))}
+    </div>
+  );
+}
+function Switch({
+  on,
+  label,
+  disabled,
+  change,
+}: {
+  on: boolean;
+  label: string;
+  disabled: boolean;
+  change: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      className="source-switch"
+      aria-label={label}
+      aria-checked={on}
+      disabled={disabled}
+      onClick={change}
+    >
+      <span />
+    </button>
+  );
+}
+
+export function SourceCard({
+  initial,
+  projectName,
+  hidden = false,
+  icon,
+  onChange,
+}: {
+  initial: Source;
+  hidden?: boolean;
+  icon?: string | null;
+  onChange?: (updated: Source) => void;
+  projectName?: string;
+}) {
+  const [item, set] = useState(initial);
+  const [open, expand] = useState(false);
+  const [notice, notify] = useState("");
+  const op = useAction();
+  const { demo } = useWorkspace();
+  const { recent: job, kind, enabled, automatic } = item;
+  const daily = isDaily(kind);
+  const working = !!job && pending(job.state);
+  const gap = job && ["partial", "failed", "interrupted"].includes(job.state);
+  const poll = usePolling(
+    working ? job.id : null,
+    async (signal) => {
+      const update = await byId("sync-runs", job!.id, run, signal);
+      if (update.source_id !== item.id) throw new ReadError("stale");
+      if (pending(update.state)) return { ...item, recent: update };
+      const current = (await read("sources", sources, signal)).find(
+        (v) => v.id === item.id,
+      );
+      if (!current) throw new ReadError("not_found", 404);
+      return current;
+    },
+    (updated) => {
+      set((previous) =>
+        previous.version === item.version && previous.recent?.id === job?.id
+          ? updated
+          : previous,
+      );
+      if (updated.version >= item.version) onChange?.(updated);
+      return !!updated.recent && pending(updated.recent.state);
+    },
+  );
+  function configure(active: boolean, auto: boolean) {
+    notify("");
+    void op.submit(
+      () =>
+        write("sources/" + item.id, source, "PATCH", {
+          ...decision(item),
+          enabled: active,
+          automatic: active && auto,
+        }).then((r) => sameId(item.id, r)),
+      (updated) => {
+        set(updated);
+        onChange?.(updated);
+        notify(
+          !updated.enabled
+            ? "已停止读取，已收录的资料保留。"
+            : updated.automatic
+              ? daily
+                ? "已开启每日核对。"
+                : "已开启自动同步。"
+              : "已切换为手动同步。",
+        );
+      },
+    );
+  }
+  function sync() {
+    notify("");
+    void op.submit(
+      async () => {
+        const result = await write(
+          "sources/" + item.id + "/sync",
+          run,
+          "POST",
+          decision(item),
+        );
+        if (result.source_id !== item.id) throw new ReadError("stale");
+        return result;
+      },
+      (result) => {
+        const next = {
+          ...item,
+          recent: result,
+          last_attempt: result.created_at,
+        };
+        set(next);
+        onChange?.(next);
+        expand(true);
+      },
+    );
+  }
+  const Symbol = daily
+    ? Newspaper
+    : kind === "reports"
+      ? FolderOpen
+      : kind.startsWith("progress")
+        ? Stack
+        : ChatCircleText;
+  const location = item.location.split("/").filter(Boolean).at(-1);
+  const short = location || "本机可读范围";
+  const title = daily
+    ? kind === "grok_daily"
+      ? "本机缓存"
+      : kind === "grok_file"
+        ? "指定文件"
+        : "专用文件夹"
+    : item.label;
+  const dailyOn = enabled && automatic;
+  const counts = item.collected;
+  const description =
+    counts && (kind === "orca" || kind.endsWith("_history"))
+      ? `${counts.total.toLocaleString("zh-CN")} 个问题 · ${counts.answered.toLocaleString("zh-CN")} 个有回答`
+      : counts && kind === "grok_daily"
+        ? `已收录 ${counts.total.toLocaleString("zh-CN")} 份日报`
+        : counts && (kind === "ai_file" || kind === "ai_folder")
+          ? "已收录 " + counts.total.toLocaleString("zh-CN") + " 条资料"
+          : short;
+  const onlyUnpaired =
+    (kind === "orca" || kind.endsWith("_history") || kind.startsWith("ai_")) &&
+    job?.state === "partial" &&
+    job.stats.failed === 0 &&
+    job.stats.issues.length === 1 &&
+    job.stats.issues[0] === "unknown_pair";
+  const origin = daily ? "grok_daily" : kind.split("_")[0];
+  const family = Object.hasOwn(originNames, origin)
+    ? (origin as keyof typeof originNames)
+    : null;
+  const partial = job?.state === "partial" && job.finished_at !== null;
+  return (
+    <article
+      hidden={hidden}
+      className={"source-card" + (daily ? " daily" : "")}
+    >
+      <div className="source-row">
+        <AppIcon icon={demo ? null : icon}>
+          <span className={"work-symbol" + (gap ? " warm" : "")}>
+            <Symbol size={21} aria-hidden />
+          </span>
+        </AppIcon>
+        <button
+          className="source-info"
+          aria-expanded={open}
+          aria-controls={"source-" + item.id}
+          onClick={() => expand(!open)}
+        >
+          <span className="work-line">
+            <strong>{title}</strong>
+            <CaretDown size={14} aria-hidden />
+          </span>
+          <span className="source-subtitle">
+            {projectName ? projectName + " · " : ""}
+            {description}
+          </span>
+        </button>
+        <div className="last-success">
+          <span>{partial ? "上次检查" : "上次成功"}</span>
+          <span>{times(partial ? job.finished_at : item.last_success)}</span>
+        </div>
+        <div className="source-status" role="status">
+          <span
+            className={
+              "work-badge" + (!enabled ? " plain" : gap ? " warm" : "")
+            }
+          >
+            {!enabled
+              ? "已暂停"
+              : working
+                ? summary[job.state]
+                : gap
+                  ? onlyUnpaired
+                    ? "部分缺答"
+                    : "有缺口"
+                  : automatic
+                    ? daily
+                      ? "每日核对"
+                      : "自动同步"
+                    : "手动同步"}
+          </span>
+        </div>
+        {daily ? (
+          <Switch
+            on={dailyOn}
+            label={"每日核对 " + short}
+            disabled={op.disabled}
+            change={() => configure(!dailyOn, !dailyOn)}
+          />
+        ) : (
+          <button
+            className="text-link"
+            disabled={op.disabled}
+            onClick={() => configure(!enabled, false)}
+          >
+            {enabled ? "暂停读取" : "恢复读取"}
+          </button>
+        )}
+      </div>
+      {daily && item.location && !demo && (
+        <p className="chosen-path">{item.location}</p>
+      )}
+      {gap && enabled && (
+        <div className="source-warning">
+          <WarningCircle aria-hidden size={17} />
+          {onlyUnpaired
+            ? "已收录的问答可在知识库查看。无法核对回答时只保留问题。"
+            : job.message || "部分记录未能读取，展开查看详情。"}
+        </div>
+      )}
+      {family && (
+        <div className="source-links">
+          <Link
+            prefetch={false}
+            className="text-link"
+            href={"/library?source=" + family}
+          >
+            查看{originNames[family]}资料
+          </Link>
+          {(onlyUnpaired ||
+            !!(
+              counts &&
+              counts.answered < counts.total &&
+              (kind === "orca" || kind.endsWith("_history"))
+            )) && (
+            <Link
+              prefetch={false}
+              className="text-link"
+              href={"/library?source=" + family + "&missing=1"}
+            >
+              查看缺答问题
+            </Link>
+          )}
+        </div>
+      )}
+      {item.project_id && (
+        <div className="source-links">
+          <Link
+            prefetch={false}
+            className="text-link"
+            href={"/projects/" + item.project_id}
+          >
+            查看项目进度
+          </Link>
+        </div>
+      )}
+      {notice && (
+        <p className="quiet source-message" role="status">
+          {notice}
+        </p>
+      )}
+      <div id={"source-" + item.id} hidden={!open} className="source-expanded">
+        <p>{scope(kind)}</p>
+        {item.location && !daily && (
+          <p className="chosen-path">
+            {demo ? "隔离样例目录 / " + short : item.location}
+          </p>
+        )}
+        <p className="quiet">上次尝试 · {times(item.last_attempt)}</p>
+        {job ? (
+          <RunDetails job={job} />
+        ) : (
+          <p className="quiet">还没有同步记录。</p>
+        )}
+        <div className="work-actions">
+          <button
+            className="outline-action"
+            disabled={!enabled || working || op.disabled}
+            onClick={sync}
+          >
+            <ArrowsClockwise className={working ? "spin" : ""} size={17} />
+            {working ? "同步中…" : "立即同步"}
+          </button>
+          {!daily && enabled && (
+            <button
+              className="text-link"
+              disabled={op.disabled}
+              onClick={() => configure(true, !automatic)}
+            >
+              {automatic ? "改为手动同步" : "开启自动同步"}
+            </button>
+          )}
+          {daily && enabled && !automatic && (
+            <button
+              className="text-link"
+              disabled={op.disabled}
+              onClick={() => configure(false, false)}
+            >
+              暂停手动读取
+            </button>
+          )}
+        </div>
+        {!daily && enabled && (
+          <p className="quiet">
+            开启自动同步后，约每 5 分钟检查一次，直到你关闭。
+          </p>
+        )}
+      </div>
+      <PollNotice poll={poll} />
+      <ActionError error={op.error} />
+    </article>
+  );
+}

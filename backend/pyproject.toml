@@ -1,0 +1,38 @@
+[project]
+name = "shizhi-local"
+version = "1.0.0"
+description = "拾知 · 本机个人助手"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.120,<1",
+    "pydantic>=2.11,<3",
+    "uvicorn>=0.34,<1",
+    "httpx>=0.28,<0.29",
+    "httpx2>=2.0.0,<3",
+    "sqlalchemy>=2.0.38,<2.2",
+    "alembic>=1.15,<2",
+    "python-dotenv>=1.1,<2",
+    "pypdf>=6.4,<8",
+    "python-docx>=1.2,<2",
+    "defusedxml>=0.7,<1",
+    "segno>=1.6.1,<2",
+    "cryptography>=45,<49",
+    "zstandard>=0.23,<1",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3,<10",
+    "ruff>=0.12,<1",
+    "playwright>=1.50,<2",
+]
+[tool.uv]
+package = false
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"
+[tool.ruff]
+target-version = "py312"
+line-length = 104
+[tool.ruff.lint]
+select = ["E4","E7","E9","F","I","B","UP"]

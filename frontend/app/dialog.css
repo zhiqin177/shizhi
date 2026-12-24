@@ -1,0 +1,57 @@
+.modal {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  border: 0;
+  background: var(--page);
+  color: var(--ink);
+  border-radius: 22px;
+  width: min(650px, calc(100% - 48px));
+  max-height: 88dvh;
+  box-shadow: 0 20px 96px #142f2c30;
+  padding: 0;
+  overflow: hidden;
+}
+.modal::backdrop {
+  background: #172e2a5e;
+  backdrop-filter: blur(3px);
+}
+.modal-inside {
+  display: flex;
+  flex-direction: column;
+  max-height: 88dvh;
+}
+.modal-bar {
+  border-bottom: 1px solid var(--rule);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 19px 12px 30px;
+  gap: 14px;
+}
+.modal-body {
+  padding: 28px 30px 32px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.modal-body:focus-visible {
+  outline-offset: -4px;
+}
+
+@media (max-width: 700px) {
+  .modal:not(.nav-drawer) {
+    width: calc(100% - 20px);
+    border-radius: 20px;
+    max-height: 93dvh;
+    max-width: 100%;
+  }
+  .modal-bar {
+    padding: 9px 12px 9px 20px;
+  }
+  .modal-body {
+    padding: 20px 17px 30px;
+    scrollbar-gutter: auto;
+  }
+}

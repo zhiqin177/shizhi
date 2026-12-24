@@ -1,0 +1,323 @@
+.intro h1 {
+  font-size: clamp(29px, 2.65vw, 39px);
+  margin: 12px 0 9px;
+  color: #153932;
+}
+.intro > span {
+  font-size: 14px;
+  font-weight: 500;
+}
+.intro > span svg {
+  color: #bc6426;
+}
+.intro p {
+  font-size: 15px;
+  line-height: 1.75;
+  max-width: 44em;
+}
+.review-prompt {
+  display: flex;
+  align-items: center;
+  gap: 6px 18px;
+  flex-wrap: wrap;
+  margin-top: 13px;
+}
+.review-now,
+.start-link {
+  color: var(--deep);
+  border-radius: 11px;
+  background: #e3efe6;
+  padding: 8px 14px;
+  text-align: left;
+}
+.review-now:hover,
+.start-link:hover {
+  background: #d8e9dd;
+}
+.intro .review-now svg {
+  margin-left: 5px;
+  color: currentColor;
+}
+.today-grid .actions,
+.today-grid .recent {
+  margin-top: 23px;
+}
+.today-grid .section-head {
+  margin-bottom: 6px;
+  gap: 14px;
+}
+.today-grid .section-head h2 {
+  font-size: 19px;
+  letter-spacing: 0.01em;
+}
+.today-grid .priority-board,
+.today-grid .recent-board {
+  border: 1px solid var(--rule);
+  border-radius: 17px;
+  background: #fff;
+}
+.priority-board .action-list {
+  border: 0;
+  padding: 0 18px;
+  background: transparent;
+}
+.recent-board .entry-list {
+  padding: 0 18px;
+}
+.recent-board .entry-row {
+  min-height: 76px;
+}
+.recent-board .entry-row .badge-icon {
+  background: #f1f4ed;
+  color: #396055;
+}
+.recent-board .entry-row:has(.tag.soft) .badge-icon {
+  background: #f4efe5;
+  color: #755325;
+}
+.priority-board .action-list .project-row {
+  min-height: 76px;
+}
+.priority-board .project-row:is(:hover, :focus-visible),
+.recent-board .entry-row:is(:hover, :focus-visible) {
+  background: #f5f9f5;
+  border-radius: 10px;
+}
+.scope-choices {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-wrap: wrap;
+}
+.scope-choices button,
+.density {
+  padding: 0 12px;
+  font-size: 14px;
+  position: relative;
+  color: var(--muted);
+  border-radius: 9px;
+  isolation: isolate;
+}
+.scope-choices button small {
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.scope-choices button:disabled {
+  color: #68736e;
+}
+.scope-choices button::before,
+.density::before {
+  content: "";
+  position: absolute;
+  inset: 5px 0;
+  z-index: -1;
+  border-radius: 9px;
+  background: transparent;
+  transition: background 0.16s;
+}
+.scope-choices button[aria-pressed="true"],
+.density[aria-pressed="true"] {
+  font-weight: 600;
+  color: #104e42;
+}
+.scope-choices button[aria-pressed="true"]::before,
+.density[aria-pressed="true"]::before {
+  background: #e2efe6;
+}
+.scope-choices button:not([aria-pressed="true"]):enabled:hover::before,
+.density:hover::before {
+  background: #eef2ec;
+}
+.today-grid .scope-choices {
+  padding: 5px 10px 6px;
+  border-bottom: 1px solid var(--faint);
+}
+.today-grid .scope-choices button {
+  font-size: 13px;
+}
+.work-tabs + .scope-choices {
+  margin: -6px 0 13px;
+}
+.starter {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 16px 19px;
+  font-size: 14px;
+  border: 1px dashed #cddace;
+  background: #f3f6ef;
+}
+.starter p {
+  flex: 1;
+  min-width: 145px;
+}
+.starter .start-link {
+  background: #fff;
+  border: 1px solid #cddace;
+  flex-shrink: 0;
+}
+.starter .start-link:hover {
+  background: #e4eee4;
+}
+.open-library {
+  width: 100%;
+  gap: 9px;
+  color: var(--pine);
+  font-size: 13px;
+  border-top: 1px solid var(--faint);
+  min-height: 50px;
+  background: #fafcf8;
+  border-radius: 0 0 17px 17px;
+}
+.open-library small {
+  font-weight: 400;
+  color: var(--muted);
+  font-size: 13px;
+}
+.open-library:hover {
+  background: #f0f7ee;
+}
+.issue-card {
+  border-radius: 19px;
+}
+.issue-blurb {
+  padding: 19px 22px 21px;
+}
+.issue-blurb > span:first-child {
+  font-size: 14px;
+  color: var(--pine);
+}
+.issue-blurb > span:last-child {
+  color: #2f4540;
+}
+.worth {
+  margin-top: 12px;
+  padding-top: 18px;
+}
+.today-right .highlight {
+  padding: 14px 0 17px;
+  gap: 6px;
+}
+.today-right .highlight strong {
+  line-height: 1.67;
+}
+.edition-empty {
+  background: linear-gradient(145deg, #e2efe6, #f3f0e1);
+  color: #305648;
+}
+@media (max-width: 1029px) {
+  .intro h1 {
+    font-size: clamp(26px, 3.5vw, 32px);
+  }
+  .priority-board .action-list,
+  .recent-board .entry-list {
+    padding: 0 13px;
+  }
+  .today-grid .scope-choices {
+    padding: 4px 8px;
+    gap: 1px;
+  }
+  .today-grid .scope-choices button {
+    padding: 0 9px;
+  }
+  .issue-blurb {
+    padding: 15px 17px 17px;
+  }
+}
+@media (max-width: 700px) {
+  .intro h1 {
+    font-size: clamp(23px, 6.7vw, 30px);
+  }
+  .intro p {
+    font-size: 14px;
+  }
+  .today-grid .actions,
+  .today-grid .recent {
+    margin-top: 17px;
+  }
+  .today-main:has(.recent + .actions) .recent {
+    order: 0;
+  }
+  .today-grid .section-head h2 {
+    font-size: 18px;
+  }
+  .today-grid .section-head {
+    margin-bottom: 2px;
+  }
+  .today-grid .scope-choices button {
+    font-size: 13px;
+    gap: 5px;
+    padding: 0 8px;
+  }
+  .today-grid .recent-board .scope-choices {
+    flex-wrap: wrap;
+    padding: 2px 5px;
+  }
+  .today-grid .recent-board .scope-choices button {
+    font-size: 12px;
+    padding: 0 6px;
+  }
+  .starter {
+    gap: 9px;
+    padding: 15px;
+  }
+  .review-prompt {
+    margin-top: 8px;
+  }
+  .review-now,
+  .start-link {
+    font-size: 13px;
+  }
+  .starter > svg {
+    display: none;
+  }
+}
+
+.today-grid .next-edition {
+  display: block;
+  container-type: inline-size;
+  overflow: hidden;
+  background: white;
+  border: 1px solid var(--rule);
+  border-radius: 18px;
+  padding: 0;
+  margin: 0;
+  color: var(--muted);
+  box-shadow: var(--soft-shadow);
+}
+.next-edition .forecast {
+  height: 57cqw;
+  padding: 5cqw 6.5cqw;
+  display: flex;
+  flex-direction: column;
+  font-size: 14px;
+  font-weight: 500;
+  color: #164841;
+}
+.forecast.night {
+  color: #fffbea;
+}
+.forecast strong {
+  font: 900 8.4cqw/1.3 var(--serif);
+  margin-top: 1cqw;
+}
+.forecast::before {
+  display: none;
+}
+.next-edition > div:last-child {
+  padding: 18px 21px 12px;
+}
+.next-edition h2 {
+  font-size: 17px;
+  line-height: 1.6;
+  margin-bottom: 6px;
+}
+.next-edition p {
+  font-size: 14px;
+  line-height: 1.75;
+}
+.next-edition .text-link {
+  margin-top: 5px;
+}

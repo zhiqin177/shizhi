@@ -1,0 +1,230 @@
+.model-tabs {
+  margin-bottom: 30px;
+  gap: 30px;
+}
+.material-choice > h2 {
+  font-family: var(--serif);
+  font-size: 26px;
+  font-weight: 900;
+}
+.work-description {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.8;
+  margin: 8px 0 20px;
+}
+.category-choices {
+  padding: 0 23px;
+}
+.category-choices .work-check {
+  padding: 24px 0;
+  gap: 18px;
+}
+.category-choices .work-check + label {
+  border-top: 1px solid var(--rule);
+}
+.category-choices .work-check > span:first-of-type {
+  flex: 1;
+  font-size: 16px;
+  font-weight: 600;
+}
+.category-choices small {
+  margin-top: 6px;
+  font-size: 14px;
+}
+.category-choices .work-check:hover > span {
+  color: var(--link);
+}
+.material-choice > .work-actions {
+  margin-top: 22px;
+}
+.material-info {
+  margin-top: 13px;
+}
+.work-panel .model-select {
+  margin-top: 18px;
+}
+.model-facts {
+  margin: 16px 0 0;
+}
+.model-facts > div {
+  padding: 10px 0;
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 10px;
+  font-size: 14px;
+  border-bottom: 1px solid var(--faint);
+}
+.model-facts dt {
+  color: var(--muted);
+}
+.model-facts dd {
+  font-weight: 500;
+}
+.local-only {
+  margin-top: 18px;
+  color: var(--link);
+}
+.examples {
+  font-size: 14px;
+  margin-top: 24px;
+  color: var(--muted);
+}
+.examples summary {
+  cursor: pointer;
+  color: var(--link);
+  line-height: 44px;
+}
+.examples > div {
+  padding: 11px 0;
+  border-top: 1px solid var(--faint);
+}
+.examples > div strong {
+  display: block;
+  font-weight: 500;
+  color: var(--ink);
+}
+.examples > div small {
+  font-size: 13px;
+}
+.account-check > .work-actions {
+  margin-top: 18px;
+}
+.account-result {
+  margin-top: 20px;
+  border-top: 1px solid var(--rule);
+  padding-top: 18px;
+}
+.account-result p {
+  margin: 6px 0;
+}
+.quota {
+  margin: 13px 0 6px;
+  font-size: 14px;
+}
+.quota progress {
+  display: block;
+  width: 100%;
+  height: 8px;
+  accent-color: var(--pine);
+  margin: 6px 0;
+}
+.quota small {
+  color: var(--muted);
+  font-size: 13px;
+}
+.model-row + .model-row {
+  border-top: 1px solid var(--faint);
+}
+.model-row .work-meta {
+  margin-top: 5px;
+}
+.task-material,
+.skips {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--rule);
+}
+.task-material p,
+.task-points .point > p {
+  color: var(--ink);
+  font-size: 16px;
+}
+.task-material p {
+  margin-top: 6px;
+}
+.skips h3 {
+  font-size: 15px;
+}
+.skips p {
+  font-size: 13px;
+  margin-top: 4px;
+}
+.consent {
+  border-top: 1px solid var(--rule);
+  padding: 22px 0;
+}
+.consent > p {
+  margin: 9px 0 15px;
+  line-height: 1.8;
+}
+.consent > .work-actions {
+  margin-top: 20px;
+}
+@media (max-width: 870px) {
+  .work .material-choice > h2 {
+    font-size: 24px;
+  }
+  .work-cols:has(> .material-choice) > aside {
+    grid-row: 1;
+  }
+  .work-cols:has(> .material-choice) .work-aside {
+    display: none;
+  }
+  .work-cols:has(> .material-choice) .model-facts {
+    display: flex;
+    gap: 20px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+  }
+  .work-cols:has(> .material-choice) .model-facts > div {
+    grid-template-columns: auto minmax(0, 1fr);
+    padding-block: 6px;
+    border-bottom: 0;
+  }
+  .work-cols:has(> .material-choice) .work-panel .desk-cta {
+    margin-top: 0;
+  }
+  .category-choices {
+    padding-inline: 18px;
+  }
+  .category-choices .work-check {
+    gap: 14px;
+    padding-block: 19px;
+  }
+  .model-tabs {
+    margin-bottom: 22px;
+  }
+}
+@media (max-width: 600px) {
+  .work .material-choice > h2 {
+    font-size: 22px;
+  }
+  .model-tabs {
+    gap: 8px;
+  }
+  .model-row .work-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .model-row .work-symbol {
+    display: none;
+  }
+  .material-choice .work-description {
+    margin-bottom: 12px;
+  }
+  .category-choices .work-check {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+  }
+  .category-choices .work-check > span:first-of-type {
+    font-size: 15px;
+  }
+  .category-choices .work-check input {
+    margin-top: 3px;
+  }
+  .category-choices .work-badge {
+    display: none;
+  }
+  .category-choices small {
+    font-size: 13px;
+  }
+  .work-cols:has(> .material-choice) .model-facts {
+    gap: 1px 16px;
+  }
+  .work-cols:has(> .material-choice) .model-facts > div {
+    gap: 6px;
+    font-size: 13px;
+  }
+}

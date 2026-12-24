@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#faf9f5">
+  <title>项目核对 · 拾知</title>
+  <link rel="icon" href="/project-assets/logo.svg">
+  <link rel="stylesheet" href="/project-assets/workspace.css">
+  <link rel="stylesheet" href="/project-assets/portfolio.css">
+  <script defer src="/project-assets/portfolio.js"></script>
+  <script defer src="/project-assets/workspace.js"></script>
+</head>
+<body>
+<div id="frame">
+  <header class="bar">
+    <div class="mast">
+      <div class="name"><img src="/project-assets/logo.svg" alt="" width="31" height="31"><b>拾知</b><span>项目核对 · 虚构演示</span></div>
+      <nav aria-label="核对范围">
+        <button data-action="mode" data-value="current" aria-current="page">模拟项目</button>
+        <button data-action="mode" data-value="example">虚构演练</button>
+      </nav>
+      <button id="retry" data-action="refresh" class="soft">
+        <svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><path d="M20 4v6h-6m6 0A8.4 8.4 0 1 0 20 15"/></svg>
+        <span>重新识别</span>
+      </button>
+    </div>
+  </header>
+  <div id="view">
+    <section id="shelf" aria-label="Orca 项目清单" hidden></section>
+    <main id="content" tabindex="-1"><p role="status" class="load">正在核对本机项目…</p></main>
+  </div>
+  <button id="open" class="soft" data-action="chat" hidden><svg class="ic" aria-hidden="true"><use href="/project-assets/icons.svg#spark"/></svg>问项目</button>
+  <aside id="assistant" aria-label="本机项目问答" hidden>
+    <div id="thread" hidden>
+      <div class="threadTop"><strong>问项目</strong><span>仅本机查找</span><button data-action="closeChat" aria-label="收起提问" class="iconBtn"><svg class="ic"><use href="/project-assets/icons.svg#down"/></svg></button></div>
+      <div id="log" role="log" aria-live="polite"></div>
+      <div id="suggestions"><button data-action="ask">做到哪了？</button><button data-action="ask">下一步呢？</button><button data-action="ask">怎么识别的？</button></div>
+    </div>
+    <form id="compose">
+      <div id="ref"></div>
+      <div class="inputRow">
+        <button type="button" class="iconBtn" data-action="chat" aria-label="展开或收起项目问答"><svg class="ic" aria-hidden="true"><use href="/project-assets/icons.svg#spark"/></svg></button>
+        <input id="ask" aria-label="询问当前项目" placeholder="问进度、下一步或依据" maxlength="300" autocomplete="off" enterkeyhint="send">
+        <button id="send" class="iconBtn" aria-label="发送" disabled><svg class="ic" aria-hidden="true"><use href="/project-assets/icons.svg#up"/></svg></button>
+      </div>
+    </form>
+  </aside>
+  <div role="status" id="notice" hidden></div>
+</div>
+<dialog id="prompt" aria-labelledby="question"></dialog>
+</body>
+</html>

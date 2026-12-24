@@ -1,0 +1,221 @@
+.book-scene {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border-radius: 25px;
+  margin: 24px 24px 24px 10px;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 0 0, #e8efe5, transparent 86%),
+    linear-gradient(175deg, #e6eee5, #bed6ca);
+}
+.book-pair {
+  position: relative;
+  width: min(80%, 62vh, 625px);
+  aspect-ratio: 0.767;
+  container-type: inline-size;
+  margin-top: -5%;
+}
+.book {
+  display: block;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  --stripe: #1a5d50;
+  --band: #8fbaa1;
+  --line: #d1e2d2;
+  background: #f7f4e9;
+  color: var(--pine);
+}
+.book.night {
+  background: #144d44;
+  color: #fffaeb;
+  --stripe: #285f55;
+  --line: #c5dfcf;
+  --band: #75aa93;
+}
+.book::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 1.8%;
+  background: #1a443219;
+  box-shadow: inset -1px 0 0 #ffffff42;
+  z-index: 2;
+}
+.art {
+  width: 76%;
+  aspect-ratio: 0.845;
+  position: absolute;
+  border-radius: 1.6cqw;
+  box-shadow:
+    0 1px 0 #bad0c5,
+    0 3px 0 #286451,
+    0 5px 0 -1px #ace0c7,
+    0 7px 0 -2px #1d6554,
+    0 3cqw 5cqw #143b343d;
+  font-family: var(--serif);
+}
+.art.night {
+  top: 0;
+  right: -1%;
+  transform: rotate(9deg);
+  --stripe: #367d6c;
+  --band: #84bea8;
+}
+.art.noon {
+  bottom: 0;
+  left: 0;
+  transform: rotate(-7.3deg);
+  --band: #77af96;
+  --line: #c8e0d0;
+}
+.art::before {
+  width: 2.5%;
+  box-shadow:
+    1px 0 #fffffe70,
+    1.5cqw 0 0 -1.25cqw #355c4c35;
+}
+.book-name {
+  display: block;
+  margin: 5cqw 5.6cqw 0 7.5cqw;
+  font-size: 4.6cqw;
+  font-weight: 900;
+  letter-spacing: 0.2cqw;
+  padding-bottom: 2.6cqw;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+}
+.book-name i {
+  position: absolute;
+  right: 8.5cqw;
+  top: 0;
+  width: 5.5cqw;
+  height: 7.4cqw;
+  background: #e39255;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 77%, 0 100%);
+}
+.night .book-name i {
+  background: #91bfa9;
+}
+.issue-time {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: var(--numerals);
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: -0.055em;
+  font-variant-numeric: lining-nums;
+}
+.issue-time svg {
+  color: #df9251;
+  width: 0.58em;
+  height: 0.58em;
+}
+.night .issue-time svg {
+  color: #c0e3c4;
+}
+.art .issue-time {
+  font-size: 17cqw;
+  margin: 3.5cqw 7.4cqw 0;
+  letter-spacing: -0.035em;
+  font-weight: 600;
+}
+.book-rows {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 91%;
+  font-family: -apple-system, "PingFang SC", sans-serif;
+  font-weight: 500;
+  letter-spacing: 0.055em;
+}
+.book-rows > span {
+  display: flex;
+  align-items: center;
+  gap: 3cqw;
+  background: var(--line);
+  border-top-left-radius: 2.1cqw;
+  height: 18cqw;
+  margin-top: -3cqw;
+  padding: 0 5.5cqw 3cqw 4cqw;
+  color: var(--ink);
+  font-size: 3cqw;
+}
+.book-rows > span:nth-child(2) {
+  background: var(--band);
+}
+.book-rows > span:last-child {
+  height: 18cqw;
+  background: var(--stripe);
+  color: white;
+  padding-bottom: 1.5cqw;
+}
+.book-rows small {
+  font:
+    500 2.5cqw ui-monospace,
+    monospace;
+}
+.book-rows i {
+  flex: 1;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.32;
+  margin-left: 2cqw;
+}
+.book-rows svg {
+  margin-left: auto;
+  width: 3.4cqw;
+  height: 3.4cqw;
+}
+.landscape {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  pointer-events: none;
+}
+.book.art .landscape {
+  inset: auto 0 36%;
+  height: 57%;
+  mask-image: linear-gradient(transparent 0%, black 49%);
+}
+.book.cover {
+  height: 64cqw;
+  text-align: left;
+  background: var(--pine);
+}
+.cover .issue-time {
+  font-size: 15cqw;
+  padding: 7cqw 6cqw 0;
+  line-height: 1.05;
+  letter-spacing: -0.04em;
+  font-weight: 500;
+}
+.cover-label {
+  position: absolute;
+  inset: auto 0 0;
+  height: 17cqw;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 5.5cqw 2cqw;
+  color: #fff9e9;
+  font: 900 7.4cqw/1.2 var(--serif);
+  letter-spacing: 0.09em;
+}
+.cover-arrow {
+  display: grid;
+  place-items: center;
+  background: #fffcf1;
+  color: var(--pine);
+  border-radius: 50%;
+  width: 9cqw;
+  height: 9cqw;
+  font-size: 5cqw;
+  transition: transform 0.18s;
+}
+.cover::before {
+  display: none;
+}

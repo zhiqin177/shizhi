@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>拾知 · 个人助手</title>
+  <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/style.css">
+  <link rel="stylesheet" href="/assets/library.css">
+  <link rel="stylesheet" href="/assets/reading.css">
+  <link rel="stylesheet" href="/assets/insights.css">
+  <script defer src="/assets/reading.js"></script>
+  <script defer src="/assets/briefs.js"></script>
+  <script defer src="/assets/insights.js"></script>
+  <script defer src="/assets/library.js"></script>
+  <script defer src="/assets/app.js"></script>
+</head>
+<body>
+<svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 5v5h-5m-11 9v-5h5M19.6 9A8 8 0 0 0 5 8m-.6 7A8 8 0 0 0 19 16"/></symbol>
+  <symbol id="computer" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M9 21h6m-3-4v4"/></symbol>
+  <symbol id="key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="5"/><path d="m11.5 11.5 8-8m-3 3 3 3M8 15h.01"/></symbol>
+  <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></symbol>
+  <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3 8 8 11 5-3 8-6 8-11V5L12 2Z"/><path d="m8.5 12 2.3 2.3 4.7-5"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+  <symbol id="history-icon" viewBox="0 0 24 24"><path d="M3 5v5h5m-5 0a9 9 0 1 1 1.6 7M12 7v5l3.5 2"/></symbol>
+  <symbol id="doc" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H5V3zM14 3v6h5M9 13h6M9 17h4"/></symbol>
+  <symbol id="exit" viewBox="0 0 24 24"><path d="M11 4H4v16h7m-1-8h11l-4-4m4 4-4 4"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="find" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m16 16 5 5"/></symbol>
+  <symbol id="bookmark" viewBox="0 0 24 24"><path d="M6 4q0-1 1-1h10q1 0 1 1v17l-6-4-6 4z"/></symbol>
+  <symbol id="library-icon" viewBox="0 0 24 24"><path d="M4 4v16M8 4v16M13 4v16M16 5l5 14"/></symbol>
+  <symbol id="projects-icon" viewBox="0 0 24 24"><path d="M4 21V4h15l-4 5 4 5H4"/></symbol>
+  <symbol id="sources-icon" viewBox="0 0 24 24"><path d="M5 9h14l3 5v6H2v-6zM2 14h6l2 3h4l2-3h6M6 5h12M9 2h6"/></symbol>
+  <symbol id="close-icon" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+  <symbol id="edit-icon" viewBox="0 0 24 24"><path d="M4 20l4-1L20 7l-4-4L4 15zM13 6l4 4M4 21h16"/></symbol>
+  <symbol id="date-icon" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M7 3v4m10-4v4M7 14h2m3 0h2"/></symbol>
+  <symbol id="upload-icon" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6"/></symbol>
+</svg>
+<header><div class="bar">
+  <div class="brand"><img src="/assets/mark.svg" alt="" width="34" height="34"><strong>拾知</strong><span>个人助手</span></div>
+  <nav id="sections" aria-label="拾知功能" hidden>
+    <a href="#library">资料库</a><a href="#projects">项目跟进</a><a href="#news">资讯与方法</a><a href="#briefs">每日简报</a><a href="#sources">来源管理</a><a href="#models">模型接入</a>
+  </nav>
+  <div class="header-actions"><span class="local"><svg><use href="#computer"/></svg>仅本机</span>
+  <button class="text" id="logout" hidden><svg><use href="#exit"/></svg>退出</button></div>
+</div></header>
+<div id="notice" role="status" hidden></div>
+<main id="login" hidden>
+  <section class="login-panel panel">
+    <img src="/assets/mark.svg" width="50" height="50" alt="">
+    <h1>登录拾知</h1>
+    <p>双击「启动拾知」后，邀请码已复制到本机剪贴板。在下方按 ⌘V 粘贴即可。</p>
+    <form id="login-form" autocomplete="off">
+      <label for="invite">本机邀请码</label>
+      <input id="invite" type="password" autocomplete="off" maxlength="160" placeholder="粘贴邀请码" required>
+      <button type="submit" class="primary full">进入拾知<svg><use href="#arrow"/></svg></button>
+      <p id="login-error" role="alert" class="danger"></p>
+    </form>
+  </section>
+</main>
+<main id="desk" hidden>
+  <div id="demo-banner" class="note" hidden>虚构体验 · 使用独立临时资料库，关闭体验服务后清空。</div>
+  <div id="page-body"></div>
+  <footer>拾知 · 本机验收页 <span>只整理已授权资料，收录和检索不调用模型。</span></footer>
+</main>
+<dialog id="inspector" aria-labelledby="sheet-title">
+  <div class="line sheet-head">
+    <h2 id="sheet-title"></h2>
+    <button id="dismiss" type="button" class="text" aria-label="关闭"><svg><use href="#close-icon"/></svg></button>
+  </div>
+  <div id="sheet-notice" role="status" hidden></div>
+  <div id="sheet-body"></div>
+</dialog>
+<main id="work" hidden>
+  <div class="headline">
+    <div><h1>模型接入</h1><p>先检查可用额度，再决定哪些材料可以交给模型。</p></div>
+    <button id="check" class="primary"><svg><use href="#refresh"/></svg><span>检查本机</span></button>
+  </div>
+  <div class="grid">
+    <div class="column">
+      <section class="panel" aria-label="模型来源">
+        <div class="tabs" role="tablist" aria-label="接入方式">
+          <button role="tab" id="accounts-tab" aria-controls="accounts-panel" aria-selected="true"><svg><use href="#computer"/></svg>本机订阅</button>
+          <button role="tab" id="api-tab" aria-controls="api-panel" aria-selected="false"><svg><use href="#key"/></svg>自填 API</button>
+        </div>
+        <div id="accounts-panel" role="tabpanel" aria-labelledby="accounts-tab">
+          <div id="accounts"></div>
+          <div class="note"><svg><use href="#shield"/></svg><span id="check-note">只核对登录与额度，不读取对话，不发起推理。</span></div>
+        </div>
+        <div id="api-panel" role="tabpanel" aria-labelledby="api-tab" hidden>
+          <form id="api-form" autocomplete="off">
+            <div class="line"><h2>OpenAI 兼容接口</h2><span class="pill" id="api-badge">未配置</span></div>
+            <label for="base-url">服务地址</label>
+            <input id="base-url" type="url" placeholder="https://api.example.com/v1" required maxlength="384" spellcheck="false" autocomplete="off">
+            <label for="model">模型名称</label>
+            <input id="model" required placeholder="填写服务商提供的模型名称" maxlength="128" spellcheck="false" autocomplete="off">
+            <label for="api-key">API 密钥</label>
+            <input id="api-key" type="password" placeholder="仅保存在本机" autocomplete="new-password" maxlength="1024">
+            <div class="line"><label class="enable"><input type="checkbox" id="enabled">启用此接口</label>
+              <button type="button" class="text danger" id="erase">清除配置</button></div>
+            <div class="buttons"><button type="submit" class="primary">保存设置</button><button type="button" class="secondary" id="test-api">预览连接测试</button></div>
+            <p class="hint">保存不会发起请求。连接测试只使用一条虚构材料。</p>
+          </form>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="line"><h2>材料授权</h2><span class="pill">虚构样例</span></div>
+        <p class="hint">每一类单独选择。未勾选的内容不会出现在请求中。</p>
+        <fieldset id="categories">
+          <label><input type="checkbox" value="public"><span>公开资讯<small>官方公告与独立实测</small></span></label>
+          <label><input type="checkbox" value="research"><span>脱敏研究<small>有可靠回答的研究摘录</small></span></label>
+          <label><input type="checkbox" value="project"><span>脱敏项目<small>代号、阶段、相对期限与下一步</small></span></label>
+        </fieldset>
+        <div class="send-controls">
+          <label for="channel">处理方式</label>
+          <select id="channel"><option value="local">仅本机摘录</option><option value="chatgpt">ChatGPT</option><option value="deepseek">DeepSeek</option><option value="api">自填 API</option></select>
+          <button id="preview" class="primary">生成预览<svg><use href="#arrow"/></svg></button>
+        </div>
+      </section>
+    </div>
+    <div class="column">
+      <section class="panel preview">
+        <div class="line"><h2>发送预览</h2><span class="pill ready" id="job-state">未发送</span></div>
+        <div id="result" aria-live="polite">
+          <div class="empty">
+            <div class="paper"><svg viewBox="0 0 150 110" aria-hidden="true">
+              <ellipse cx="73" cy="95" rx="56" ry="7" fill="#e5ebe5"/>
+              <rect x="27" y="17" width="68" height="72" rx="6" transform="rotate(-12 60 52)" fill="#d8e7d7" stroke="#97b6a6"/>
+              <rect x="48" y="9" width="66" height="82" rx="6" transform="rotate(6 80 50)" fill="#fffef9" stroke="#7fa391"/>
+              <path d="m65 28 27 3m-29 10 35 4m-37 7 28 3m-29 9 18 2" stroke="#94b6a7" stroke-width="3" stroke-linecap="round"/>
+              <circle cx="105" cy="72" r="19" fill="#18654f" stroke="#f9fbf8" stroke-width="3"/>
+              <path d="m98 72 5 5 9-11" stroke="#fff" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg></div>
+            <h3>先看看将使用哪些材料</h3>
+            <p>选择材料，点击「生成预览」。<br>确认发送前，内容会一直留在本机。</p>
+          </div>
+        </div>
+        <div class="privacy"><svg><use href="#lock"/></svg><span id="budget">按量调用默认关闭，不会自动切换服务。</span></div>
+      </section>
+      <section class="panel recent"><div class="line"><h2>最近记录</h2><button id="history-refresh" class="text"><svg><use href="#history-icon"/></svg>刷新</button></div>
+        <div id="history"></div>
+      </section>
+    </div>
+  </div>
+  <footer>拾知 · 本机验收页 <span>模型预览只使用预置虚构材料，不接入个人资料。</span></footer>
+</main>
+<dialog id="confirm-dialog">
+  <form method="dialog">
+    <h2 id="confirm-title"></h2>
+    <p id="confirm-body"></p>
+    <div class="buttons"><button value="cancel" class="secondary" autofocus>取消</button><button value="accept" id="accept" class="primary">确认</button></div>
+  </form>
+</dialog>
+</body>
+</html>

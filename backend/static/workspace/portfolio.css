@@ -1,0 +1,116 @@
+#shelf{max-width:var(--max);margin:0 auto;overflow-wrap:anywhere}
+#shelf:not([hidden])+#content{padding-top:15px}
+#shelf:has(.pCatalog,.pDetails){padding-bottom:85px}
+.pHeader,.pTabs,.pWork,.pRow,.pMenu,.pNames,.pGroup summary,.pGroupMeta,.pBegin,.pTail,.pManage,.pBack,.pCheck,.pSearchRow{display:flex;align-items:center;gap:8px}
+.pHeader,.pRow,.pTail,.pManage,.pBegin,.pSearchRow{justify-content:space-between}
+.pHeader{min-height:66px;border-bottom:1px solid var(--line)}
+.pTabs{gap:30px}
+.pTab{position:relative;color:var(--sub);font-size:16px;font-weight:540;padding:0;min-height:48px;gap:8px}
+.pTab[aria-pressed=true]{color:var(--green);font-weight:650}
+.pTab[aria-pressed=true]::after{content:"";position:absolute;height:3px;background:var(--green);border-radius:4px;bottom:-10px;left:0;right:0}
+.pNum,.pBadge{display:inline-flex;justify-content:center;align-items:center;min-width:23px;line-height:1.6;color:var(--sub);font-size:12px;background:#e9ece7;padding:1px 7px;border-radius:20px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.pTab[aria-pressed=true] .pNum,.pDoing{background:#e1efe6;color:var(--green)}
+.pDone{background:#e5ecf1;color:#425b70}
+.pSync,.pMore,.pAct,.pCurrent{font-size:13px;padding:0 11px;min-height:37px}
+.pSync{color:var(--sub)}
+.pMore{margin-left:auto;gap:2px}
+.pMore .ic{width:15px;height:15px}
+.pWork{margin:19px 0 0;flex-wrap:wrap;gap:10px}
+.pTicket{padding:8px 16px;min-height:42px;justify-content:flex-start;border-radius:12px;border:1px solid #dfe4dd;background:#fffefa;color:var(--sub);font-weight:500;gap:9px;text-align:left;max-width:100%;min-width:0}
+.pTicket[aria-pressed=true]{background:#e7f2e9;border-color:#94bca9;color:var(--green);font-weight:600}
+.pDot{width:7px;height:7px;display:block;flex:none;border-radius:50%;background:#aec1b3}
+.pTicket[aria-pressed=true] .pDot{background:var(--green)}
+.pManage,.pBegin{margin-top:10px;gap:8px;flex-wrap:wrap}
+.pManage .micro{padding-left:3px}
+.pBegin{margin-top:16px}
+.pCatalog{margin-top:24px}
+.pCatalog>.muted{margin:2px 0 18px}
+.pRow{padding:17px 6px;min-height:76px;border-top:1px solid var(--line);gap:14px;flex-wrap:wrap}
+.pSelect,.mileText{font:inherit;color:inherit;flex:1 1 220px;display:flex;align-items:flex-start;flex-direction:column;gap:4px;text-align:left;min-width:0;padding:5px 6px}
+.pSelect{line-height:1.5}
+.pNames,.pMenu,.pCheck{flex-wrap:wrap;max-width:100%}
+.pNames b{letter-spacing:.01em}
+.pAct{color:var(--green);background:#edf3ee;font-weight:550;white-space:nowrap}
+.mutedAct{color:var(--sub);background:none}
+.pDetails,.metadata .pMenu{margin-top:16px}
+.pBack{margin-top:13px}
+.pMileTitle{margin:18px 0 6px;color:var(--green)}
+.pTail{flex-wrap:wrap;align-items:baseline;border-top:1px solid var(--line);margin:10px 0 0;padding-top:10px}
+.pTail .explainer{margin-top:0;max-width:570px}
+.pCaution>summary{text-align:right}
+.pGroup{padding:0;border-top:1px solid var(--line)}
+.pGroup>summary{gap:13px;min-height:65px;padding:14px 4px;list-style:none;color:var(--ink);font-size:16px}
+.pGroup>summary::-webkit-details-marker{display:none}
+.pGroup>summary>.ic{color:var(--green)}
+.pGroup>summary>.ic:last-child{transition:transform .14s}
+.pGroup[open]>summary>.ic:last-child{transform:rotate(180deg)}
+.pGroup>summary:hover{color:var(--green)}
+.pGroup>.pRow{margin-left:32px;border-top-color:#e5eae4;padding-block:8px}
+.pGroup>.micro{padding:0 0 16px 36px}
+.pGroupMeta,.pFiller{flex:none;margin-left:auto}
+.pOrphan{margin-top:15px}
+.pSearchRow{margin-bottom:15px;flex-wrap:wrap}
+.pSearch,.pInput{font:inherit;line-height:1.55;min-height:45px;color:var(--ink);background:white;border-radius:12px;border:1px solid #cad6ce;box-shadow:none;padding:9px 12px;min-width:0}
+.pSearch{width:min(100%,480px);flex:1 1 260px;max-width:650px}
+.pCheck{font-size:14px;min-height:38px;cursor:pointer;display:flex;flex-wrap:nowrap;line-height:1.55;color:var(--sub)}
+.pCheck input{flex:none;width:18px;height:18px;margin:0;accent-color:var(--green)}
+.pLabel{display:flex;flex-direction:column;gap:5px;font-size:14px;color:var(--sub);margin:11px 0 5px}
+.pInput{width:100%;font-size:16px}
+textarea.pInput{resize:vertical}
+#prompt .pForm{margin-top:15px}
+.pLabel select{cursor:pointer}
+.releaseCopy{color:var(--green)}
+@media(hover:hover){
+  .pTab:enabled:hover{color:var(--green);background:transparent}
+  .pSelect:enabled:hover{color:var(--green);background:#e6eee575}
+  .pTicket:enabled:hover{background:#e6f2e9}
+}
+@media(max-width:700px){
+  .pHeader{min-height:57px;gap:5px}
+  .pTabs{gap:17px}
+  .pTab{font-size:14px;min-height:44px;gap:4px;white-space:nowrap}
+  .pTab[aria-pressed=true]::after{bottom:-7px}
+  .pNum{font-size:11px;min-width:18px;padding:0 5px}
+  .pSync{font-size:12px;padding:0 2px;white-space:nowrap}
+  .pWork{margin-top:14px;gap:7px}
+  .pTicket{padding:7px 11px;gap:7px;min-height:43px;font-size:14px}
+  .pAct,.pMore,.pSync{min-height:42px}
+  .pManage{margin-top:0}
+  .pManage .pAct,.pMore{padding:0 5px;font-size:12.5px}
+  .pMore{min-height:38px;margin-left:0}
+  .pWork:has(.pTicket) .pMore{margin-left:auto}
+  .pManage>p{padding-left:0}
+  .pBegin{gap:0}
+  .pBegin button{margin-top:7px}
+  .pCatalog{margin-top:17px}
+  .pCatalog>.muted{font-size:13px;margin:4px 0 14px}
+  .pSelect,.mileText{padding:2px 0;flex-basis:155px}
+  .pSelect .micro{font-size:12px}
+  .pMenu{gap:6px}
+  .pMenu .pAct{padding-inline:8px}
+  .pRow{padding:14px 2px;gap:9px}
+  .pGroup>.pRow{margin-left:12px}
+  .pGroup>summary{font-size:15px;gap:8px;min-height:59px}
+  .pGroupMeta{flex-direction:column;align-items:flex-end;gap:2px}
+  .pGroupMeta .micro{font-size:12px}
+  .pGroup>.micro{padding-left:12px}
+  .pGroup summary .ic{width:17px}
+  .pSearch{font-size:16px}
+  .pSearchRow{gap:3px;margin-bottom:10px}
+  .pSearchRow .pCheck{min-height:44px}
+  .pCaution>summary{text-align:left}
+  #shelf:not([hidden])+#content{padding-top:7px}
+  #shelf:has(.pCatalog,.pDetails){padding-bottom:26px}
+  .pDetails{margin-top:11px}
+}
+@media(max-width:370px){
+  .pTab{font-size:13px}
+  .pTabs{gap:9px}
+  .pBadge{font-size:11.5px}
+  .pManage .pMenu{gap:1px}
+  .pTicket{padding:7px 9px}
+  .pWork{gap:5px}
+}
+
+.pReadAt{white-space:nowrap;font-variant-numeric:tabular-nums}
+@media(max-width:370px){.pReadAt{font-size:11.5px}}

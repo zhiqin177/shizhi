@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="color-scheme" content="light" />
+    <title>拾知 · 今日</title>
+    <link rel="icon" href="/home-assets/logo.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/home-assets/home.css" />
+    <link rel="stylesheet" href="/home-assets/frequency.css" />
+    <script type="module" src="/home-assets/home.js"></script>
+  </head>
+  <body>
+    <!-- home-icons -->
+    <a class="skip" href="#daily">跳到 AI 资讯日报</a>
+    <aside id="sidebar" aria-label="拾知导航"></aside>
+    <div class="sheet">
+      <header class="mast" id="mast"></header>
+      <main id="app" aria-live="polite" aria-busy="true">
+        <div class="start">
+          <img src="/home-assets/logo.svg" width="36" height="36" alt="拾知" />正在读取本机日报…
+        </div>
+      </main>
+    </div>
+    <dialog id="panel" aria-labelledby="dialogTitle"></dialog>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <noscript>请用启用了 JavaScript 的浏览器打开本机预览。</noscript>
+  </body>
+</html>

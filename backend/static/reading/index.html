@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#faf9f5">
+  <link rel="icon" href="/reader-assets/logo.svg">
+  <link rel="stylesheet" href="/reader-assets/reader.css">
+  <title>拾知 · 伴读试读</title>
+  <script src="/reader-assets/reader.js" defer></script>
+</head>
+<body>
+  <div id="stage">
+    <div id="phoneTools" hidden><span>手机试读</span><button data-action="layout">切换电脑布局</button></div>
+    <div id="surface">
+      <div id="shell">
+        <nav id="rail" aria-label="主导航">
+          <div class="brand"><img width="32" height="32" src="/reader-assets/logo.svg" alt="">拾知</div>
+          <div class="trialLabel">独立试读 · 虚构资料</div>
+          <div id="navigation"></div>
+          <div class="railFoot">
+            <button class="navItem" data-action="layout"><svg class="ic"><use href="/reader-assets/icons.svg#phone"/></svg>手机试读</button>
+            <button class="navItem" data-action="info"><svg class="ic"><use href="/reader-assets/icons.svg#info"/></svg>试读说明</button>
+          </div>
+        </nav>
+        <div id="right">
+          <div id="reader">
+            <header id="top"></header>
+            <main id="scroll" aria-label="阅读内容"><div id="page"><p role="status">正在准备试读…</p></div></main>
+            <button id="openDesk" data-action="expand" aria-label="打开拾知对话"><svg class="ic"><use href="/reader-assets/icons.svg#spark"/></svg>问拾知</button>
+          </div>
+          <aside id="agent" aria-label="拾知对话">
+            <section id="sheet" hidden>
+              <header class="sheetHead">
+                <div class="sheetTitle"><svg class="ic"><use href="/reader-assets/icons.svg#spark"/></svg>拾知<span class="sheetLabel" id="sheetLabel"></span></div>
+                <button data-action="collapse" aria-label="收起对话" class="square"><svg class="ic"><use href="/reader-assets/icons.svg#down"/></svg></button>
+              </header>
+              <div id="log" role="log" aria-label="当前页面的对话"></div>
+              <div id="choices"></div>
+            </section>
+            <form id="compose" autocomplete="off">
+              <div id="suggest"></div>
+              <div id="reference"></div>
+              <div id="bar">
+                <button type="button" id="spark" data-action="expand" aria-label="打开对话和示例"><svg class="ic"><use href="/reader-assets/icons.svg#spark"/></svg></button>
+                <textarea rows="1" aria-label="问拾知或记录想法" placeholder="问拾知，或说「记下…」" maxlength="700" id="input" autocomplete="off" enterkeyhint="send"></textarea>
+                <button type="submit" id="send" aria-label="发送" disabled><svg class="ic"><use href="/reader-assets/icons.svg#up"/></svg></button>
+              </div>
+            </form>
+          </aside>
+        </div>
+        <div id="toast" role="status" hidden></div>
+      </div>
+    </div>
+  </div>
+  <dialog id="dialog" aria-labelledby="dialogTitle"></dialog>
+</body>
+</html>

@@ -1,0 +1,18 @@
+@import "tailwindcss";
+@import "./books.css";
+@import "./welcome.css";
+@import "./desk.css";
+@import "./dialog.css";
+@import "./sheets.css";
+@import "./work.css";
+@import "./sources.css";
+@import "./discovery.css";
+@import "./library.css";
+@import "./models.css";
+
+@import "./base.css";
+@import "./edition.css";
+@import "./journal.css";
+@import "./shell.css";
+@import "./focus.css";
+@import "./search.css";

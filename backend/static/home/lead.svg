@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 168" fill="none">
+<defs><filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".72" numOctaves="4" stitchTiles="stitch"/></filter></defs>
+<path fill="#c3c7b6" d="M0 0H240V168H0Z"/>
+
+<circle cx="188" cy="137" r="91" fill="#9ba78f"/><circle cx="42" cy="30" r="52" fill="#e1d0a0"/>
+<g transform="rotate(10 120 80)"><rect x="47" y="21" width="117" height="150" fill="#faf0d9"/><path stroke="#587572" stroke-width="5" d="M63 39h64m-64 20h85m-85 11h77m-77 11h81m-81 20h62m-62 15h77m-77 12h40"/><path stroke="#db7938" stroke-width="7" d="M65 90h41"/></g>
+<path stroke="#224840" stroke-width="16" d="m170 105 43 51"/><circle cx="147" cy="74" r="42" fill="#d8e7d9" fill-opacity=".44" stroke="#234d47" stroke-width="9"/><path d="M122 68h42m-43 12h33" stroke="#b36439" stroke-width="6"/>
+
+<path filter="url(#grain)" opacity=".135" d="M0 0H240V168H0Z"/>
+</svg>

@@ -1,0 +1,10 @@
+[
+  {"id":"N1","category":"public","title":"澄音 2.0 发布说明","note":"官方公告 · 虚构样例","excerpt":"官方称澄音 2.0 增加流式转写，尚未给出嘈杂环境测试。"},
+  {"id":"N2","category":"public","title":"嘈杂环境短句测试","note":"独立实测 · 虚构样例","excerpt":"第三方在地铁噪声样本中测试 20 条短句，澄音 2.0 有 3 条人名识别错误，不能外推到长会话。"},
+  {"id":"R1","category":"research","title":"语音首字延迟怎么测","note":"研究问答 · 虚构样例","excerpt":"建议测试员甲在示例团队的评估中，固定设备和网络，对比首字延迟中位数与第 95 百分位数。详情 https://inside.example.invalid/test","redact":["测试员甲","示例团队"],"omit":["测试员甲在示例团队的评估中，"]},
+  {"id":"R2","category":"research","title":"真实用户如何评价长句","note":"仅问题 · 不作结论","reason":"缺少可靠回答，不作为依据。"},
+  {"id":"P1","category":"project","title":"星舟项目 · 复核延迟","note":"已确认 · 虚构样例","stage":"测试验收","due":"2 天内","next":"测试员甲为示例团队复核星舟在弱网下的首字延迟。详情 https://intranet.invalid/1","redact":["星舟","测试员甲","示例团队"],"omit":["测试员甲为示例团队","星舟"]},
+  {"id":"P2","category":"project","title":"晨帆项目 · 访谈提纲","note":"已确认 · 虚构样例","stage":"需求调研","due":"未定","next":"测试员乙整理晨帆的访谈提纲，补充无障碍使用问题。","redact":["晨帆","测试员乙"],"omit":["测试员乙","晨帆的"]},
+  {"id":"P3","category":"project","title":"延期建议","note":"待核对 · 不进摘要","reason":"本人尚未确认进度变化。"},
+  {"id":"R3","category":"research","title":"包含未核实身份的访谈","note":"无法可靠脱敏 · 跳过","reason":"存在未消除的敏感内容。"}
+]
