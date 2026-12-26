@@ -35,9 +35,10 @@ from app.services.permissions import (
     verified_insights,
 )
 from app.tools import providers
-from app.tools.accounts import AccountMonitor, probe
+from app.tools.accounts import AccountMonitor, guard_dispatch, probe
 
 ERRORS = {
+    "stale_preview": "预览已失效，请重新核对目标和材料。",
     "interrupted": "服务中断，未自动重复提交。",
     "changed": "服务配置已改变，请重新预览。",
     "unverified": "无法核实本机账号与额度，请重新检查。",
@@ -53,6 +54,17 @@ ERRORS = {
     "internal": "模型服务初始化或处理失败，已保留本机摘录。",
 }
 PREVIEW_TTL_MS = 30 * 60 * 1000
+
+
+def expired(created_at, now):
+    return not 0 <= now - created_at < PREVIEW_TTL_MS
+
+
+def require_current(config, revision, created_at):
+    if config.read().public.revision != revision:
+        raise providers.ProviderError("changed")
+    if expired(created_at, time.time_ns() // 1_000_000):
+        raise providers.ProviderError("stale_preview")
 
 
 def unique_keys(pairs):
@@ -185,13 +197,12 @@ class Agent:
     def display(self, record: Job) -> JobView:
         view = JobView.model_validate(record.payload)
         if view.state == State.WAITING:
-            stale = (
-                record.config_revision != self.config.read().public.revision
-                or time.time() * 1000 - view.created_at > PREVIEW_TTL_MS
+            stale = record.config_revision != self.config.read().public.revision or expired(
+                view.created_at, time.time_ns() // 1_000_000
             )
             if stale:
                 view.can_confirm = False
-                view.error = Fault(code="stale_preview", message="预览已失效，请重新核对目标和材料。")
+                view.error = Fault(code="stale_preview", message=ERRORS["stale_preview"])
         return view
 
     def confirm(self, owner: str, uid: str, consent: ConfirmJob) -> JobView:
@@ -216,7 +227,13 @@ class Agent:
             view.state = State.QUEUED
             view.can_confirm = False
             jobs.transition(self.db, owner, uid, State.WAITING, view, "confirm")
-            self.pool.submit(self._run, owner, view.model_copy(deep=True), row.config_revision)
+            try:
+                self.pool.submit(self._run, owner, view.model_copy(deep=True), row.config_revision)
+            except Exception:
+                view.state = State.FALLBACK
+                view.error = Fault(code="internal", message=ERRORS["internal"])
+                jobs.transition(self.db, owner, uid, State.QUEUED, view, "finish")
+                raise AppError("unavailable", "摘要服务暂不可用，已保留摘录。", 503) from None
         except Exception:
             self.busy.release()
             raise
@@ -233,7 +250,8 @@ class Agent:
                 cfg = self.config.read()
                 if cfg.public.revision != revision:
                     raise providers.ProviderError("changed")
-                reply = self.generate(view, cfg, view.usage)
+                with guard_dispatch(lambda: require_current(self.config, revision, view.created_at)):
+                    reply = self.generate(view, cfg, view.usage)
                 view.usage = Usage.model_validate(reply.usage.model_dump())
                 result, omissions = parse_reply(reply.text, view, (cfg.api_key, cfg.invite))
                 view.summary = result

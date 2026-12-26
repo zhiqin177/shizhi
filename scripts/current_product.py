@@ -1,6 +1,5 @@
 """Producer for this checkout only. The recognition service never accepts a directory from HTTP."""
 
-import re
 from pathlib import Path
 
 from app.core.config import BACKEND
@@ -30,14 +29,23 @@ class CurrentProduct:
         docs = self.product / "docs"
         selected = tuple(docs / name for name in FILES)
         before = signatures(selected)
-        summary, flow, history = (text_bytes(read_bytes(p, FILES[p.name])) for p in selected)
-        # Ignore the decision ledger and historical body even for a document with many snapshots.
-        section = re.split(
-            r"(?m)^##[ \t]+(?!当前阶段|当前进度|当前状态|项目进展)", summary, maxsplit=1
-        )[0]
-        if len(section) > 32768:
-            raise ReadIssue("too_large")
-        facts = parse_facts(self.scope.name, section, flow, history, modified=before[0][2] // 1000000)
+        summary, flow = (text_bytes(read_bytes(p, FILES[p.name])) for p in selected[:2])
+        history_file = selected[2]
+        try:
+            history = text_bytes(read_bytes(history_file, FILES[history_file.name]))
+        except ReadIssue as exc:
+            # A present, checked, zero-byte history has no acceptance events.
+            if exc.code != "empty":
+                raise
+            history = ""
+        facts = parse_facts(
+            self.scope.name,
+            summary,
+            flow,
+            history,
+            modified=before[0][2] // 1000000,
+            handoff_limit=32768,
+        )
         activity = local_activity(self.root, self.product)
         if before != signatures(selected):
             raise ReadIssue("changed")

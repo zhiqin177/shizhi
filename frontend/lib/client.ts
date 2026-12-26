@@ -13,7 +13,15 @@ import {
 } from "./contracts";
 
 const problems: Record<string, string> = {
-  bad_invite: "邀请码不正确。可直接在访达中双击拾知，或重新复制备用邀请码。",
+  invalid_name: "请使用不含账号和地址的简短应用名。",
+  invalid_export: "请选择受支持的导出文件或资料目录。",
+  invalid_target: "所选位置与用途不符，请重新核对。",
+  already_classified: "这个应用已经归类，请在原有应用上调整。",
+  permission_required: "请先核对并允许读取指定位置。",
+  scope_exists: "该位置已设置，请重新读取现有授权。",
+  profile_required: "请从应用归类设置中重新核对授权。",
+  scan_enabled: "请先关闭扫描，再调整位置。",
+  bad_invite: "邀请码不正确。请回到运行中的终端按回车，或重新复制本机邀请码。",
   scan_consent_required: "请先选择位置并打开扫描开关。",
   login_required: "登录已过期，请重新登录。",
   rate_limited: "尝试过多，请稍等一分钟再试。",
@@ -184,7 +192,7 @@ export async function call<T>(
       code: clean.code,
       status: clean.status,
       recoverable: !clean.unauthorized,
-      version: "1.0.0",
+      version: "2.0.0",
     });
     if (events.length > 10) events.shift();
     throw clean;

@@ -15,10 +15,13 @@ from app.core.config import OWNER
 from app.core.errors import AppError
 from app.models.briefs import PairGrant, Phone
 from app.models.library import now_ms, uid
+from app.models.phone_scope import PhoneScope
 from app.repositories.audit import log
 from app.repositories.owned import owned, writing
 from app.schemas.briefs import GrantInfo, PhoneInfo, Phones
+from app.services import phone_projection, phone_scope
 from app.services.briefs import reading
+from app.services.phone_feed import feed
 from app.services.phone_keys import Vault, command, denied, encrypted_response
 from app.tools.documents import private_text
 
@@ -169,6 +172,8 @@ def approve(factory, owner, endpoint, data):
                 sealed=grant.sealed,
             )
             db.add(phone)
+            db.flush()
+            db.add(PhoneScope(owner_id=owner, phone_id=phone.id))
             db.delete(grant)
             log(db, owner, "pair", "approved", phone.id)
             return info(phone, at)
@@ -187,6 +192,7 @@ def disable(db, phone, at):
     if phone.revoked_at is None:
         phone.revoked_at = at
         phone.sealed = None
+        phone_scope.clear(db, phone.owner_id, phone.id)
         log(db, phone.owner_id, "phone", "revoked", phone.id)
 
 
@@ -198,20 +204,21 @@ def revoke(factory, owner, identifier):
         return info(phone, at)
 
 
+def device_query(identifier):
+    return select(Phone).where(
+        Phone.owner_id == OWNER,
+        Phone.id == identifier,
+        Phone.revoked_at.is_(None),
+    )
+
+
 def reader_request(factory, endpoint, request, clock):
     require_endpoint(endpoint)
+    device = device_query(request.id)
     with snapshot(factory) as db:
-        at = now_ms()
-        phone = db.scalar(
-            select(Phone).where(
-                Phone.owner_id == OWNER,
-                Phone.id == request.id,
-                Phone.revoked_at.is_(None),
-                Phone.expires_at > at,
-            )
-        )
+        phone = db.scalar(device.where(Phone.expires_at > now_ms()))
         if phone is None:
-            grant = active_grant(db, OWNER, at)
+            grant = active_grant(db, OWNER, now_ms())
             if not grant or grant.id != request.id or not grant.proof:
                 raise denied()
             keys = endpoint.vault.open(grant.id, grant.sealed)
@@ -221,11 +228,45 @@ def reader_request(factory, endpoint, request, clock):
             return encrypted_response(request.id, keys, b'{"paired":false}', request.iv)
         keys = endpoint.vault.open(phone.id, phone.sealed)
         query = command(keys, request)
+        scope = None
+        if query.operation in ("read", "feed", "projects"):
+            scope = phone_scope.resolve(db, phone)
+            if not scope.legacy and (
+                query.offset
+                or (
+                    not scope.public_news
+                    and (query.before is not None or query.cutoff is not None or query.news_offset)
+                )
+            ):
+                raise denied()
         if query.operation == "read":
             result = reading(db, OWNER, now=clock(), **query.model_dump(exclude={"operation"}))
-            return encrypted_response(request.id, keys, result.model_dump_json().encode(), request.iv)
-        if query.operation == "status":
-            return encrypted_response(request.id, keys, b'{"paired":true}', request.iv)
+            if not scope.legacy:
+                result = phone_projection.project(result, scope)
+            payload = result.model_dump_json().encode()
+        elif query.operation == "feed":
+            payload = feed(db, OWNER, query, clock(), scope).model_dump_json().encode()
+        elif query.operation == "projects":
+            if query.model_fields_set != {"operation"}:
+                raise denied()
+            payload = phone_scope.project_page(scope).model_dump_json(exclude_none=True).encode()
+        elif query.operation == "status":
+            payload = b'{"paired":true}'
+        elif query.operation == "logout":
+            payload = None
+        else:
+            raise denied()
+    if payload is not None:
+        reply = encrypted_response(request.id, keys, payload, request.iv)
+        # Reading a long issue can outlive the authorization. A query inside
+        # the previous snapshot would not observe a committed revocation.
+        with snapshot(factory) as db:
+            live = db.scalar(device)
+            if live is None or live.expires_at <= now_ms():
+                raise denied()
+            if scope is not None and phone_scope.resolve(db, live) != scope:
+                raise denied()
+        return reply
     # Only an authenticated device can end its own session. No other write operation is possible.
     revoke(factory, OWNER, request.id)
     return encrypted_response(request.id, keys, b'{"paired":false}', request.iv)

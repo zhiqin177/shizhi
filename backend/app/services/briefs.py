@@ -3,7 +3,7 @@
 from collections import defaultdict
 from datetime import datetime, timedelta
 
-from sqlalchemy import func, literal_column, or_, select
+from sqlalchemy import case, func, literal_column, or_, select
 
 from app.core.errors import AppError
 from app.models.briefs import BriefClock, Issue, IssueLine
@@ -13,6 +13,7 @@ from app.repositories.owned import writing
 from app.schemas.briefs import Action, IssueTime, Reading, ReadingItem
 from app.services import preferences, press
 from app.services.library import effective, excerpt
+from app.services.provenance import supports_body
 from app.services.research import SHANGHAI
 
 PAGE = 20
@@ -144,12 +145,23 @@ def project_actions(db, owner, event_ids, start, near=()):
     return sorted(actions, key=lambda item: (item.due is None, item.due or "", item.name))
 
 
-def status(db, owner, as_of):
+def status(db, owner, as_of, event_ids=None):
+    # Count only projects reviewable in the same snapshot as the action list.
+    # A later pause or restart must not affect a delayed issue.
+    if event_ids is None:
+        event_ids = project_ids(db, owner, as_of)
+    active = select(ProjectEvent.project_id).where(
+        ProjectEvent.owner_id == owner, ProjectEvent.id.in_(event_ids)
+    )
+    # The digest includes the project and its entire proposed field set.
+    # A later update cannot establish what was identical at an earlier cutoff.
+    group = case((Proposal.updated_at > as_of, Proposal.id), else_=Proposal.digest)
     pending = db.scalar(
-        select(func.count())
+        select(func.count(group.distinct()))
         .select_from(Proposal)
         .where(
             Proposal.owner_id == owner,
+            Proposal.project_id.in_(active),
             Proposal.created_at <= as_of,
             or_(Proposal.state == "pending", Proposal.updated_at > as_of),
         )
@@ -186,7 +198,8 @@ def status(db, owner, as_of):
 
 def write_issue(db, owner, cutoff, at):
     start = boundary(cutoff - 1)
-    pending, gaps, synced = status(db, owner, cutoff)
+    events = project_ids(db, owner, cutoff)
+    pending, gaps, synced = status(db, owner, cutoff, events)
     issue = Issue(
         owner_id=owner,
         cutoff=cutoff,
@@ -198,7 +211,6 @@ def write_issue(db, owner, cutoff, at):
     db.add(issue)
     db.flush()
     options = preferences.current(db, owner, cutoff)
-    events = project_ids(db, owner, cutoff)
     press.freeze(db, owner, issue, start, events, options)
     for position, event in enumerate(events):
         db.add(
@@ -283,15 +295,25 @@ def reading_items(db, owner, ids, start, end):
         .order_by(Edition.created_at, literal_column("rowid"))
     ):
         latest[key] = version
-    sources = defaultdict(set)
-    for key, kind in db.execute(
-        select(Origin.entry_id, Origin.kind).where(
+    # An issue points at a version, not the full chain of files ever received.
+    # Keep the lookup batched and never load old version bodies into the brief.
+    visible = {key: lookup[version].Entry for key, version in latest.items() if version in lookup}
+    # One representative per kind and content is sufficient. Filter by
+    # cutoff first, so a later copy cannot supply the evidence for this issue.
+    witnesses = (
+        select(func.min(Origin.id))
+        .where(
             Origin.owner_id == owner,
-            Origin.entry_id.in_(keys),
+            Origin.entry_id.in_(tuple(visible)),
             Origin.created_at < end,
         )
-    ):
-        sources[key].add(kind)
+        .group_by(Origin.entry_id, Origin.kind, Origin.digest)
+    )
+    sources = defaultdict(set)
+    for origin in db.scalars(select(Origin).where(Origin.owner_id == owner, Origin.id.in_(witnesses))):
+        kinds = sources[origin.entry_id]
+        if origin.kind not in kinds and supports_body(visible[origin.entry_id], origin):
+            kinds.add(origin.kind)
     items = []
     for version in ids:
         row = lookup.get(version)
@@ -301,6 +323,9 @@ def reading_items(db, owner, ids, start, end):
             items.append(ReadingItem(state="corrected"))
         else:
             data = effective(row.Entry)
+            # A new import can change the source while the owner's text still
+            # wins. A tag, category or favourite alone does not replace text.
+            personal = "body" in row.Entry.edits or "title" in row.Entry.edits
             items.append(
                 ReadingItem(
                     state="available",
@@ -312,13 +337,15 @@ def reading_items(db, owner, ids, start, end):
                     received_at=row.created_at,
                     late=row.reason == "import" and row.Entry.published_at < start,
                     sources=sorted(sources[row.entry_id]),
-                    revision=row.reason,
+                    revision="manual" if personal else row.reason,
                 )
             )
     return items
 
 
-def reading(db, owner, *, cutoff=None, before=None, offset=0, news_offset=0, now=None):
+def reading(
+    db, owner, *, cutoff=None, before=None, offset=0, news_offset=0, now=None, local_review=False
+):
     """Pure read in one SQLite snapshot, including authorization by the calling API."""
     at = now_ms() if now is None else now
     issues = (
@@ -356,11 +383,11 @@ def reading(db, owner, *, cutoff=None, before=None, offset=0, news_offset=0, now
         event_ids = project_ids(db, owner, at)
         options = preferences.current(db, owner, at)
         versions = version_query(owner, start, end, options)
-        pending, gaps, synced = status(db, owner, at)
+        pending, gaps, synced = status(db, owner, at, event_ids)
     total = db.scalar(select(func.count()).select_from(versions.order_by(None).subquery()))
     selected = list(db.scalars(versions.offset(offset).limit(PAGE)))
     news, news_total, near = press.projection(
-        db, owner, start, end, issue, event_ids, options, news_offset
+        db, owner, start, end, issue, event_ids, options, news_offset, local_review=local_review
     )
     return Reading(
         as_of=at,

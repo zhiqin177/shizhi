@@ -6,6 +6,7 @@ from pathlib import Path
 from sqlalchemy import func, literal_column, select
 
 from app.core.errors import AppError
+from app.models.app_profiles import AppProfile
 from app.models.library import Entry, Origin, Project, Source, SyncRun, now_ms
 from app.repositories.audit import log
 from app.repositories.owned import all_for, owned
@@ -16,6 +17,7 @@ from app.services.research import digest, normalized
 from app.tools import daily, installed
 from app.tools.documents import MESSAGES, authorized_location
 
+PROFILE_PREFIX = "profile:"
 TITLES = {
     "grok_daily": "Grok Bot 每日资讯 · 本机缓存",
     "grok_file": "Grok Bot 每日资讯 · 指定文件",
@@ -36,6 +38,11 @@ AI_FILES = ("ai_file", "ai_folder")
 NATIVE = ("orca", "grok", "grok_daily", *APP_HISTORY)
 FOLDERS = ("reports", "progress_drop", "grok_folder", "ai_folder")
 APP_KEYS = {d.native: key for key, d in installed.DIRECT.items()}
+
+
+def legacy_app_name(label):
+    # Only the final suffix describes the grant. The application itself may contain a middle dot.
+    return normalized(label.rsplit(" · ", 1)[0])
 
 
 def pick(kind):
@@ -109,7 +116,11 @@ def view(db, row):
     return SourceView(
         id=row.id,
         kind=row.kind,
-        app_key=row.app_key or APP_KEYS.get(row.kind),
+        managed_by_profile=(row.app_key or "").startswith(PROFILE_PREFIX),
+        # Internal profile links are not installation keys accepted by older clients.
+        app_key=None
+        if (row.app_key or "").startswith(PROFILE_PREFIX)
+        else row.app_key or APP_KEYS.get(row.kind),
         label=row.label,
         location=row.location,
         project_id=row.project_id,
@@ -139,9 +150,18 @@ def check_project(db, owner, project_id):
         raise AppError("not_followed", "请先选择跟进这个项目，再允许读取进度。", 409)
 
 
-def create(db, owner, data, *, now=None, app_key=None, label=None):
+def create(db, owner, data, *, now=None, app_key=None, label=None, enabled=True):
     check_project(db, owner, data.project_id)
     kind = data.kind
+    app_key = app_key or APP_KEYS.get(kind)
+    label = label or TITLES[kind]
+    if app_key and not app_key.startswith(PROFILE_PREFIX):
+        # A legacy connection for this same application would block subsequent profile edits.
+        match = AppProfile.normalized_name == legacy_app_name(label)
+        if app_key != "other":
+            match = match | (AppProfile.app == app_key)
+        if db.scalar(select(AppProfile.id).where(AppProfile.owner_id == owner, match)):
+            raise AppError("already_classified", "这项应用已添加，请在应用设置中选择读取范围。", 409)
     path = None if kind in NATIVE else authorized_location(data.location, kind)
     location = str(path) if path else ""
     identity = digest("native", kind) if not path else digest("path", normalized(location))
@@ -166,12 +186,12 @@ def create(db, owner, data, *, now=None, app_key=None, label=None):
         location=location,
         identity=identity,
         project_id=data.project_id,
-        label=label or TITLES[kind],
-        app_key=app_key or APP_KEYS.get(kind),
-        enabled=True,
-        automatic=data.automatic,
+        label=label,
+        app_key=app_key,
+        enabled=enabled,
+        automatic=enabled and data.automatic,
         collection_schedule=plan.model_dump() if plan else None,
-        next_collection_at=initial(plan, stamp) if plan else None,
+        next_collection_at=initial(plan, stamp) if enabled and plan else None,
     )
     db.add(row)
     db.flush()
@@ -188,8 +208,18 @@ def stop_runs(db, row):
         task.reason = "paused"
 
 
-def change(db, owner, key, data, *, now=None):
+def change(db, owner, key, data, *, now=None, via_profile=False):
     row = owned(db, Source, owner, key, data.version)
+    if (row.app_key or "").startswith(PROFILE_PREFIX) and not via_profile:
+        # Old settings can revoke a grant but can never reactivate a detached scope.
+        if data.enabled or data.schedule is not None:
+            raise AppError("profile_required", "请在对应的应用设置中单独授权并开启收件。", 409)
+        profile = db.scalar(select(AppProfile).filter_by(owner_id=owner, source_id=key))
+        if profile:
+            profile.source_id = None
+            profile.touch()
+            row.touch()
+            log(db, owner, "app_profile", "read_revoke", profile.id)
     if data.enabled:
         check_project(db, owner, row.project_id)
         if row.kind not in NATIVE:
@@ -217,6 +247,7 @@ def change(db, owner, key, data, *, now=None):
             row.checkpoint = {
                 **row.checkpoint,
                 "daily_since": daily.day(stamp),
+                "daily_progress": {},
             }
             row.last_attempt = None
         row.enabled, row.automatic = data.enabled, data.automatic

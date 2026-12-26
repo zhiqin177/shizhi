@@ -2,6 +2,8 @@
 
 import copy
 import json
+import sys
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -12,7 +14,8 @@ from app.models.workspace import ExampleRun
 from app.repositories.owned import writing
 from app.schemas.contracts import State
 from app.services import workspace_proof as proof
-from app.tools.providers import Reply
+from app.tools.process import Pipe
+from app.tools.providers import Reply, chatgpt
 from workspace_trial.web import instance
 
 ANSWERS = (
@@ -231,3 +234,136 @@ def test_catalog_recheck_is_manual_fixed_and_single_use(fake):
     with pytest.raises(RuntimeError):
         run.once(catalog=True)
     assert observed.calls == 2
+
+
+@pytest.fixture
+def earlier_batches(fake):
+    """Seed the old approvals locally without sending anything."""
+    run, seen = fake
+    with instance(run.ROOT) as (_, factory), writing(factory) as db:
+        for i, batch in enumerate(
+            (run.BATCH, run.CATALOG_BATCH, run.READING_BATCH, run.PREVIEW_BATCH), 1
+        ):
+            db.add(
+                ExampleRun(
+                    owner_id=OWNER,
+                    batch=batch,
+                    version=run.APPROVED,
+                    state=State.DONE,
+                    model="offline-test",
+                    usage={"attempted": True, "structure": "valid"},
+                    result=structured()["points"],
+                    ended_at=i,
+                )
+            )
+    return run, seen
+
+
+def test_revision_requires_exact_switch_and_predecessor(fake, monkeypatch):
+    run, seen = fake
+    for args in (["--rev"], ["--once", "--revision-once"], ["--revision-once", "--read-back"]):
+        monkeypatch.setattr(sys, "argv", ["smoke_workspace.py", *args])
+        with pytest.raises(SystemExit) as rejected:
+            run.main()
+        assert rejected.value.code == 2
+    with pytest.raises(RuntimeError, match="上一批"):
+        run.once(revision=True)
+    assert seen.calls == seen.probes == 0
+
+
+def test_revision_exact_client_input_and_replay(earlier_batches, monkeypatch):
+    run, seen = earlier_batches
+    assert run.APPROVED == proof.edition()
+    assert len(proof.ARTICLE) == len(proof.QUESTIONS) == 5
+    old = run.replay(export=True)
+    previous = run.COMPARISON.with_name(run.CHECKS[run.PREVIEW_BATCH][2])
+    previous.write_text("已保存的旧对照", encoding="utf8")
+    marker = run.ROOT / "smoke" / (run.REVISION_BATCH + ".json")
+    sent = []
+
+    @contextmanager
+    def capture(args, timeout, cwd):
+        assert marker.is_file() and not sent
+        assert args[:2] == ["offline", "exec"] and args[-1] == "-"
+        assert args[args.index("--model") + 1] == "offline-test"
+        assert args[args.index("--sandbox") + 1] == "read-only"
+        assert {"--ephemeral", "--ignore-user-config", "--no-subagents"} <= set(args)
+        assert 'forced_login_method="chatgpt"' in args and 'web_search="disabled"' in args
+        assert "project_doc_max_bytes=0" in args
+        for key in ("request", "stream"):
+            assert f"model_providers.shizhi_chatgpt.{key}_max_retries=0" in args
+        assert not any("base_url=" in s or s in {"-i", "--image", "--add-dir"} for s in args)
+        schema = Path(args[args.index("--output-schema") + 1])
+        assert list(Path(cwd).iterdir()) == [schema]
+        assert json.loads(schema.read_text(encoding="utf8")) == proof.SHAPE
+        stdin = SimpleNamespace(write=sent.append, flush=lambda: None, close=lambda: None)
+        pipe = Pipe(SimpleNamespace(stdin=stdin, wait=lambda timeout: 0), timeout)
+        frames = iter(
+            [
+                {"type": "turn.started"},
+                {"type": "item.completed", "item": {"type": "agent_message", "text": seen.reply}},
+                {"type": "turn.completed", "usage": {"input_tokens": 100, "output_tokens": 100}},
+            ]
+        )
+        pipe.line = lambda: json.dumps(row).encode() if (row := next(frames, None)) else None
+        yield pipe
+
+    # Exercise the real serializer and response parser, never launch a client.
+    monkeypatch.setattr(run.providers, "chatgpt", chatgpt)
+    monkeypatch.setattr(
+        run.providers, "executable", lambda name: "offline" if name == "codex" else None
+    )
+    monkeypatch.setattr(run.providers, "probe", run.accounts.probe)
+    monkeypatch.setattr(run.providers, "client", capture)
+    monkeypatch.setattr(sys, "argv", ["smoke_workspace.py", "--revision-once"])
+    run.main()
+    rows = [
+        {"ref": f"{key}{i}", "category": "public", "text": text}
+        for key, items in (("P", proof.ARTICLE), ("Q", proof.QUESTIONS))
+        for i, text in enumerate(items, 1)
+    ]
+    body = json.dumps(rows, ensure_ascii=False, separators=(",", ":"))
+    assert sent == [(proof.PROMPT + "\n材料数组\n" + body + "\n").encode()]
+    assert seen.records == [(State.DONE, True, "valid")]
+    assert run.replay().examples == old.examples
+    assert previous.read_text(encoding="utf8") == "已保存的旧对照"
+    assert run.COMPARISON.with_name("阶段2-6进度修订问答对照.md").is_file()
+    with pytest.raises(RuntimeError, match="已经使用"):
+        run.once(revision=True)
+    assert len(sent) == 1 and seen.probes == 2
+
+
+@pytest.mark.parametrize(
+    "case,error",
+    [
+        ("unknown", RuntimeError),
+        ("exhausted", RuntimeError),
+        ("changed", RuntimeError),
+        ("reserved", SystemExit),
+        ("timeout", TimeoutError),
+        ("invalid", ValueError),
+    ],
+)
+def test_revision_stops_without_retry(earlier_batches, monkeypatch, case, error):
+    run, seen = earlier_batches
+    if case in ("unknown", "exhausted"):
+        seen.account.state = case
+    elif case == "changed":
+        monkeypatch.setattr(proof, "QUESTIONS", proof.QUESTIONS[::-1])
+    elif case == "reserved":
+        run.reserve(
+            run.ROOT, run.REVISION_BATCH, SimpleNamespace(id="test", provider=run.Provider.CHATGPT)
+        )
+    else:
+        seen.reply = TimeoutError() if case == "timeout" else "{}"
+    with pytest.raises(error):
+        run.once(revision=True)
+    if case in ("timeout", "invalid"):
+        assert seen.calls == 1 and seen.records[0][:2] == (State.FALLBACK, False)
+        with pytest.raises(RuntimeError, match="已经使用"):
+            run.once(revision=True)
+        assert len(run.replay().examples) == 5
+        assert seen.calls == seen.probes == len(seen.records) == 1
+    else:
+        assert not seen.calls and not seen.records
+        assert seen.probes == (0 if case == "changed" else 1)

@@ -1,8 +1,10 @@
 """Contracts for scoped project hand-offs. The browser never supplies a path or project facts."""
 
+import re
+from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import Field, StrictBool, StringConstraints, model_validator
+from pydantic import Field, PrivateAttr, StrictBool, StringConstraints, field_validator, model_validator
 
 from app.schemas.contracts import Model
 from app.schemas.library import Consent, Decision, Identifier, Label, Progress, ProgressField
@@ -26,7 +28,33 @@ Problem = Literal[
 ]
 Mode = Literal["current", "example"]
 Status = Literal["candidate", "hidden", "active", "paused", "completed"]
-Flow = Literal["doing", "checking", "failed", "accepted", "unknown"]
+Flow = Literal["not_started", "doing", "checking", "failed", "completed", "unknown"]
+
+# Local grammar of kit.sh valid_stage and next_options. Never invoke the
+# manager to validate a handoff, or require a continuous sequence of stages.
+STAGE = re.compile(r"阶段(?:[0145]|2-[1-9][0-9]*|3-[0-9]+)")
+FIXED_NEXT = {
+    "阶段0": "阶段1",
+    "阶段1": "阶段2-1",
+    "阶段3-0": "阶段3-1",
+    "阶段4": "阶段5",
+    "阶段5": "完成",
+}
+
+
+def allowed_transition(stage, target):
+    if len(stage) > 26 or len(target) > 26 or not STAGE.fullmatch(stage):
+        return False
+    if stage in FIXED_NEXT:
+        return target == FIXED_NEXT[stage]
+    prefix, number = stage.split("-")
+    # Shell arithmetic interprets padded numbers as octal.
+    try:
+        n = int(number, 8 if number.startswith("0") else 10)
+    except ValueError:
+        return False
+    branches = ("阶段3-0",) if prefix == "阶段2" else ("阶段4", "阶段5")
+    return target in branches or target == f"{prefix}-{n + 1}"
 
 
 class Counts(Model):
@@ -61,14 +89,41 @@ class Facts(Model):
     last: Text = ""
     updated: str = Field(default="", pattern=r"^(\d{4}-\d{2}-\d{2})?$")
     phase: str = Field(default="", max_length=26, pattern=r"^(阶段\d+(?:-\d+)?|完成)?$")
-    recorded_phase: str = Field(default="", max_length=26, pattern=r"^(阶段\d+(?:-\d+)?)?$")
+    recorded_phase: str = Field(default="", max_length=26, pattern=r"^(阶段\d+(?:-\d+)?|完成)?$")
     accepted: str = Field(default="", max_length=26, pattern=r"^(阶段\d+(?:-\d+)?)?$")
     accepted_on: str = Field(default="", pattern=r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2})?$")
+    accepted_to: str = Field(default="", max_length=26)
+    # Only used during refresh to identify a previously misread history line.
+    # Do not persist or return rejected history.
+    _invalid_events: set[tuple[str, str]] = PrivateAttr(default_factory=set)
     state: Flow = "unknown"
     progress: Progress
     origins: dict[ProgressField, Label] = Field(default_factory=dict)
     conflicts: list[ProgressField] = Field(default_factory=list)
     clock: int = Field(ge=0, strict=True)
+
+    @field_validator("state", mode="before")
+    @classmethod
+    def legacy_completion(cls, value):
+        # Earlier snapshots encoded both completion labels as "accepted".
+        # The independent history fields are the only evidence for acceptance.
+        return "completed" if value == "accepted" else value
+
+    @model_validator(mode="after")
+    def paired_history(self):
+        if (
+            STAGE.fullmatch(self.accepted)
+            and self.accepted_on
+            and (not self.accepted_to or allowed_transition(self.accepted, self.accepted_to))
+        ):
+            try:
+                datetime.strptime(self.accepted_on, "%Y-%m-%d %H:%M")
+                return self
+            except ValueError:
+                pass
+        if self.accepted or self.accepted_on or self.accepted_to:
+            self.accepted = self.accepted_on = self.accepted_to = ""
+        return self
 
 
 class Capture(Model):
@@ -161,3 +216,9 @@ class Ask(Model):
 class Reply(Model):
     answer: str
     evidence: Label
+
+
+class ActivityReply(Reply):
+    # The aggregate used by this answer can change independently of card.version.
+    activity: Activity
+    observed_at: int

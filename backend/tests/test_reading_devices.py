@@ -20,6 +20,7 @@ from app.core.config import BACKEND
 from app.main import create_app
 from app.models.briefs import PairGrant, Phone
 from app.models.library import now_ms
+from app.models.phone_scope import PhoneScope
 from app.reader import reader_app
 from app.repositories.owned import writing
 from app.services.phone_keys import Vault, decode, encode
@@ -94,6 +95,24 @@ def approve(pair, session):
     assert data["state"] == "active"
 
 
+def approve_migrated(pair, session):
+    """Exercise both policies. These old-contract assertions target pre-0023 grants."""
+    approve(pair, session)
+    initial = send(pair, session)
+    assert not initial["actions"] and not initial["items"] and initial["pending"] == 0
+    # Seed the test DB with the explicit, migration-only previous authorization.
+    # No desktop or phone request can install this flag.
+    with writing(pair.state.db) as db:
+        policy = db.get(PhoneScope, session.id)
+        assert (policy.legacy, policy.public_news, policy.research, policy.projects) == (
+            False,
+            True,
+            False,
+            False,
+        )
+        policy.legacy = True
+
+
 def packet(session, operation, **params):
     plain = json.dumps({"operation": operation, **params}).encode()
     iv = os.urandom(12)
@@ -121,7 +140,7 @@ def test_reader_restarts_approval_then_rejects_revoked_session(paths):
         assert pair.phone.post(PREFIX + "pair", json=session.body).status_code == 401
         send(pair, session, status=401)
     with clients(paths) as pair:
-        approve(pair, session)
+        approve_migrated(pair, session)
         assert send(pair, session, "status") == {"paired": True}
         assert send(pair, session)["actions"][0]["name"] == "测试项目"
         assert call(pair, "phones")["grant"] is None

@@ -36,8 +36,8 @@ export function Login({ demo = false }: { demo?: boolean }) {
           if (location.search === "?expired" || location.search === "?launch") {
             setError(
               location.search === "?expired"
-                ? "登录已失效，请重新双击拾知。"
-                : "这次打开请求已失效，请重新双击拾知。",
+                ? "登录已失效，请回到启动拾知的终端按回车。"
+                : "这次打开请求已失效，请回到启动拾知的终端按回车。",
             );
             history.replaceState(null, "", "/login");
           }
@@ -103,7 +103,7 @@ export function Login({ demo = false }: { demo?: boolean }) {
           <p>
             {demo
               ? "虚构体验 · 回到本次体验窗口，按回车重新打开。"
-              : "在访达中双击「拾知」即可直接进入。想在这个浏览器登录，也可以使用备用邀请码。"}
+              : "回到启动拾知的终端，按回车打开工作台。也可以在此使用本机邀请码。"}
           </p>
           <form onSubmit={submit} autoComplete="off">
             <div className="flex items-center justify-between">
@@ -192,15 +192,16 @@ export function Login({ demo = false }: { demo?: boolean }) {
         <Modal title="本机邀请码" onClose={() => setHelp(false)} variant="help">
           <h3>在这台 Mac 上打开拾知</h3>
           <p>
-            在拾知文件夹中双击「拾知」，默认浏览器会自动进入。已在运行时也可以再次双击。
+            启动工作台后，默认浏览器会自动进入。回到运行中的终端按回车，可重新打开。
           </p>
           <p>
-            想试读午报和晚报、预览手机页面，双击「体验双端.command」。想试改期，双击「体验今日.command」。每次体验的邀请码仅限当次使用。
+            完成桌面构建后，可从项目目录运行{" "}
+            <code>backend/.venv/bin/python scripts/demo_journal.py</code>{" "}
+            体验虚构简报与手机配对。邀请码仅限当次使用。
           </p>
           <p>
-            如需在其他浏览器登录，点 Mac
-            菜单栏的「拾知」→「复制备用邀请码」。使用启动命令时，在启动窗口输入
-            C 并回车。回到这里按 ⌘V，再点「进入拾知」。请勿分享邀请码。
+            若要在其他浏览器手动登录，在启动拾知的终端输入 C 并回车。回到这里按
+            ⌘V，再点「进入拾知」。请勿分享邀请码。
           </p>
           <button
             type="button"

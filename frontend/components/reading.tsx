@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { client, explain, ReadError } from "@/lib/client";
+import { answerGap } from "@/lib/library";
 import type { Article, Detail, Job, Project, Reading } from "@/lib/contracts";
 import {
   fieldNames,
@@ -101,6 +102,7 @@ export function EntryInfo({
       />
     );
   const c = entry.data;
+  const gap = c.missing && answerGap(c.missing);
   return (
     <>
       <div className="eyebrow">
@@ -109,15 +111,15 @@ export function EntryInfo({
       <h3 className="sheet-title">
         <Matched value={c.title} term={term} />
       </h3>
-      {c.missing ? (
+      {gap ? (
         <p className="notice">
-          仅问题 · 未收录可靠的对应回答，不能据此得出结论。
+          {gap.label} · {gap.note}
         </p>
       ) : (
         <section className="excerpt">
           <h4>
             <Quotes weight="fill" />
-            {c.category === "question" ? "同轮回答" : "原文"}
+            {c.corrected ? "当前内容" : c.category === "question" ? "同轮回答" : "原文"}
           </h4>
           <Original value={c.body || "暂无可读原文"} term={term} />
         </section>
@@ -303,9 +305,12 @@ export function BriefInfo({
             : item.sources.map((s) => originNames[s]).join("、");
         return (
           <section className="brief-part" key={i}>
-            <h4>{item.title || "未命名资料"}</h4>
+            <h4>
+              {"kind" in item && item.kind === "lead" && kindNames.lead + " · "}
+              {item.title || "未命名资料"}
+            </h4>
             {"missing" in item && item.missing ? (
-              <p className="notice">仅问题，尚无可靠回答。</p>
+              <p className="notice">暂无可靠回答。</p>
             ) : (
               <p>{item.excerpt}</p>
             )}

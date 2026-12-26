@@ -3,7 +3,12 @@
 import Link from "next/link";
 import { useState } from "react";
 import { type Project, projects, read } from "@/lib/operations";
-import { dueText } from "@/lib/today";
+import { dueText, iso, shortDay } from "@/lib/today";
+import {
+  getPortfolio,
+  statusLabels,
+  type Summary,
+} from "@/lib/project-reading";
 import { CalendarDots, CaretRight, Plus, Stack } from "./icons";
 import { useRead } from "./use-work";
 import { Heading, ReadState, Workspace } from "./work";
@@ -18,17 +23,22 @@ export const phases = {
   paused: "已暂停",
   completed: "已完成",
 };
-function List() {
-  const { data, error, reload } = useRead("projects", (s) =>
-    read("projects", projects, s),
+type ListData = { today: string; projects: (Project | Summary)[] };
+function List({ reading = false }: { reading?: boolean }) {
+  const { data, error, reload } = useRead<ListData>(
+    reading ? "reading/projects" : "projects",
+    (s) => (reading ? getPortfolio(s) : read("projects", projects, s)),
   );
-  const [state, choose] = useState<Project["state"]>(() =>
-    typeof window !== "undefined" &&
-    new URLSearchParams(location.search).get("state") === "candidate"
-      ? "candidate"
-      : "active",
-  );
+  const [state, choose] = useState<Project["state"]>(() => {
+    const key =
+      typeof window !== "undefined" &&
+      new URLSearchParams(location.search).get("state");
+    return key && Object.hasOwn(phases, key)
+      ? (key as Project["state"])
+      : "active";
+  });
   const [scope, select] = useState<Scope>(() =>
+    state === "active" &&
     typeof window !== "undefined" &&
     new URLSearchParams(location.search).get("scope") === "review"
       ? "review"
@@ -40,7 +50,9 @@ function List() {
   const group = data.projects.filter((p) => p.state === state);
   const visible = byScope(group, scope);
   const count = data.projects.reduce(
-    (n, p) => n + (p.state === "active" ? p.pending : 0),
+    (n, p) =>
+      n +
+      (("following" in p ? p.following : p.state === "active") ? p.pending : 0),
     0,
   );
   return (
@@ -100,12 +112,48 @@ function List() {
                         </span>
                       )}
                     </div>
-                    <p>{p.next_step || "下一步待补充"}</p>
-                    <div className="work-meta">
-                      <span>{p.stage || "阶段待补充"}</span>
-                      <span>·</span>
-                      <span>{p.linked} 条资料</span>
-                    </div>
+                    {"intro" in p ? (
+                      <>
+                        {p.intro && <p className="project-brief">{p.intro}</p>}
+                        <dl className="project-steps">
+                          <div>
+                            <dt>当前进度</dt>
+                            <dd>{p.stage || "阶段待补充"}</dd>
+                          </div>
+                          <div>
+                            <dt>
+                              {p.recorded_status === "finished"
+                                ? "原定安排"
+                                : "下一步"}
+                            </dt>
+                            <dd>{p.next_step || "待补充"}</dd>
+                          </div>
+                        </dl>
+                        <div className="work-meta">
+                          <span className="work-badge plain">
+                            {p.recorded_status
+                              ? statusLabels[p.recorded_status]
+                              : "待本人确认"}
+                          </span>
+                          <span>{p.linked} 条资料</span>
+                          <span>
+                            更新于{" "}
+                            <time dateTime={iso(p.updated_at)}>
+                              {shortDay(iso(p.updated_at), true)}
+                            </time>
+                          </span>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <p>{p.next_step || "下一步待补充"}</p>
+                        <div className="work-meta">
+                          <span>{p.stage || "阶段待补充"}</span>
+                          <span>·</span>
+                          <span>{p.linked} 条资料</span>
+                        </div>
+                      </>
+                    )}
                   </div>
                   <span
                     className={
@@ -113,7 +161,13 @@ function List() {
                     }
                   >
                     <CalendarDots size={16} aria-hidden />
-                    {p.due ? dueText(p, data.today) : "期限未定"}
+                    {p.due ? (
+                      <time dateTime={p.due} title={shortDay(p.due, true)}>
+                        {dueText(p, data.today)}
+                      </time>
+                    ) : (
+                      "期限未定"
+                    )}
                   </span>
                   <CaretRight size={16} aria-hidden />
                 </a>
@@ -163,7 +217,14 @@ function List() {
             </Link>
           </section>
           <div className="work-aside">
-            候选、已暂停和已完成的项目不进入今日提醒。重新跟进后，进度来源需单独恢复。
+            {reading && (
+              <p>
+                在项目详情里可以选择跟进、记录本人状态，以及分别核对进度和期限。暂时完成仍按原安排提醒。
+              </p>
+            )}
+            <p>
+              候选、已暂停和已完成的项目不进入今日提醒。重新跟进后，进度来源需单独恢复。
+            </p>
           </div>
         </aside>
       </div>
@@ -183,6 +244,16 @@ export function ProjectsPage() {
   return (
     <Workspace section="projects">
       <List />
+    </Workspace>
+  );
+}
+
+// Production routes choose the versioned view explicitly. A failed load
+// must never switch a pending decision to the whole-change editor.
+export function ReadingProjectsPage() {
+  return (
+    <Workspace section="projects">
+      <List reading />
     </Workspace>
   );
 }

@@ -1,0 +1,478 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { ReadError } from "@/lib/client";
+import type { Change } from "@/lib/operations";
+import {
+  decideProject,
+  earlierTimeline,
+  getPortfolio,
+  getTimeline,
+  renameProject,
+  saveIntro,
+  scopedFields,
+  statusLabels,
+  type Choice,
+  type Scope,
+  type Status,
+  type Summary,
+  type Timeline,
+} from "@/lib/project-reading";
+import { fieldNames, stamp } from "@/lib/today";
+import { ArrowRight, CaretRight, NotePencil } from "./icons";
+import {
+  ProjectDecision,
+  type Editor,
+  type Submission,
+} from "./project-decision";
+import { ComparisonFields, ProjectHistory } from "./project-detail";
+import { Evidence, progressText } from "./project-form";
+import { phases } from "./projects";
+import { useAction, useRead, useWorkspace } from "./use-work";
+import { ActionError, Heading, ReadState, Result, Workspace } from "./work";
+
+type Controls = { disabled: boolean; open: (edit: Editor) => void };
+
+function Review({
+  p,
+  change,
+  scope,
+  disabled,
+  open,
+}: Controls & { p: Summary; change: Change; scope: Scope }) {
+  const keys = scopedFields(scope, change);
+  if (!keys.length) return null;
+  const label = scope === "due" ? "期限" : "进度";
+  return (
+    <section className="proposal project-review" aria-label={"核对" + label}>
+      <h2>核对{label}</h2>
+      <div className="work-meta">建议时间 · {stamp(change.effective_at)}</div>
+      <ComparisonFields p={p} c={change} keys={keys} explainDeadline />
+      <div className="work-actions review-actions">
+        <button
+          className="text-link"
+          disabled={disabled}
+          onClick={() => open({ kind: "edit", scope, change })}
+        >
+          <NotePencil size={17} aria-hidden />
+          编辑{label}建议
+        </button>
+        <button
+          className="outline-action"
+          disabled={disabled}
+          onClick={() => open({ kind: "ignore", scope, change })}
+        >
+          忽略{label}建议
+        </button>
+        <button
+          className="work-button"
+          disabled={disabled}
+          onClick={() => open({ kind: "accept", scope, change })}
+        >
+          采纳{label}
+        </button>
+      </div>
+      <div className="work-line review-help">
+        <span>
+          {scope === "due"
+            ? "只处理截止日，项目进度不变。"
+            : "只处理进度，截止日需单独核对。"}
+        </span>
+        <Link prefetch={false} className="text-link" href="/projects">
+          稍后处理
+        </Link>
+      </div>
+    </section>
+  );
+}
+
+function Settings({ p, disabled, open }: Controls & { p: Summary }) {
+  const { demo } = useWorkspace();
+  return (
+    <aside className="work-stack" aria-label="相关资料与跟进设置">
+      <section className="work-panel">
+        <div className="project-section">
+          <h2>本人状态</h2>
+          <span className="work-badge">
+            {p.recorded_status ? statusLabels[p.recorded_status] : "待本人确认"}
+          </span>
+        </div>
+        {p.following ? (
+          <>
+            <div
+              className="project-state"
+              role="group"
+              aria-label="记录本人状态"
+            >
+              {(Object.keys(statusLabels) as Status[]).map((status) => (
+                <button
+                  key={status}
+                  type="button"
+                  aria-pressed={p.recorded_status === status}
+                  disabled={disabled || p.recorded_status === status}
+                  onClick={() => open({ kind: "status", status })}
+                >
+                  {statusLabels[status]}
+                </button>
+              ))}
+            </div>
+            <p>
+              {p.recorded_status === "finished"
+                ? "已结束提醒。核对既有建议不会重开项目。"
+                : "暂时完成仍按原安排提醒。标记完成会停止提醒和进度读取。"}
+            </p>
+          </>
+        ) : (
+          <p>跟进后可记录本人状态。重新跟进不会自动重开已完成的项目。</p>
+        )}
+      </section>
+      <section className="work-panel">
+        <h2>跟进设置</h2>
+        <p>
+          {p.following
+            ? "停止跟进会停用关联的进度来源。资料和历史都保留。"
+            : "当前不提醒。选择跟进不会自动授权读取资料。"}
+        </p>
+        {p.state === "active" && (
+          <>
+            <Link prefetch={false} className="desk-cta" href="/sources">
+              管理进度来源 <CaretRight />
+            </Link>
+            {!demo && (
+              <Link
+                prefetch={false}
+                className="desk-cta"
+                href={"/sources?action=source&project=" + p.id}
+              >
+                为此项目选择进度文件 <CaretRight size={16} />
+              </Link>
+            )}
+          </>
+        )}
+        <div className="work-actions">
+          <button
+            className={p.following ? "outline-action" : "work-button"}
+            disabled={disabled}
+            onClick={() => open({ kind: "follow", following: !p.following })}
+          >
+            {p.following
+              ? "停止跟进"
+              : p.state === "candidate"
+                ? "选择跟进"
+                : "恢复跟进"}
+          </button>
+          <button
+            className="text-link"
+            disabled={disabled}
+            onClick={() => open({ kind: "name" })}
+          >
+            修改项目名称
+          </button>
+        </div>
+      </section>
+      <section className="work-panel">
+        <h2>相关资料</h2>
+        {p.linked ? (
+          <a className="desk-cta" href={"/library?project=" + p.id}>
+            查看 {p.linked} 条关联资料 <CaretRight />
+          </a>
+        ) : (
+          <>
+            <p>
+              {p.state === "candidate"
+                ? "选择跟进后，可以从知识库关联资料。"
+                : "暂无关联资料。打开一条知识库记录，即可关联项目。"}
+            </p>
+            <Link prefetch={false} className="desk-cta" href="/library">
+              打开知识库 <CaretRight />
+            </Link>
+          </>
+        )}
+      </section>
+    </aside>
+  );
+}
+
+function NextReview({ id }: { id: string }) {
+  const { data, error, reload } = useRead("portfolio:" + id, getPortfolio);
+  if (!data) return <ReadState error={error} reload={reload} />;
+  const next = data.projects.find((p) => p.following && p.pending);
+  return (
+    <div className="review-next">
+      <p>{next ? "还有建议待核对。" : "已跟进项目的建议已全部核对。"}</p>
+      <Link
+        prefetch={false}
+        className="work-button"
+        href={next ? "/projects/" + next.id : "/today"}
+      >
+        {next ? "继续核对「" + next.name + "」" : "回到今日"}{" "}
+        <ArrowRight size={16} />
+      </Link>
+    </div>
+  );
+}
+
+function resultFor(choice: Choice, p: Summary) {
+  if (choice.action === "status")
+    return "本人状态已记录为「" + statusLabels[choice.status] + "」。";
+  if (choice.action === "follow")
+    return !p.following
+      ? "已停止跟进，关联进度来源已停用。"
+      : p.recorded_status === "finished"
+        ? "已恢复跟进，完成状态保留，不再提醒。"
+        : "已加入今日，进度来源需单独开启。";
+  const field = choice.scope === "progress" ? "进度" : "期限";
+  const prefix =
+    choice.action === "ignore"
+      ? "已忽略这条" + field + "建议"
+      : choice.action === "record"
+        ? "已保存" + field
+        : "已采纳" + field;
+  return (
+    prefix +
+    (p.state === "completed"
+      ? "，项目仍为完成。"
+      : choice.scope === "progress"
+        ? "，截止日不变。"
+        : "，项目进度不变。")
+  );
+}
+
+function ReadingDetails({ id }: { id: string }) {
+  const {
+    data: page,
+    error,
+    install,
+    reload,
+  } = useRead(id, (signal) => getTimeline(id, signal));
+  const [edit, setEdit] = useState<Editor>();
+  const [message, setMessage] = useState("");
+  const [reviewed, mark] = useState(false);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const op = useAction();
+  if (!page) return <ReadState error={error} back="projects" reload={reload} />;
+
+  const p = page.project;
+  const fault =
+    op.error?.status === 409 ? new ReadError("stale_version", 409) : op.error;
+  const blocked = op.blocked || fault?.status === 409;
+  const disabled = blocked || op.busy;
+  function open(next: Editor) {
+    if (disabled) return;
+    op.clear();
+    setLoadingHistory(false);
+    setMessage("");
+    setEdit(next);
+  }
+  function recheck() {
+    op.clear();
+    setLoadingHistory(false);
+    setEdit(undefined);
+    mark(false);
+    setMessage("");
+    reload();
+  }
+  function submit(current: Timeline, choice: Submission) {
+    if (disabled) return;
+    void op.submit(
+      async () => {
+        if (choice.action === "intro" || choice.action === "name") {
+          if (choice.action === "intro") await saveIntro(p, choice.value);
+          else await renameProject(p, choice.value);
+          // A summary or legacy name response does not include fresh scope
+          // versions. Re-read before the user can submit another decision.
+          return null;
+        }
+        return decideProject(current, choice);
+      },
+      (next) => {
+        setEdit(undefined);
+        mark(
+          !!p.pending &&
+            !!next &&
+            !next.project.pending &&
+            next.project.following,
+        );
+        if (choice.action === "intro" || choice.action === "name") {
+          setMessage(
+            choice.action === "intro" ? "已保存项目简介。" : "已保存项目名称。",
+          );
+          reload();
+        } else if (next) {
+          install(next);
+          setMessage(resultFor(choice, next.project));
+        }
+        window.scrollTo(0, 0);
+      },
+    );
+  }
+  const controls = { disabled, open };
+  const pending = page.changes;
+  const hasDifferentValues = (
+    ["stage", "next_step", "risk", "due"] as const
+  ).some(
+    (key) =>
+      new Set(
+        pending
+          .filter((c) => Object.hasOwn(c.fields, key))
+          .map((c) => c.fields[key]),
+      ).size > 1,
+  );
+  return (
+    <>
+      <Heading
+        title={p.name}
+        overline={
+          <>
+            <span className="work-badge">{phases[p.state]}</span>
+            {!!pending.length && (
+              <span className="work-badge warm">
+                {pending.length} 条建议待核对
+              </span>
+            )}
+            <span>更新于 {stamp(p.updated_at)}</span>
+          </>
+        }
+        subtitle={p.intro || "暂无项目简介。"}
+      >
+        <button
+          className="outline-action"
+          disabled={disabled}
+          onClick={() => open({ kind: "intro" })}
+        >
+          <NotePencil size={17} aria-hidden /> 编辑简介
+        </button>
+      </Heading>
+      <Result>{message}</Result>
+      {!edit && !loadingHistory && (
+        <ActionError error={fault} recheck={recheck} />
+      )}
+      {reviewed && <NextReview id={id} />}
+      <div className="work-cols">
+        <div className="work-stack roomy">
+          <section className="progress-summary" aria-label="项目安排">
+            <div className="project-section">
+              <h2>
+                {p.state === "candidate"
+                  ? "候选进度"
+                  : p.recorded_status === "finished"
+                    ? "原定安排"
+                    : "当前安排"}
+              </h2>
+              {p.following && (
+                <div className="work-actions">
+                  <button
+                    className="text-link"
+                    disabled={disabled}
+                    onClick={() => open({ kind: "record", scope: "progress" })}
+                  >
+                    记录进度
+                  </button>
+                  <button
+                    className="outline-action"
+                    disabled={disabled}
+                    onClick={() => open({ kind: "record", scope: "due" })}
+                  >
+                    修改期限
+                  </button>
+                </div>
+              )}
+            </div>
+            <dl>
+              {(["stage", "next_step", "due", "risk"] as const).map((key) => (
+                <div key={key}>
+                  <dt>{fieldNames[key]}</dt>
+                  <dd>
+                    {key === "due" && !p.due
+                      ? "期限待定"
+                      : progressText(key, p[key])}
+                    <Evidence items={p.provenance[key]} />
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+          {!!pending.length &&
+            (!p.following ? (
+              <p className="work-aside">
+                恢复跟进后，可以继续核对待处理的建议。
+              </p>
+            ) : (
+              <>
+                {hasDifferentValues && (
+                  <p className="work-aside">
+                    不同来源的建议有出入。请对照每条建议的依据，分别核对进度和期限。
+                  </p>
+                )}
+                {(["progress", "due"] as const).map((scope) =>
+                  pending.map((c) => (
+                    <Review
+                      key={scope + c.id}
+                      p={p}
+                      change={c}
+                      scope={scope}
+                      {...controls}
+                    />
+                  )),
+                )}
+              </>
+            ))}
+          <div className="project-log">
+            <ProjectHistory events={page.events} title="项目时间线" />
+            {!edit && loadingHistory && fault && (
+              <div className="project-history-error">
+                <ActionError error={fault} recheck={recheck} />
+              </div>
+            )}
+            {page.next_before && (
+              <button
+                className="outline-action"
+                disabled={disabled}
+                onClick={() => {
+                  setMessage("");
+                  setLoadingHistory(true);
+                  void op.submit(
+                    () => earlierTimeline(page),
+                    (older) => {
+                      install(older);
+                      setLoadingHistory(false);
+                    },
+                  );
+                }}
+              >
+                {op.busy && !edit ? "正在读取…" : "查看更早记录"}
+              </button>
+            )}
+          </div>
+        </div>
+        <Settings p={p} {...controls} />
+      </div>
+      {edit && (
+        <ProjectDecision
+          project={p}
+          edit={edit}
+          busy={op.busy}
+          blocked={blocked}
+          error={fault}
+          close={() => {
+            if (!blocked) op.clear();
+            setEdit(undefined);
+          }}
+          reload={recheck}
+          submit={(choice) => submit(page, choice)}
+        />
+      )}
+    </>
+  );
+}
+
+// The legacy editor is available to previous consumers only. This route never
+// turns a failed timeline read into a whole-change write.
+export function ReadingProjectPage({ id }: { id: string }) {
+  return (
+    <Workspace section="projects" child="项目详情">
+      <ReadingDetails key={id} id={id} />
+    </Workspace>
+  );
+}

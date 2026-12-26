@@ -332,3 +332,13 @@ def test_demo_preview_leaves_all_grants_untouched(paths):
         )
         call(t, "sources/" + "a" * 32 + "/sync", "POST", 403, version=1, confirm=True)
         assert not call(t, "sources") and not run_count(t)
+
+
+def test_every_minute_can_be_previewed_without_registering_a_source(t):
+    all_minutes = [f"{h:02}:{m:02}" for h in range(24) for m in range(60)]
+    plan = fixed(*all_minutes, days=[7])
+    preview = call(t, "collection/preview", "POST", schedule=plan)
+    assert len(preview["next_runs"]) == 3 and preview["schedule"] == plan
+    call(t, "collection/preview", "POST", 422, schedule=fixed(*all_minutes, "00:00", days=[7]))
+    call(t, "collection/preview", "POST", 413, schedule=plan, excess="x" * 65536)
+    assert not call(t, "sources") and not run_count(t)

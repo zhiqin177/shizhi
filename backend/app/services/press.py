@@ -17,9 +17,15 @@ def articles(owner, start, end, options):
     ready = func.max(Article.published_at, Article.updated_at)
     return (
         select(Article.id, Article.version)
-        .where(Article.owner_id == owner, news.active_article(owner), ready >= start, ready < end)
+        # Apply the same receipt boundary to catch-up issues and live reads.
+        .where(
+            Article.owner_id == owner,
+            news.active_article(owner, before=end),
+            ready >= start,
+            ready < end,
+        )
         .order_by(
-            *preferences.order(options, Article.title, Article.excerpt, Article.topic),
+            *preferences.order(options, *news.local_columns(), Article.topic),
             Article.published_at.desc(),
             Article.id,
         )
@@ -67,11 +73,11 @@ def freeze(db, owner, issue, start, events, options):
         )
 
 
-def advice(row):
+def advice(row, kind):
     # Static prompts from the built-in library only. Never export personal notes or search history.
-    if row.kind == "benchmark":
+    if kind == "benchmark":
         method = methods.builtins()["selection"]
-    elif row.kind == "practice":
+    elif kind == "practice":
         candidates = methods.builtins().values()
         query = row.title + " " + row.excerpt
         method = max(candidates, key=lambda m: methods.score(query, m))
@@ -82,7 +88,7 @@ def advice(row):
     return method.title, method.steps[0]
 
 
-def projection(db, owner, start, end, issue, events, options, offset):
+def projection(db, owner, start, end, issue, events, options, offset, *, local_review=False):
     if issue is None:
         query = articles(owner, start, end, options)
         alerts = near(db, owner, events, end - 1, options)
@@ -98,32 +104,49 @@ def projection(db, owner, start, end, issue, events, options, offset):
     ids = list(db.execute(query.offset(offset).limit(PAGE)))
     if not ids:
         return [], total, alerts
+    # An unchanged article can outlive its original daily. A later copy
+    # keeps it readable today, but cannot retroactively support this issue.
     lookup = {
-        row.id: row
-        for row in db.scalars(
-            select(Article).where(Article.owner_id == owner, Article.id.in_([key for key, _ in ids]))
+        row.id: (row, active)
+        for row, active in db.execute(
+            select(Article, news.active_article(owner, before=end)).where(
+                Article.owner_id == owner, Article.id.in_([key for key, _ in ids])
+            )
         )
     }
     items = []
     for key, version in ids:
-        row = lookup.get(key)
+        row, active = lookup.get(key, (None, False))
         if not row:
             items.append(PressItem(state="withdrawn"))
-        elif row.version != version:
+        elif not active or row.version != version:
             items.append(PressItem(state="corrected"))
         else:
-            method, step = advice(row)
+            kind, topic = news.attribution(row)
+            method, step = advice(row, kind)
+            title, excerpt = news.local_copy(row, topic)
+            source = "Grok Bot 日报"
+            if row.reviewed and topic:
+                source += " · 本人核对"
+                if not local_review:
+                    # The pairing covers the public item, not personal review fields.
+                    if topic not in news.topics(row.title + "。" + row.excerpt):
+                        topic = ""
+                    title = topic or "资讯已核对"
+                    excerpt = "原摘录已更新，请在电脑查看核对结果。"
+                    method, step = "", ""
             items.append(
                 PressItem(
                     state="available",
-                    title=row.title,
-                    topic=row.topic,
-                    kind=row.kind,
-                    excerpt=row.excerpt,
-                    source="Grok Bot 日报",
+                    title=title,
+                    topic=topic,
+                    kind=kind,
+                    excerpt=excerpt,
+                    source=source,
                     url=row.url,
                     published_at=row.published_at,
                     stated_date=row.stated_date,
+                    stated_time=row.stated_time,
                     received_at=row.created_at,
                     late=row.published_at < start,
                     method=method,

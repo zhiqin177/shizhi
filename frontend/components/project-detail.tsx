@@ -5,6 +5,8 @@ import { useState } from "react";
 import {
   type Change,
   type ProjectDetail,
+  type Project,
+  type Progress,
   byId,
   projectDetail,
   read,
@@ -49,6 +51,19 @@ const actions: Record<string, string> = {
   accepted: "采纳建议",
   ignored: "保留原安排",
   edited: "编辑后采纳",
+  unfollow: "停止跟进",
+  corroborated: "补充进度依据",
+  status_working: "本人记录为在做",
+  status_settled: "本人记录为暂时完成",
+  status_finished: "本人记录为完成",
+  progress_recorded: "本人更新进度",
+  progress_accepted: "采纳进度",
+  progress_edited: "修改后采纳进度",
+  progress_ignored: "忽略进度建议",
+  due_recorded: "本人更新期限",
+  due_accepted: "采纳期限",
+  due_edited: "修改后采纳期限",
+  due_ignored: "忽略期限建议",
 };
 const transitions = {
   active: "恢复跟进",
@@ -57,20 +72,30 @@ const transitions = {
 };
 type Move = keyof typeof transitions;
 
-function History({ p }: { p: ProjectDetail }) {
+export function ProjectHistory({
+  events,
+  title = "变更历史",
+}: {
+  events: ProjectDetail["events"];
+  title?: string;
+}) {
   return (
     <section className="work-history">
       <h2>
         <ClockCounterClockwise size={20} aria-hidden />
-        变更历史
+        {title}
       </h2>
-      {!p.events.length && <p className="quiet">暂无历史记录。</p>}
-      {p.events.map((event) => {
+      {!events.length && <p className="quiet">暂无历史记录。</p>}
+      {events.map((event) => {
         const { current, previous } = event;
         return (
           <details key={event.id}>
             <summary>
-              <span>{actions[event.action] ?? "项目记录"}</span>
+              <span>
+                {Object.hasOwn(actions, event.action)
+                  ? actions[event.action]
+                  : "项目记录"}
+              </span>
               <span>{stamp(event.created_at)}</span>
               <CaretRight size={15} aria-hidden />
             </summary>
@@ -98,13 +123,61 @@ function History({ p }: { p: ProjectDetail }) {
                     {progressText(key, current[key])}
                   </p>
                 ))}
-              {event.action === "ignored" && <p>原安排不变。</p>}
+              {["ignored", "progress_ignored", "due_ignored"].includes(
+                event.action,
+              ) && <p>原安排不变。</p>}
               <Evidence items={event.evidence} />
             </div>
           </details>
         );
       })}
     </section>
+  );
+}
+
+export function ComparisonFields({
+  p,
+  c,
+  keys,
+  explainDeadline = false,
+}: {
+  p: Project;
+  c: Change;
+  keys: (keyof Progress)[];
+  explainDeadline?: boolean;
+}) {
+  return (
+    <>
+      {keys.map((key) => (
+        <div className="comparison" key={key}>
+          <div>
+            <h3>
+              <SealCheck size={18} weight="fill" />
+              已确认的{fieldNames[key]}
+            </h3>
+            <strong>
+              {explainDeadline && key === "due" && p.due === null
+                ? "期限待定"
+                : progressText(key, p[key])}
+            </strong>
+            <Evidence items={p.provenance[key]} />
+          </div>
+          <ArrowRight size={20} aria-hidden />
+          <div className="proposed">
+            <h3>
+              <CalendarDots size={18} />
+              建议的{fieldNames[key]}
+            </h3>
+            <strong>
+              {explainDeadline && key === "due" && c.fields.due === null
+                ? "改为待定"
+                : progressText(key, c.fields[key])}
+            </strong>
+            <Evidence items={c.evidence} />
+          </div>
+        </div>
+      ))}
+    </>
   );
 }
 
@@ -127,27 +200,7 @@ function Comparison({
     <section className="proposal">
       <h2>{dateOnly ? "是否调整截止日？" : "是否采纳这份进度？"}</h2>
       <div className="work-meta">建议时间 · {stamp(c.effective_at)}</div>
-      {keys.map((key) => (
-        <div className="comparison" key={key}>
-          <div>
-            <h3>
-              <SealCheck size={18} weight="fill" />
-              已确认的{fieldNames[key]}
-            </h3>
-            <strong>{progressText(key, p[key])}</strong>
-            <Evidence items={p.provenance[key]} />
-          </div>
-          <ArrowRight size={20} aria-hidden />
-          <div className="proposed">
-            <h3>
-              <CalendarDots size={18} />
-              建议的{fieldNames[key]}
-            </h3>
-            <strong>{progressText(key, c.fields[key])}</strong>
-            <Evidence items={c.evidence} />
-          </div>
-        </div>
-      ))}
+      <ComparisonFields p={p} c={c} keys={keys} />
       <div className="work-actions review-actions">
         <button className="text-link" disabled={disabled} onClick={edit}>
           <NotePencil size={18} />
@@ -326,7 +379,7 @@ function Details({ id }: { id: string }) {
               ))}
             </dl>
           </section>
-          <History p={p} />
+          <ProjectHistory events={p.events} />
         </div>
         <aside className="work-stack" aria-label="相关资料与跟进设置">
           <section className="work-panel">

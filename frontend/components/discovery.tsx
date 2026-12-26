@@ -13,6 +13,7 @@ import {
   picked,
 } from "@/lib/operations";
 import { ReadError } from "@/lib/client";
+import type { ClassificationTarget, Profile } from "@/lib/profile-contracts";
 import { useAction, useRead } from "./use-work";
 import { ReadState, ActionError } from "./work";
 import { Modal } from "./dialog";
@@ -40,6 +41,10 @@ type Choice = { app: string; mode: "native" } | FileChoice;
 type Page = { step: "select" | "review" } | { step: "file"; app: string };
 type Props = {
   grants: Source[];
+  profiles?: {
+    items?: Profile[];
+    classify: (target: ClassificationTarget) => void;
+  };
   onSnapshot?: (items: Candidate[]) => void;
   refresh: () => void;
   complete: (message: string) => void;
@@ -67,8 +72,38 @@ function Monogram({ app, title }: { app: string; title: string }) {
     </span>
   );
 }
-function installedGrant(app: Candidate, grants: Source[]) {
-  return grants.find((g) => g.kind === app.native);
+function accessFor(app: Candidate, grants: Source[]) {
+  const native = grants.find((g) => g.kind === app.native);
+  const files = grants.filter(
+    (g) =>
+      g.app_key === app.key && (g.kind === "ai_file" || g.kind === "ai_folder"),
+  );
+  return {
+    app,
+    native,
+    hasFiles: files.length > 0,
+    readingFiles: files.some((g) => g.enabled),
+  };
+}
+
+function accessLabel({
+  app,
+  native,
+  readingFiles,
+  hasFiles,
+}: ReturnType<typeof accessFor>) {
+  if (native?.enabled) return "已接入";
+  if (native) return readingFiles ? "本机读取已暂停 · 仅接入文件" : "已暂停";
+  if (app.native) {
+    if (readingFiles)
+      return app.native === "grok_daily"
+        ? "仅接入文件 · 可选日报"
+        : "仅接入文件 · 可选问答";
+    if (app.native === "grok_daily") return "仅日报";
+    return app.native === "codex_history" ? "仅 Codex 问答" : "本机问答";
+  }
+  if (readingFiles) return "已添加文件，可再选";
+  return hasFiles ? "已暂停，可另选文件" : "需指定文件";
 }
 
 export function DiscoveryPanel(props: Props) {
@@ -79,7 +114,7 @@ export function DiscoveryPanel(props: Props) {
   useEffect(() => {
     if (data) onSnapshot?.(data.apps);
   }, [data, onSnapshot]);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<boolean | "direct">(false);
   useEffect(() => {
     function follow() {
       if (data && window.location.hash === "#discover") {
@@ -100,19 +135,21 @@ export function DiscoveryPanel(props: Props) {
   }, [data]);
   if (!data) return <ReadState error={error} reload={reload} />;
   const view = data;
-  const active = view.apps.filter((a) =>
-    props.grants.some(
-      (g) => g.enabled && (g.app_key === a.key || a.native === g.kind),
-    ),
+  const classified = new Set(props.profiles?.items?.map((row) => row.app));
+  const access = view.apps
+    .filter((a) => !classified.has(a.key))
+    .map((a) => accessFor(a, props.grants));
+  const active = access.filter((a) => a.native?.enabled).length;
+  const fileOnly = access.filter(
+    (a) => !a.native?.enabled && a.readingFiles,
   ).length;
-  const direct = view.apps.filter(
-    (a) => a.native && !installedGrant(a, props.grants),
-  ).length;
-  const files = view.apps.filter(
-    (a) => !a.native && !props.grants.some((g) => g.app_key === a.key),
-  ).length;
+  const direct = access.filter((a) => a.app.native && !a.native).length;
+  const files = access.filter((a) => !a.app.native && !a.hasFiles).length;
+  const categorized = view.apps.length - access.length;
   const summary = [
+    categorized && categorized + " 个已归类",
     active && active + " 个已接入",
+    fileOnly && fileOnly + " 个仅接入文件",
     direct && direct + " 个可选本机历史",
     files && files + " 个需指定文件",
   ]
@@ -121,31 +158,60 @@ export function DiscoveryPanel(props: Props) {
   return (
     <>
       <ScanConsent
+        onConnect={
+          props.profiles?.items && !view.apps.length
+            ? () => setOpen("direct")
+            : undefined
+        }
         version={view.version}
         view={view}
         summary={summary}
-        onChoose={() => setOpen(true)}
+        classify={!!props.profiles}
+        onChoose={() => {
+          if (props.profiles?.items && !view.apps.length)
+            props.profiles.classify({ kind: "manual" });
+          else setOpen(true);
+        }}
         onChange={(result, show) => {
           install(result);
           setOpen(show);
         }}
         onRecheck={reload}
       />
-      {open && <Chooser {...props} view={view} close={() => setOpen(false)} />}
+      {open && (
+        <Chooser
+          {...props}
+          direct={open === "direct"}
+          view={view}
+          close={() => setOpen(false)}
+        />
+      )}
     </>
   );
 }
 
 function Chooser({
   grants,
+  profiles,
+  direct,
   refresh,
   complete,
   view,
   close,
-}: Props & { view: DiscoveryView; close: () => void }) {
+}: Props & { view: DiscoveryView; direct: boolean; close: () => void }) {
   const [page, show] = useState<Page>(
-    view.apps.length ? { step: "select" } : { step: "file", app: "other" },
+    view.apps.length || (profiles && !direct)
+      ? { step: "select" }
+      : { step: "file", app: "other" },
   );
+  const [legacy, setLegacy] = useState(!profiles || direct);
+  const [candidate, chooseCandidate] = useState<Candidate>();
+  const classify = profiles && !legacy;
+  function start(target: ClassificationTarget) {
+    if (!profiles?.items) return;
+    close();
+    profiles.classify(target);
+  }
   const [chosen, set] = useState<Choice[]>([]);
   const [auto, allow] = useState(true);
   const [term, search] = useState("");
@@ -166,7 +232,7 @@ function Chooser({
     );
   }
   function save() {
-    if (!chosen.length || page.step !== "review") return;
+    if (!legacy || !chosen.length || page.step !== "review") return;
     void action.submit(
       async () => {
         const r = await write("discovery/connect", connection, "POST", {
@@ -211,7 +277,12 @@ function Chooser({
   if (page.step === "file")
     return (
       <ChooseFile
-        view={view}
+        view={{
+          ...view,
+          apps: view.apps.filter(
+            (app) => !profiles?.items?.some((row) => row.app === app.key),
+          ),
+        }}
         initial={page.app}
         chosen={chosen}
         back={view.apps.length || chosen.length ? back : close}
@@ -335,8 +406,15 @@ function Chooser({
     >
       <div className="disc-scroll">
         <p className="disc-explain">
-          只识别了安装信息。勾选后可以核对读取范围，尚未授权的资料不会被打开。
+          {classify
+            ? view.scan_enabled
+              ? "选择一个应用，再核对用途和影响。归类不会读取文件或开启收件。"
+              : "扫描已关闭。旧发现结果仅供查看，可手动添加应用并归类。"
+            : "只识别了安装信息。勾选后可以核对读取范围，尚未授权的资料不会被打开。"}
         </p>
+        {classify && !profiles.items && (
+          <p className="work-quiet">请关闭窗口，重新读取应用用途后再选择。</p>
+        )}
         {!!view.apps.length && (
           <div className="app-search">
             <MagnifyingGlass size={18} aria-hidden />
@@ -344,7 +422,10 @@ function Chooser({
               type="text"
               maxLength={80}
               value={term}
-              onChange={(e) => search(e.target.value)}
+              onChange={(e) => {
+                chooseCandidate(undefined);
+                search(e.target.value);
+              }}
               autoComplete="off"
               ref={filterField}
               aria-label="筛选已发现的应用"
@@ -365,17 +446,19 @@ function Chooser({
             )}
           </div>
         )}
-        <div className="disc-tabs" role="group" aria-label="按读取方式筛选">
-          {(["all", "history", "file"] as const).map((v, i) => (
-            <button
-              key={v}
-              aria-pressed={filter === v}
-              onClick={() => select(v)}
-            >
-              {["全部", "本机历史", "指定文件"][i]}
-            </button>
-          ))}
-        </div>
+        {!classify && (
+          <div className="disc-tabs" role="group" aria-label="按读取方式筛选">
+            {(["all", "history", "file"] as const).map((v, i) => (
+              <button
+                key={v}
+                aria-pressed={filter === v}
+                onClick={() => select(v)}
+              >
+                {["全部", "本机历史", "指定文件"][i]}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="disc-grid">
           {chosen.map((c) =>
             c.app === "other" &&
@@ -402,31 +485,25 @@ function Chooser({
             ) : null,
           )}
           {shown.map((a) => {
-            const known = installedGrant(a, grants);
-            const fileGrant = grants.find(
-              (g) => g.app_key === a.key && g.kind.startsWith("ai_"),
-            );
+            const access = accessFor(a, grants);
+            const known = access.native;
             const choice = chosen.find((c) => c.app === a.key);
-            const tag =
-              choice && choice.mode !== "native"
-                ? choice.mode === "ai_file"
-                  ? "已选文件"
-                  : "已选文件夹"
-                : known
-                  ? known.enabled
-                    ? "已接入"
-                    : "已暂停"
-                  : a.native
-                    ? a.native === "grok_daily"
-                      ? "仅日报"
-                      : a.native === "codex_history"
-                        ? "仅 Codex 问答"
-                        : "本机问答"
-                    : fileGrant
-                      ? fileGrant.enabled
-                        ? "已添加文件，可再选"
-                        : "已暂停，可另选文件"
-                      : "需指定文件";
+            const saved = profiles?.items?.find((row) => row.app === a.key);
+            const tag = saved
+              ? "已归类 · 在应用卡片中管理"
+              : classify && !known
+                ? access.readingFiles
+                  ? a.native
+                    ? "仅接入文件 · 已有来源"
+                    : "已添加文件 · 已有来源"
+                  : access.hasFiles
+                    ? "已有来源 · 已暂停"
+                    : "选择用途"
+                : choice && choice.mode !== "native"
+                  ? choice.mode === "ai_file"
+                    ? "已选文件"
+                    : "已选文件夹"
+                  : accessLabel(access);
             const label = (
               <>
                 <AppIcon icon={a.icon}>
@@ -438,11 +515,37 @@ function Chooser({
                 </span>
               </>
             );
-            if (known && !choice)
+            if (classify)
+              return (
+                <button
+                  key={a.key}
+                  type="button"
+                  className="disc-item"
+                  aria-pressed={candidate?.key === a.key}
+                  disabled={
+                    !profiles.items ||
+                    !view.scan_enabled ||
+                    !!saved ||
+                    !!known ||
+                    access.hasFiles
+                  }
+                  onClick={() =>
+                    chooseCandidate(candidate?.key === a.key ? undefined : a)
+                  }
+                >
+                  {label}
+                  <span aria-hidden className="disc-check">
+                    {candidate?.key === a.key && (
+                      <Check size={14} weight="bold" />
+                    )}
+                  </span>
+                </button>
+              );
+            if (saved || (known && !choice))
               return (
                 <div key={a.key} className="disc-item disc-known">
                   {label}
-                  {known.enabled && <CheckCircle size={20} aria-hidden />}
+                  {known?.enabled && <CheckCircle size={20} aria-hidden />}
                 </div>
               );
             return (
@@ -477,11 +580,31 @@ function Chooser({
                 c.mode !== "native" &&
                 (c.name || "其他应用").toLocaleLowerCase().includes(needle),
             )) && (
-            <p className="disc-explain">没有符合条件的应用。可手动指定文件。</p>
+            <p className="disc-explain">
+              {classify
+                ? "没有符合条件的应用。可手动填写名称。"
+                : "没有符合条件的应用。可手动指定文件。"}
+            </p>
           )}
         {view.partial && (
           <p className="work-quiet">
             部分安装位置无法访问。你仍可选择自己导出的资料。
+          </p>
+        )}
+        {classify && profiles.items && (
+          <p className="work-quiet">
+            需要直接读取本机历史或批量同步？
+            <button
+              type="button"
+              className="text-link"
+              onClick={() => {
+                setLegacy(true);
+                search("");
+                if (!view.apps.length) show({ step: "file", app: "other" });
+              }}
+            >
+              单独连接并同步
+            </button>
           </p>
         )}
         {grants.length > 0 && (
@@ -490,29 +613,56 @@ function Chooser({
           </p>
         )}
       </div>
-      <footer className="disc-foot">
-        <button
-          className="text-link"
-          disabled={atLimit}
-          onClick={() => show({ step: "file", app: "other" })}
-        >
-          <Plus size={16} aria-hidden />
-          手动添加
-        </button>
-        <div>
-          <span role="status">
-            {atLimit ? "已选满 12 项" : "已选 " + chosen.length + " 项"}
-          </span>
+      {classify ? (
+        <footer className="disc-foot">
+          <button
+            className="text-link"
+            disabled={!profiles.items}
+            onClick={() => start({ kind: "manual" })}
+          >
+            <Plus size={16} aria-hidden /> 手动添加
+          </button>
           <button
             className="work-button"
-            disabled={!chosen.length}
-            onClick={() => show({ step: "review" })}
+            disabled={!candidate || !view.scan_enabled || !profiles.items}
+            onClick={() =>
+              candidate &&
+              start({
+                kind: "discovery",
+                key: candidate.key,
+                title: candidate.title,
+                version: view.version,
+              })
+            }
           >
-            核对范围
-            <ArrowRight aria-hidden size={16} />
+            核对范围 <ArrowRight aria-hidden size={16} />
           </button>
-        </div>
-      </footer>
+        </footer>
+      ) : (
+        <footer className="disc-foot">
+          <button
+            className="text-link"
+            disabled={atLimit}
+            onClick={() => show({ step: "file", app: "other" })}
+          >
+            <Plus size={16} aria-hidden />
+            手动添加
+          </button>
+          <div>
+            <span role="status">
+              {atLimit ? "已选满 12 项" : "已选 " + chosen.length + " 项"}
+            </span>
+            <button
+              className="work-button"
+              disabled={!chosen.length}
+              onClick={() => show({ step: "review" })}
+            >
+              核对范围
+              <ArrowRight aria-hidden size={16} />
+            </button>
+          </div>
+        </footer>
+      )}
     </Modal>
   );
 }

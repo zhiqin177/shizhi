@@ -7,6 +7,8 @@
 - Phosphor Icons, Copyright (c) 2020 Phosphor Icons, MIT. The desktop imports `@phosphor-icons/react`. The [home icon sprite](backend/static/home/icons.svg) includes the license, also available in [phosphor-license.txt](frontend/public/phosphor-license.txt).
 - 页面引用系统字体和本机字体回退栈，不分发字体文件。文档截图来自本项目的虚构演示，品牌标记与封面来自项目内的矢量资源。No font files, third-party application icons, private screenshots or recordings are bundled.
 - [方法卡](backend/app/resources/methods.json)保留 OpenAI、GOV.UK Service Manual、Atlassian Team Playbook 和 Product Talk 的参考标题与网址。外部文章、网站和商标归相应权利人。References do not imply endorsement or grant rights to the linked works.
+- [试读书架](backend/workspace_trial/reading_shelf.json)列出公开技术文章、论文与产品方法的标题、参考链接和项目编写的导读。原作和商标归相应权利人。The reading list links to published sources and includes original reading notes. Linked works retain their own rights.
+- 可选的本机图片文字识别通过[源文件](backend/app/tools/figure_text.m)调用 macOS 的 Foundation、ImageIO 和 Vision。系统框架及识别模型由操作系统提供，不随源码分发。The optional OCR helper uses system frameworks supplied by macOS.
 
 ## 软件依赖 · Dependencies
 

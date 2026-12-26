@@ -13,6 +13,7 @@ import {
 } from "./icons";
 
 export const sections = {
+  read: "连续阅读",
   briefs: "每日简报",
   projects: "项目跟进",
   library: "知识库",
@@ -25,6 +26,7 @@ export const sections = {
   preferences: "偏好与记忆",
 };
 const icons = {
+  read: Books,
   briefs: Newspaper,
   news: Planet,
   methods: Compass,
@@ -61,6 +63,7 @@ export function WorkLinks({
   }
   return (
     <>
+      {link("read")}
       {link("briefs")}
       {link("projects")}
       <span className="nav-caption">知识与洞察</span>

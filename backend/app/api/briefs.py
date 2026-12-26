@@ -47,6 +47,7 @@ def get_briefs(
             offset=offset,
             news_offset=news_offset,
             now=state.scheduler.clock(),
+            local_review=True,
         )
 
 

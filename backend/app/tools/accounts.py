@@ -3,6 +3,8 @@ import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -12,12 +14,29 @@ from app.schemas.contracts import Account, Accounts, Wallet, Window
 from app.tools.process import client, executable, version
 
 PATCH = Path(__file__).with_name("harness.yml")
+_dispatch_check = ContextVar("dispatch_check", default=None)
+
+
+@contextmanager
+def guard_dispatch(check):
+    """Recheck this job only, including after asynchronous transport setup."""
+    check()
+    token = _dispatch_check.set(check)
+    try:
+        yield
+    finally:
+        _dispatch_check.reset(token)
+
+
+def check_dispatch():
+    if check := _dispatch_check.get():
+        check()
 
 
 def inspect_chatgpt(exe: str, emit):
     with client([exe, "app-server", "--stdio"], 16) as pipe:
         pipe.rpc(
-            1, "initialize", {"clientInfo": {"name": "shizhi", "title": "Shizhi", "version": "1.0.0"}}
+            1, "initialize", {"clientInfo": {"name": "shizhi", "title": "Shizhi", "version": "2.0.0"}}
         )
         pipe.send({"method": "initialized", "params": {}})
         account = pipe.rpc(2, "account/read", {"refreshToken": False}).get("account")
@@ -75,6 +94,7 @@ def harness_request(exe: str, release: str, timeout: float, request: dict | None
         env["SHIZHI_DSH_ACTION"] = "generate"
     with client([exe, "sdk", "--patch", str(PATCH)], timeout, env) as pipe:
         if request:
+            check_dispatch()
             pipe.send(request)
         while (line := pipe.line()) is not None:
             if line.startswith(b"SHIZHI:"):

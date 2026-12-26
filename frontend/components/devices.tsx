@@ -3,6 +3,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import { Steps } from "./steps";
+import { DeviceAccess } from "./device-access";
+import "@/app/device-access.css";
 import { useState } from "react";
 import { stamp, hm } from "@/lib/calendar";
 import { journal, type Device, type Devices } from "@/lib/journal";
@@ -87,7 +89,9 @@ function Pairing({
           手机阅读入口未开启
         </h2>
         <p>
-          当前只有电脑端。可以双击「体验双端.command」在本机用虚构资料走一遍配对和阅读。
+          当前只有电脑端。在项目目录运行{" "}
+          <code>backend/.venv/bin/python scripts/demo_journal.py</code>
+          ，即可在本机用虚构资料体验配对和阅读。
         </p>
         <p>
           真机阅读需要单独开启本人信任的 HTTPS
@@ -137,11 +141,6 @@ function Pairing({
             />
           </label>
           {!canIssue && (
-            <div className="error-line">
-              请填写简短的名称，去掉斜杠和空白名称。
-            </div>
-          )}
-          {!canIssue && (
             <p className="error-line" role="status">
               请填写设备名，不要使用斜杠或换行。
             </p>
@@ -166,7 +165,8 @@ function Pairing({
                 if (digits.length !== 6) return;
                 void action.submit(
                   () => journal.approve(grant.id, digits),
-                  () => done("已配对。请在手机上打开简报。"),
+                  () =>
+                    done("已配对。默认只看公开资讯，可在下方调整可见内容。"),
                 );
                 input("");
               }}
@@ -270,6 +270,7 @@ function Pairing({
 function Manager() {
   const { data, install, error, reload } = useRead("devices", journal.devices);
   const [selected, select] = useState<Device>();
+  const [sharing, manage] = useState<Device>();
   const [message, notice] = useState("");
   const grant = data?.grant;
   const poll = usePolling(grant?.id ?? null, journal.devices, (fresh) => {
@@ -280,6 +281,7 @@ function Manager() {
   });
   function done(msg: string) {
     select(undefined);
+    manage(undefined);
     notice(msg);
     reload();
   }
@@ -288,7 +290,7 @@ function Manager() {
     <>
       <Heading
         title="手机访问"
-        subtitle="用手机读同一份简报。扫码后，还要在电脑上确认。"
+        subtitle="扫码后在电脑上确认。每台手机都可以单独设置可见内容。"
       >
         <button className="outline-action" onClick={() => done("")}>
           <ArrowsClockwise size={18} aria-hidden />
@@ -310,7 +312,10 @@ function Manager() {
             {data.devices.length ? (
               <div className="work-list">
                 {data.devices.map((device) => (
-                  <div className="work-row device-row" key={device.id}>
+                  <div
+                    className="work-row device-row device-managed"
+                    key={device.id}
+                  >
                     <span className="work-symbol">
                       <DeviceMobile aria-hidden size={21} />
                     </span>
@@ -336,13 +341,22 @@ function Manager() {
                       </div>
                     </div>
                     {device.state === "active" && (
-                      <button
-                        type="button"
-                        className="outline-action"
-                        onClick={() => select(device)}
-                      >
-                        撤销
-                      </button>
+                      <div className="work-actions device-tools">
+                        <button
+                          type="button"
+                          className="outline-action"
+                          onClick={() => manage(device)}
+                        >
+                          可见内容
+                        </button>
+                        <button
+                          type="button"
+                          className="outline-action"
+                          onClick={() => select(device)}
+                        >
+                          撤销
+                        </button>
+                      </div>
                     )}
                   </div>
                 ))}
@@ -359,7 +373,7 @@ function Manager() {
               <DeviceMobile size={19} />
               <p>
                 <strong>随身阅读</strong>
-                手机可读已确认的安排、午报、晚报和实时摘录。
+                新配对的手机默认只看公开资讯。研究和项目要先开启，再逐条确认。
               </p>
               <Laptop size={19} />
               <p>
@@ -383,6 +397,17 @@ function Manager() {
           </section>
         </aside>
       </div>
+      {sharing &&
+        data.devices.some(
+          (d) => d.id === sharing.id && d.state === "active",
+        ) && (
+          <DeviceAccess
+            key={sharing.id}
+            device={sharing}
+            refreshDevices={() => done("")}
+            close={() => manage(undefined)}
+          />
+        )}
       {selected && (
         <Access
           device={selected}

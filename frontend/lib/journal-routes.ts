@@ -5,6 +5,14 @@ export const imagePath = new RegExp("^phones/qr/" + item + "\\.png$");
 const resource = new RegExp("^news/" + item + "$");
 const bookmark = new RegExp("^bookmarks/" + mark + "$");
 const device = new RegExp("^phones/" + item + "$");
+const scope = new RegExp("^phones/" + item + "/scope$");
+const progress = new RegExp("^phones/" + item + "/scope/progress$");
+const approval = new RegExp(
+  "^phones/" + item + "/scope/(?:summaries|progress)(?:/preview)?$",
+);
+const withdrawal = new RegExp(
+  "^phones/" + item + "/scope/summaries/" + item + "$",
+);
 const review = new RegExp("^news/" + item + "/evidence$");
 const value: Record<string, (v: string) => boolean> = {
   q: (v) => [...v].length <= 140 && !/[\p{Cc}\uFFFD]/u.test(v),
@@ -29,6 +37,7 @@ export function journalAllowed(
   search: URLSearchParams,
 ) {
   if (method === "GET") {
+    if (scope.test(name) || progress.test(name)) return !search.size;
     const fields = resource.test(name)
       ? ["offset"]
       : imagePath.test(name)
@@ -45,17 +54,24 @@ export function journalAllowed(
   }
   if (search.size) return false;
   if (method === "POST")
-    return ["phones/code", "phones/confirm", "preferences/pause"].includes(
-      name,
+    return (
+      approval.test(name) ||
+      ["phones/code", "phones/confirm", "preferences/pause"].includes(name)
     );
   if (method === "PUT")
-    return name === "preferences" || bookmark.test(name) || review.test(name);
+    return (
+      scope.test(name) ||
+      name === "preferences" ||
+      bookmark.test(name) ||
+      review.test(name)
+    );
   if (method === "DELETE")
     return (
       name === "preferences" ||
       name === "phones/code" ||
       resource.test(name) ||
       device.test(name) ||
+      withdrawal.test(name) ||
       bookmark.test(name)
     );
   return false;

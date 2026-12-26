@@ -81,7 +81,9 @@ def order(options, *columns):
     if not options or not (options.prefer or options.reduce):
         return ()
     terms = []
-    for words, score in ((options.prefer, 0), (options.reduce, 2)):
+    # Match the home feed when one item contains both a broad interest and
+    # a topic the reader explicitly asked to see less often. CASE uses first match.
+    for words, score in ((options.reduce, 2), (options.prefer, 0)):
         if words:
             terms.append(
                 (

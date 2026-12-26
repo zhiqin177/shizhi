@@ -1,0 +1,27 @@
+# Loaded only in this process. No saved profile edits or interactive agent session.
+- id: sdk-jsonrpc-server
+  disabled: true
+- id: mcp-manager
+  disabled: true
+- id: schedule
+  disabled: true
+- id: session-log-deepseek
+  disabled: true
+- id: session-telemetry-otel
+  disabled: true
+- id: session-persistence-jsonl
+  disabled: true
+- id: session-query-sqlite
+  disabled: true
+- id: agent-instructions
+  disabled: true
+- id: skill-filesystem
+  disabled: true
+- id: agent-loop
+  disabled: true
+- id: llm-retry
+  disabled: true
+- insert:
+    - id: shizhi-companion-flash
+      name: './companion_flash.mjs'
+      inject: [deepseekAccount, llm]

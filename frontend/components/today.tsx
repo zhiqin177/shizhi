@@ -37,6 +37,7 @@ import {
   intro,
   iso,
   jobState,
+  kindNames,
   stamp,
   type Dashboard,
 } from "@/lib/today";
@@ -100,8 +101,10 @@ function Cover({
       (item) => item.state === "available" && !item.missing,
     ) ??
     reading?.news.find((item) => item.state === "available");
-  const sample =
-    teaser?.excerpt || reading?.actions.find((p) => p.next_step)?.next_step;
+  const sample = teaser?.excerpt
+    ? ("kind" in teaser && teaser.kind === "lead" ? kindNames.lead + " · " : "") +
+      teaser.excerpt
+    : reading?.actions.find((p) => p.next_step)?.next_step;
   return (
     <>
       {issue ? (

@@ -12,7 +12,7 @@ from pathlib import Path
 import zstandard
 
 from app.services.research import digest
-from app.tools.conversations import MAX_CACHE, PER_SYNC, no_links, signature
+from app.tools.conversations import MAX_CACHE, PER_SYNC, ResearchPages, no_links, signature, turn_pages
 from app.tools.documents import ReadIssue, pinned_directory, read_bytes
 from app.tools.transcripts import decoded, export_messages, json_lines, messages
 
@@ -39,6 +39,7 @@ SHAPES = {
     "gemini_history": (SCOPE, "chats", r"session-[a-zA-Z0-9_T.:-]+\.json"),
 }
 BUDGET = 128 * 1024 * 1024
+QWEN_PAGE = 3000
 ENTRY_LIMIT = 20000
 
 
@@ -222,6 +223,51 @@ def qwen(path, checkpoint, issue, active):
             count = 0
             used = 0
             present = False
+
+            def read_turns(chat_id, sub_id, namespace, row_count):
+                nonlocal used
+                yielded = False
+                for start in range(0, row_count, QWEN_PAGE):
+                    active()
+                    if start >= QWEN_PAGE * PER_SYNC:
+                        raise ReadIssue("scan_limit")
+                    cursor = db.execute(
+                        """SELECT id,role,created_at,parts FROM messages
+                           WHERE chat_id=? AND sub_chat_id IS ? AND role IN ('user','assistant')
+                           ORDER BY sequence ASC,id ASC LIMIT ? OFFSET ?""",
+                        (chat_id, sub_id, QWEN_PAGE, start),
+                    )
+                    rows = []
+                    for i, (identifier, role, ts, parts) in enumerate(cursor):
+                        if i % 32 == 0:
+                            active()
+                        if not isinstance(parts, (str, bytes)):
+                            raise ReadIssue("incomplete")
+                        used += len(parts)
+                        if used > BUDGET:
+                            raise ReadIssue("scan_limit")
+                        try:
+                            payload = decoded(parts)
+                        except ReadIssue:
+                            raise ReadIssue("incomplete") from None
+                        if not isinstance(payload, (list, dict)):
+                            raise ReadIssue("incomplete")
+                        rows.append(
+                            {"id": identifier, "role": role, "created_at": ts, "content": payload}
+                        )
+                    if (
+                        len(rows) != min(QWEN_PAGE, row_count - start)
+                        or signature(path)[0] != signature_before
+                    ):
+                        raise ReadIssue("changed")
+                    for message in messages(rows, "qwen", namespace, stamp, issue, offset=start):
+                        yielded = True
+                        yield message
+                if not yielded:
+                    issue("history_format")
+                if signature(path)[0] != signature_before:
+                    raise ReadIssue("changed")
+
             for n, (chat, subchat, size, seq, updated) in enumerate(groups):
                 active()
                 present = True
@@ -233,40 +279,8 @@ def qwen(path, checkpoint, issue, active):
                 if checkpoint.get(key) == sig:
                     continue
                 count += 1
-                rows = []
-                for i, (identifier, role, ts, parts) in enumerate(
-                    db.execute(
-                        """SELECT id,role,created_at,parts FROM messages
-                        WHERE chat_id=? AND sub_chat_id IS ? AND role IN ('user','assistant')
-                        ORDER BY sequence DESC,id DESC LIMIT 3000""",
-                        (chat, subchat),
-                    )
-                ):
-                    if i % 32 == 0:
-                        active()
-                    if not isinstance(parts, (str, bytes)):
-                        issue("incomplete")
-                        break
-                    used += len(parts)
-                    if used > BUDGET:
-                        raise ReadIssue("scan_limit")
-                    try:
-                        payload = decoded(parts)
-                    except ReadIssue:
-                        issue("incomplete")
-                        break
-                    if not isinstance(payload, (list, dict)):
-                        issue("incomplete")
-                        break
-                    rows.append({"id": identifier, "role": role, "created_at": ts, "content": payload})
-                if size > len(rows):
-                    issue("incomplete")
-                result = messages(reversed(rows), "qwen", key, stamp, issue)
-                if not result:
-                    issue("history_format")
-                if signature(path)[0] != signature_before:
-                    raise ReadIssue("changed")
-                yield key, sig, result
+                events = read_turns(chat, subchat, key, size)
+                yield key, sig, ResearchPages(turn_pages(events, issue))
             if not present:
                 issue("missing_history")
     except sqlite3.Error:

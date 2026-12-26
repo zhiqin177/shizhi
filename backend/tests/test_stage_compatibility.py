@@ -127,7 +127,86 @@ def test_in_place_stage_1_upgrade_adds_tables_preserves_history(paths):
             ScriptDirectory.from_config(cfg).get_revision("0008_collection").down_revision
             == "0007_organizer"
         )
-        assert db.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0008_collection"
+        assert (
+            ScriptDirectory.from_config(cfg).get_revision("0009_news_changes").down_revision
+            == "0008_collection"
+        )
+        assert (
+            ScriptDirectory.from_config(cfg).get_revision("0010_skill_tasks").down_revision
+            == "0009_news_changes"
+        )
+        assert (
+            ScriptDirectory.from_config(cfg).get_revision("0011_reading_pins").down_revision
+            == "0010_skill_tasks"
+        )
+        assert (
+            ScriptDirectory.from_config(cfg).get_revision("0012_reading_companion").down_revision
+            == "0011_reading_pins"
+        )
+        assert (
+            ScriptDirectory.from_config(cfg).get_revision("0013_companion_evidence").down_revision
+            == "0012_reading_companion"
+        )
+        assert (
+            ScriptDirectory.from_config(cfg).get_revision("0014_reading_translations").down_revision
+            == "0013_companion_evidence"
+        )
+        assert (
+            ScriptDirectory.from_config(cfg).get_revision("0015_topic_reviews").down_revision
+            == "0014_reading_translations"
+        )
+        assert (
+            ScriptDirectory.from_config(cfg).get_revision("0016_topic_review_mode").down_revision
+            == "0015_topic_reviews"
+        )
+        assert (
+            ScriptDirectory.from_config(cfg).get_revision("0017_ask_reviews").down_revision
+            == "0016_topic_review_mode"
+        )
+        chain = [
+            "0017_ask_reviews",
+            "0018_skill_drafts",
+            "0019_reading_space",
+            "0020_reading_index",
+            "0021_model_choices",
+            "0022_skill_receiving",
+            "0023_phone_scopes",
+            "0024_app_profiles",
+        ]
+        for previous, version in zip(chain, chain[1:], strict=False):
+            assert ScriptDirectory.from_config(cfg).get_revision(version).down_revision == previous
+        for name in (
+            "app_profiles",
+            "phone_scopes",
+            "phone_summaries",
+            "skill_local_fragments",
+            "skill_local_deliveries",
+            "model_choices",
+            "reading_project_intros",
+            "reading_visits",
+            "reading_spaces",
+            "skill_drafts",
+            "ask_reviews",
+            "topic_review_modes",
+            "topic_reviews",
+            "reading_translations",
+            "reading_evidence",
+            "reading_dialogues",
+            "reading_places",
+            "reading_turns",
+            "reading_notes",
+            "skill_settings",
+            "skill_tasks",
+            "skill_receipts",
+            "reading_pins",
+            "reading_figures",
+            "reading_favorite_runs",
+        ):
+            assert db.execute(f"SELECT COUNT(*) FROM {name}").fetchone()[0] == 0
+        assert (
+            db.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0024_app_profiles"
+        )
+        assert db.execute("SELECT COUNT(*) FROM news_changes").fetchone()[0] == 0
 
 
 def test_preview_is_fixed_and_never_reads_actual_sources(user, tmp_path, sample_module, monkeypatch):
@@ -227,3 +306,44 @@ def test_demo_has_own_cookie_and_model_source_writes_are_denied(paths):
             assert result.status_code == 403 and result.json()["error"]["code"] == "demo_only"
         assert accounts.calls == 0
         assert client.get(PREFIX + "sources").json() == []
+
+
+def test_reader_extensions_preserve_all_existing_openapi_types_and_routes():
+    # Generate both documents from the same app factory. Adding an unrelated
+    # router must not move or rename existing shared components.
+    from app.api import (
+        ask_review,
+        figure_text,
+        model_choices,
+        phone_scope,
+        reading_feed,
+        reading_index,
+        reading_space,
+        skill_drafts,
+        skill_receiving,
+    )
+
+    extensions = (
+        ask_review,
+        figure_text,
+        model_choices,
+        phone_scope,
+        reading_feed,
+        reading_index,
+        reading_space,
+        skill_drafts,
+        skill_receiving,
+    )
+    base = create_app()
+    routers = {id(module.router) for module in extensions}
+    base.router.routes[:] = [
+        route for route in base.routes if id(getattr(route, "original_router", None)) not in routers
+    ]
+    before, after = base.openapi(), create_app().openapi()
+    assert "/api/v1/reading/feed" not in before["paths"]
+    assert "/api/v1/reading/feed" in after["paths"]
+    assert "History" in before["components"]["schemas"]
+    for key, schema in before["components"]["schemas"].items():
+        assert after["components"]["schemas"][key] == schema, key
+    for route, methods in before["paths"].items():
+        assert after["paths"][route] == methods, route

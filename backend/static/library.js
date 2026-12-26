@@ -301,7 +301,7 @@ const Workspace = (() => {
     if (row.corrected) meta.append(badge("已修订","ready"));
     return meta;
   }
-  async function entryDetail(id) {
+  async function entryDetail(id,history=null) {
     const ticket=++panelTicket;
     const row=await api("library/"+id);
     if (ticket!==panelTicket) return;
@@ -310,13 +310,31 @@ const Workspace = (() => {
     const content=row.body ? element("div",row.body,"paper-text") :
       text((gaps[row.missing]||"没有可靠回答")+"。这条记录可以检索，暂时不能用来证明结论。","alert");
     const editionList=group("edition-list");
-    for (const item of row.versions) {
-      const btn=button(reasons[item.reason]+" · "+stamp(item.observed_at),async()=>{
-        const data=await api("library/"+id+"/versions/"+item.id);
-        sheet(reasons[item.reason],element("h2",data.title,"document-title"),small(stamp(data.observed_at)),
-          element("div",data.body || "这一版只有问题。","paper-text"),button("返回资料",()=>entryDetail(id)));
-      },"version-button");
-      btn.append(icon("arrow")); editionList.append(btn);
+    const versions=more("查看原文和修订记录（"+row.versions.length+(row.has_earlier?"+":"")+"）",editionList);
+    const route="library/"+id+"/versions";
+    let lookup=0;
+    async function showVersions(cursors) {
+      const request=++lookup, before=cursors.at(-1);
+      const page=before?await api(route+"?before="+before):row;
+      if (request!==lookup || !editionList.isConnected) return;
+      if (page.id!==id || page.version!==row.version || (before && !page.versions.length)) {
+        editionList.replaceChildren(button("资料已变化，重新读取",()=>entryDetail(id)));
+        return;
+      }
+      editionList.replaceChildren();
+      if (before) editionList.append(button("较新记录",()=>showVersions(cursors.slice(0,-1))));
+      if (page.has_earlier) editionList.append(button("更早记录",()=>showVersions([...cursors,page.versions.at(-1).id])));
+      for (const item of page.versions) {
+        const btn=button(reasons[item.reason]+" · "+stamp(item.observed_at),async()=>{
+          const token=++lookup;
+          const data=await api(route+"/"+item.id);
+          if (token!==lookup || !editionList.isConnected || data.id!==item.id) return;
+          sheet("查看历史版本",element("h2",data.title,"document-title"),small(stamp(data.observed_at)),
+            element("div",data.body || "这一版只有问题。","paper-text"),
+            button("返回资料",()=>entryDetail(id,{version:row.version,cursors})));
+        },"version-button");
+        btn.append(icon("arrow")); editionList.append(btn);
+      }
     }
     const trace=group("trace-list");
     for (const item of row.sources) {
@@ -350,8 +368,10 @@ const Workspace = (() => {
       await api("library/"+row.id,"DELETE",consent(row));closeSheet();await refresh();notify("已移除，原文件未改变。");
     },"text danger");
     sheet("资料详情",head,tags,content,section("关联项目"),links,section("原始出处"),trace,
-      more("查看原文和修订记录（"+row.versions.length+"）",editionList),additional,
+      versions,additional,
       group("line detail-actions",tools,del));
+    versions.open=!!history;
+    await showVersions(history?.version===row.version?history.cursors:[]);
   }
   async function changeLink(row,projectId,linked) {
     if (!projectId) throw new Error("请选择一个跟进项目。");

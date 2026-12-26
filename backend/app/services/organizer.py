@@ -22,12 +22,12 @@ from app.repositories.owned import owned, writing
 from app.schemas.contracts import Fault, Material, State, Usage
 from app.schemas.organizer import Note, Notes, RunView, Selection
 from app.services import library, news, quality
-from app.services.agent import ERRORS, PREVIEW_TTL_MS, unique_keys
+from app.services.agent import ERRORS, expired, require_current, unique_keys
 from app.services.permissions import UNSAFE, sanitize
 from app.services.phones import snapshot
 from app.services.research import INJECTION, Message, digest, usable_answer
 from app.tools import providers
-from app.tools.accounts import probe
+from app.tools.accounts import guard_dispatch, probe
 from app.tools.documents import private_text, protect_credentials
 
 VERSION = "organizer.v1"
@@ -65,9 +65,8 @@ MESSAGES = {
 
 def stamp(row):
     if isinstance(row, Article):
-        return digest(
-            "article", row.kind, row.title, row.url, row.excerpt, row.facts, row.topic, row.version
-        )
+        kind, topic = news.attribution(row)
+        return digest("article", kind, row.title, row.url, row.excerpt, row.facts, topic, row.version)
     values = library.effective(row)
     return digest("research", values["title"], values["body"], values["category"], row.published_at)
 
@@ -76,8 +75,13 @@ def article_material(row: Article) -> str:
     """An untyped lead often carries its subject only in the headline.
     Never export the broken trailing clause of a length-limited daily excerpt.
     """
+    if row.reviewed and news.story_key(row) != row.fingerprint:
+        # Neither a superseded public excerpt nor the owner's replacement facts
+        # can serve as a current public source.
+        raise AppError("source_changed", "已核对的内容仅在本机查看，原摘录不再用于整理。", 409)
     title, body = row.title.strip(), row.excerpt.strip()
-    heading = title + " " if row.kind == "lead" and title not in body else ""
+    kind, _ = news.attribution(row)
+    heading = title + " " if kind == "lead" and title not in body else ""
     limit = 400 - len(heading)
     if body.endswith("…") or len(body) > limit:
         ends = [m.end() for m in re.finditer(r"[。！？]|[.!?](?=\s|$)", body[:limit])]
@@ -91,11 +95,7 @@ def checked_source(db, owner, pick, position, cfg):
     """Build a reproducible outbound excerpt. No path, URL, thread, project name or account metadata."""
     if pick.source == "article":
         row = owned(db, Article, owner, pick.id, pick.version)
-        if not db.scalar(
-            select(Article.id).where(
-                Article.owner_id == owner, Article.id == row.id, news.active_article(owner)
-            )
-        ):
+        if not news.supports_excerpt(db, owner, row):
             raise conflict()
         category, ref, text = "public", "N", article_material(row)
         title = row.title
@@ -196,9 +196,28 @@ def rebuild(db, run, cfg):
 
 def current_notes(db, owner, records):
     """Resolve in bulk before ranking. An obsolete note must not survive a correction."""
+    from sqlalchemy import func, literal_column
+
+    from app.models.insights import ArticleOrigin
+    from app.models.library import Edition, Origin
+    from app.models.tables import Audit
+
     if not records:
         return {}
     result = {}
+    # Use the same strict proof as supports_excerpt, only for articles with notes.
+    supported = (
+        select(ArticleOrigin.id)
+        .select_from(ArticleOrigin)
+        .join(Entry, Entry.id == ArticleOrigin.entry_id)
+        .join(Article, Article.id == ArticleOrigin.article_id)
+        .where(
+            Article.id == OrganizerItem.article_id,
+            Article.version == OrganizerItem.source_version,
+            news.public_origin(owner, verify=True),
+        )
+        .exists()
+    )
     # Use batches below the SQLite variable limit, even during large history imports.
     keys = list(records)
     for start in range(0, len(keys), 400):
@@ -211,16 +230,118 @@ def current_notes(db, owner, records):
                 OrganizerRun.owner_id == owner,
                 OrganizerRun.state == State.DONE,
                 OrganizerRun.prompt == VERSION,
-                (OrganizerItem.article_id.in_(part) | OrganizerItem.entry_id.in_(part)),
+                (OrganizerItem.article_id.in_(part) & supported) | OrganizerItem.entry_id.in_(part),
                 OrganizerItem.note.is_not(None),
             )
-            .order_by(OrganizerRun.finished_at.desc(), OrganizerRun.id)
+            .order_by(
+                OrganizerItem.source_version.desc(), OrganizerRun.finished_at.desc(), OrganizerRun.id
+            )
         )
+        pending = {}
         for item, model in db.execute(query):
             key = item.article_id or item.entry_id
-            if key in result or item.fingerprint != stamp(records[key]):
+            source = records[key]
+            if key in result or key in pending or source.owner_id != owner:
                 continue
-            result[key] = (Note.model_validate(item.note), model)
+            if isinstance(source, Article) != bool(item.article_id):
+                continue
+            if (
+                isinstance(source, Article)
+                and source.reviewed
+                and news.story_key(source) != source.fingerprint
+            ):
+                continue
+            if item.fingerprint != stamp(source):
+                continue
+            if item.source_version == source.version:
+                result[key] = (Note.model_validate(item.note), model)
+            elif item.entry_id and item.source_version < source.version:
+                pending[key] = (item, model)
+
+        if not pending:
+            continue
+        # Resolve by insertion order, including same-millisecond revisions.
+        # A re-anchor changes the origin digest without writing an edition:
+        # matching a shortened title and answer is not sufficient.
+        position = literal_column("library_versions.rowid")
+        latest = (
+            select(Edition.entry_id, func.max(position).label("pos"))
+            .where(Edition.owner_id == owner, Edition.entry_id.in_(pending), Edition.reason != "manual")
+            .group_by(Edition.entry_id)
+            .subquery()
+        )
+        # Each manual edition consumes one version. If enough follow the last
+        # source change, that change must predate the note, even without logs.
+        manual = (
+            select(func.count())
+            .select_from(Edition)
+            .where(
+                Edition.owner_id == owner,
+                Edition.entry_id == latest.c.entry_id,
+                Edition.reason == "manual",
+                position > latest.c.pos,
+            )
+            .correlate(latest)
+            .scalar_subquery()
+        )
+        same_origin = select(Origin.id).where(
+            Origin.owner_id == owner,
+            Origin.entry_id == Edition.entry_id,
+            Origin.digest == Edition.digest,
+        )
+        original = (
+            select(Edition.entry_id, Edition.reason, Edition.digest, manual)
+            .join(latest, (position == latest.c.pos) & (Edition.entry_id == latest.c.entry_id))
+            .where(Edition.owner_id == owner, same_origin.exists())
+        )
+        for key, reason, fingerprint, edits in db.execute(original):
+            item, model = pending[key]
+            source = records[key]
+            if source.digest == fingerprint and (
+                reason == "import" or item.source_version + edits >= source.version
+            ):
+                pending.pop(key)
+                result[key] = (Note.model_validate(item.note), model)
+
+        # A note made after a revision can still survive local edits/links.
+        # A version-one note cannot postdate a revision. Each preview logs
+        # once per run. LIMIT stops SQLite at the last required preview, even
+        # when a cursor would otherwise read ahead into unrelated old events.
+        pending = {key: pair for key, pair in pending.items() if pair[0].source_version > 1}
+        runs = {item.run_id for item, _ in pending.values()}
+        if not runs:
+            continue
+        previews = (
+            select(Audit.job_id, Audit.id)
+            .where(
+                Audit.owner_id == owner,
+                Audit.action == "organizer",
+                Audit.result == "preview",
+                Audit.job_id.in_(runs),
+            )
+            .order_by(Audit.id.desc())
+            .limit(len(runs))
+        )
+        starts = dict(db.execute(previews).all())
+        if not starts:
+            continue
+        events = select(Audit.job_id, Audit.id).where(
+            Audit.owner_id == owner,
+            Audit.id > min(starts.values()),
+            Audit.action.in_(("library_edit", "library_link")),
+            Audit.job_id.in_(pending),
+        )
+        changes = {}
+        for key, event_id in db.execute(events):
+            start_id = starts.get(pending[key][0].run_id)
+            if start_id is not None and event_id > start_id:
+                changes[key] = changes.get(key, 0) + 1
+        for key, (item, model) in pending.items():
+            if (
+                item.run_id in starts
+                and item.source_version + changes.get(key, 0) == records[key].version
+            ):
+                result[key] = (Note.model_validate(item.note), model)
     return result
 
 
@@ -248,7 +369,7 @@ class InformationOrganizer:
         except (AppError, ValueError):
             code = "source_changed"
         if run.state == State.WAITING and (
-            now_ms() - run.created_at > PREVIEW_TTL_MS
+            expired(run.created_at, now_ms())
             or run.config_revision != cfg.public.revision
             or run.prompt != VERSION
         ):
@@ -388,7 +509,22 @@ class InformationOrganizer:
                     _, materials = rebuild(db, row, cfg)
                     request = providers.SubscriptionBatch(row.model, materials)
                     row.state = State.RUNNING
-                reply = providers.chatgpt(request, cfg, usage, instruction=PROMPT, output_schema=OUTPUT)
+
+                def recheck():
+                    # The source may be edited or withdrawn while the client is starting.
+                    with protect_credentials(cfg), snapshot(self.db) as current:
+                        active = owned(current, OrganizerRun, owner, key)
+                        if (
+                            active.state != State.RUNNING
+                            or rebuild(current, active, cfg)[1] != materials
+                        ):
+                            raise conflict()
+                    require_current(self.config, row.config_revision, row.created_at)
+
+                with guard_dispatch(recheck):
+                    reply = providers.chatgpt(
+                        request, cfg, usage, instruction=PROMPT, output_schema=OUTPUT
+                    )
                 usage = Usage.model_validate(reply.usage.model_dump())
                 notes = parse_notes(reply.text, materials, cfg)
                 usage.structure = "valid"

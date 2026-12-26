@@ -53,15 +53,20 @@ def login(factory, supplied: str, invite: str) -> str:
 
 
 def owner_for(factory, token: str | None, invite: str) -> str:
+    with factory() as db:
+        return active_owner(db, token, invite)
+
+
+def active_owner(db, token: str | None, invite: str) -> str:
+    """Use the caller's transaction to recheck an already queued operation."""
     if token and len(token) < 128:
-        with factory() as db:
-            owner = db.scalar(
-                select(BrowserSession.owner_id).where(
-                    BrowserSession.digest == digest(token, invite),
-                    BrowserSession.owner_id == OWNER,
-                    BrowserSession.expires_at > int(time.time()),
-                )
+        owner = db.scalar(
+            select(BrowserSession.owner_id).where(
+                BrowserSession.digest == digest(token, invite),
+                BrowserSession.owner_id == OWNER,
+                BrowserSession.expires_at > int(time.time()),
             )
+        )
         if owner:
             return owner
     raise AppError("login_required", "请先使用本机邀请码登录。", 401)

@@ -123,6 +123,7 @@ export const source = z
     ]),
     label: text,
     location: text,
+    managed_by_profile: z.boolean().optional(),
     app_key: z
       .string()
       .regex(/^[a-z][a-z0-9_]{0,47}$/)
@@ -220,7 +221,14 @@ const card = cardSchema.extend({
   published_at: time,
   sources: z.array(cardSchema.shape.sources.element.extend({ size: total })),
 });
-export const entry = card.extend({ body: text, versions: z.array(edition) });
+const versions = z.array(edition).max(100);
+export const versionPage = z.object({
+  id: uid,
+  version,
+  versions,
+  has_earlier: flag,
+});
+export const entry = card.extend({ body: text, versions, has_earlier: flag.optional() });
 export const library = z.object({
   items: z.array(card),
   total,

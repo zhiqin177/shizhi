@@ -1,0 +1,42 @@
+{
+  "reads": [
+    {
+      "surfaces": [
+        "弦音 2.0 标准版尚未开放公测。",
+        "弦音 2.0 标准版尚未开放公测。",
+        "弦音 2.0 标准版尚未开放公测。",
+        "弦音 2.0 标准版尚未开放公测。"
+      ],
+      "independent": "弦音 2.0 Mini 已开放公测。"
+    },
+    {
+      "default": "unknown",
+      "selected": [
+        [
+          "supports",
+          "historical"
+        ],
+        [
+          "historical",
+          "supports"
+        ]
+      ],
+      "first": "风塔首轮记录的功率为 5 mW。",
+      "current": "风塔复测记录的功率为 5 MW。"
+    },
+    {
+      "case": "grok_export",
+      "historical_body": "missing",
+      "points_to_first": true,
+      "current_kind": "manual",
+      "manual_text": "蓝桥组自行补写的复核时间为周四下午。"
+    },
+    {
+      "case": "orca_export",
+      "historical_body": "missing",
+      "points_to_first": true,
+      "current_kind": "manual",
+      "manual_text": "蓝桥组自行补写的复核时间为周四下午。"
+    }
+  ]
+}

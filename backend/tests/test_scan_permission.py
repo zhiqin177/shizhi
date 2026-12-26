@@ -1,20 +1,21 @@
 """A durable switch controls only the installation groups confirmed by the owner."""
 
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
+from threading import Barrier, Event
 from unittest.mock import Mock
 
 import pytest
 from conftest import open_client
-from library_support import call, wait, write_export
+from library_support import call, consent, launch, sync, wait, write_export
 from test_app_discovery import MENU, choice, connect, sandbox, signed, turns
 
 from app.core.config import OWNER
 from app.core.errors import AppError
-from app.models.library import AppDiscovery
+from app.models.library import AppDiscovery, Source
 from app.schemas.library import ScanPermission
+from app.services import scheduler
 from app.services.discovery import configure
-from app.tools import installed
+from app.tools import histories, installed
 
 
 def test_initial_notice_does_not_scan_and_skip_is_durable(paths):
@@ -192,6 +193,103 @@ def test_change_scope_stop_and_reopen_preserve_inventory_without_expanding(paths
         assert scan.call_count == 4
     with signed(sandbox(paths, scan)) as t:
         assert call(t, "discovery")["scan_enabled"] and scan.call_count == 5
+
+
+def test_failed_scan_cannot_relabel_the_previous_scope_as_current(paths, monkeypatch):
+    monkeypatch.setattr(histories, "location", lambda *_: pytest.fail("no history grant"))
+    scan = Mock(return_value=({"codex": "Codex"}, False))
+    with signed(sandbox(paths, scan)) as t:
+        first = permit(t, 1, ["system", "personal"])
+        assert call(t, "workspace")["discovery_count"] == 1
+        scan.side_effect = PermissionError
+        call(t, "discovery/rescan", "POST", 503, version=2, confirm=True)
+        assert call(t, "discovery") == first
+    with signed(sandbox(paths, scan)) as t:
+        saved = call(t, "discovery")
+        assert saved["partial"] and saved["apps"] == first["apps"]
+        assert saved["scanned_at"] == first["scanned_at"]
+        narrowed = permit(t, saved["version"], ["personal"])
+        assert narrowed["partial"] and not narrowed["apps"]
+        assert call(t, "workspace")["discovery_count"] == 0
+        connect(t, "codex", status=409, version=saved["version"])
+        connect(t, "codex", status=422, version=narrowed["version"])
+    with signed(sandbox(paths, scan)) as t:
+        saved = call(t, "discovery")
+        assert saved["scan_locations"] == ["personal"] and saved["scan_enabled"]
+        assert saved["partial"] and not saved["apps"]
+        assert call(t, "workspace")["discovery_count"] == 0
+        assert not call(t, "sources") and not call(t, "library")["total"]
+        scan.side_effect = None
+        scan.return_value = ({"kimi": "Kimi"}, True)
+        latest = call(t, "discovery/rescan", "POST", confirm=True, version=saved["version"])
+        assert [a["key"] for a in latest["apps"]] == ["kimi"]
+        off = permit(t, latest["version"], ["personal"], False)
+        assert off["apps"] == latest["apps"] and not off["scan_enabled"]
+    assert [c.args[0] for c in scan.call_args_list] == [("system", "personal")] * 3 + [
+        ("personal",)
+    ] * 3
+
+
+@pytest.mark.parametrize("action", ["scan_only", "pause", "resume", "manual"])
+def test_file_in_flight_obeys_the_read_grant_across_scan_changes(paths, tmp_path, monkeypatch, action):
+    scan = Mock(return_value=({"codex": "Codex"}, False))
+    monkeypatch.setattr(histories, "location", lambda *_: pytest.fail("no history grant"))
+    first = write_export(tmp_path / "甲.json", turns())
+    second = write_export(tmp_path / "乙.json", turns("雾凇如何形成？", "水汽遇冷凝华。"))
+    write_export(tmp_path / "未选择.json", turns())
+    reads = Mock(wraps=scheduler.read_bytes)
+    monkeypatch.setattr(scheduler, "read_bytes", reads)
+    parsed, release = Event(), Event()
+    pair = scheduler.pair
+
+    def hold_first(*args, **kwargs):
+        result = pair(*args, **kwargs)
+        if not parsed.is_set():
+            parsed.set()
+            assert release.wait(8)
+        return result
+
+    monkeypatch.setattr(scheduler, "pair", hold_first)
+    with signed(sandbox(paths, scan)) as t:
+        permit(t, 1, ["system", "personal"])
+        assert not reads.called and not call(t, "sources")
+        pending = []
+        pool = t.state.scheduler.pool
+        submit = pool.submit
+        with monkeypatch.context() as m:
+            m.setattr(pool, "submit", lambda fn: pending.append(submit(fn)))
+            src = connect(t, choice(first, "codex"), automatic=action == "manual")["sources"][0]
+        try:
+            assert parsed.wait(5)
+            scan.side_effect = PermissionError
+            assert not permit(t, 3, ["personal"])["apps"]
+            permit(t, 4, ["personal"], False)
+            if action != "scan_only":
+                route = "sources/" + src["id"]
+                changed = call(t, route, "PATCH", enabled=action == "manual", **consent(src))
+                assert changed["recent"]["state"] == "paused"
+                if action == "resume":
+                    changed = call(t, route, "PATCH", enabled=True, **consent(changed))
+                assert launch(t, src, 409)["error"]["code"] == "stale_version"
+            other = connect(t, choice(second, "other", name="乙工具"), version=5, automatic=False)
+            assert wait(t, other["sources"][0]["recent"])["state"] == "done"
+        finally:
+            release.set()
+        # A paused job is visible immediately. Wait for the old worker itself to finish.
+        pending[0].result(timeout=6)
+        kept = action == "scan_only"
+        assert wait(t, src["recent"])["state"] == ("done" if kept else "paused")
+        with t.state.db() as db:
+            assert bool(db.get(Source, src["id"]).checkpoint) == kept
+        before = call(t, "sources")
+    with signed(sandbox(paths, scan)) as t:
+        assert call(t, "sources") == before and scan.call_count == 2
+        assert [c.args[0] for c in reads.call_args_list] == [first, second]
+        assert call(t, "library")["total"] == (2 if kept else 1)
+        if action == "resume":
+            assert sync(t, changed)["added"] == 1
+        if action == "pause":
+            assert launch(t, changed, 409)["error"]["code"] == "paused"
 
 
 @pytest.mark.parametrize("locations", [[], ["home"], ["system", "system"], {}, ["system", None]])

@@ -128,6 +128,8 @@ def build_snapshot(projects, repos, spaces, activity, current, expected, *, now=
     if (
         not isinstance(spaces, dict)
         or spaces.get("truncated") is not False
+        or type(spaces.get("returned")) is not int
+        or type(spaces.get("totalCount")) is not int
         or spaces.get("returned") != spaces.get("totalCount")
     ):
         raise Unavailable("incomplete")
@@ -137,9 +139,12 @@ def build_snapshot(projects, repos, spaces, activity, current, expected, *, now=
         or not isinstance(spaces.get("records"), list)
     ):
         raise Unavailable("mismatch")
-    if max(map(len, (projects, repos, spaces["records"]))) > LIMIT:
+    # The selector drops non-local workspaces after counting the response.
+    if not len(spaces["records"]) <= spaces["returned"] <= LIMIT:
         raise Unavailable("incomplete")
-    hidden = {identity(r): r["hidden"] for r in repos}
+    if max(len(projects), len(repos)) > LIMIT:
+        raise Unavailable("incomplete")
+    hidden = {identity(r): r.get("hidden") for r in repos}
     if len(hidden) != len(repos) or not all(isinstance(h, bool) for h in hidden.values()):
         raise Unavailable("mismatch")
     groups = {}
@@ -186,6 +191,16 @@ def build_snapshot(projects, repos, spaces, activity, current, expected, *, now=
             raise Unavailable("mismatch")
         seen.add(raw)
         repo = row.get("repoId")
+        # A project can mix hidden and visible repositories. Its visibility
+        # cannot replace a worktree's own repo, even for a known instance.
+        # Standalone folder identities come from the separate feed below.
+        if repo not in hidden or type(row.get("isArchived")) is not bool:
+            raise Unavailable("incomplete")
+        # A path can be reused by a different instance. Never mint a second
+        # selectable identity from it or treat two missing IDs as a match.
+        if not row.get("instanceId"):
+            raise Unavailable("incomplete")
+        marker = identity(row, "instanceId")
         group_id = row.get("projectId") or links.get(repo)
         if (repo in links and group_id != links[repo]) or (group_id and group_id not in groups):
             raise Unavailable("mismatch")
@@ -197,10 +212,9 @@ def build_snapshot(projects, repos, spaces, activity, current, expected, *, now=
         is_here = bool(
             current
             and current.get("id") == raw
-            and current.get("instanceId") == row.get("instanceId")
+            and current.get("instanceId") == marker
             and normalized(current.get("displayName") or "") == normalized(expected)
         )
-        marker = identity(row, "instanceId") if row.get("instanceId") else raw
         board = row.get("workspaceStatus")
         output.append(
             Area(
@@ -214,13 +228,15 @@ def build_snapshot(projects, repos, spaces, activity, current, expected, *, now=
                 main=row.get("isMainWorktree") is True,
                 folder=group_id in folders,
                 archived=row.get("isArchived") is True,
-                hidden=bool(hidden.get(repo, False) or (group and group.hidden)),
+                hidden=bool(hidden[repo] or (group and group.hidden)),
                 board=board
                 if board in ("todo", "completed", "in-review", "in-progress")
                 else "unknown",
                 independent=group is None,
             )
         )
+    if current and current.get("id") and current["id"] not in seen:
+        raise Unavailable("incomplete")
     # Folder contexts with no entry in the registered project graph never increase project totals.
     # Their display name cannot establish a link to a registered workspace.
     for token, items in mailbox.items():

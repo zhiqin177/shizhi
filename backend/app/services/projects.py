@@ -5,9 +5,10 @@ import re
 from datetime import date, datetime
 
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import func, literal_column, select
 
 from app.core.errors import AppError
+from app.models.app_profiles import AppProfile
 from app.models.library import Project, ProjectEvent, ProjectLink, Proposal, Source, now_ms
 from app.repositories.audit import log
 from app.repositories.owned import all_for, owned
@@ -21,12 +22,14 @@ from app.schemas.library import (
     ProjectList,
 )
 from app.services import preferences
-from app.services.research import SHANGHAI, digest, normalized, timestamp
+from app.services.research import SHANGHAI, digest, normalized
 from app.services.sources import stop_runs
 from app.tools.documents import ReadIssue, private_text, text_bytes
+from app.tools.progress_text import UPDATE_KEYS, declared_time, progress_rows
 
 FIELDS = ("stage", "next_step", "due", "risk")
 HORIZON = preferences.DEFAULT_DAYS
+EVIDENCE_LIMIT = 32
 KEYS = {
     "项目名称": "name",
     "项目": "name",
@@ -47,9 +50,7 @@ KEYS = {
     "due": "due",
     "风险": "risk",
     "risk": "risk",
-    "更新日期": "updated_at",
-    "更新时间": "updated_at",
-    "updated_at": "updated_at",
+    **dict.fromkeys(UPDATE_KEYS, "updated_at"),
 }
 
 
@@ -74,26 +75,7 @@ def parse_progress(filename, data, expected_name, file_time):
             if not isinstance(raw, dict):
                 raise ReadIssue("invalid_text")
         else:
-            rows = []
-            # Orca project status files often contain historical snapshots below the current one.
-            # Only a supplied file is read, and only explicitly named fields can become proposals.
-            section = re.search(r"(?m)^##\s+(?:当前阶段|当前进度|项目进展|当前状态)[ \t]*\r?$", text)
-            if section:
-                header = re.split(r"(?m)^##\s+", text[: section.start()], maxsplit=1)[0]
-                for _, value in re.findall(
-                    r"(?mi)^\s*(?:[-*#]+\s+)?(?:\*\*)?(项目名称|项目|项目名|project|name)(?:\*\*)?\s*[:：]\s*([^\n]+)",
-                    header,
-                ):
-                    if normalized(value.strip("* \t\r")) != normalized(expected_name):
-                        raise ReadIssue("wrong_project")
-                text = re.split(r"(?m)^#{1,2}\s+", text[section.end() :], maxsplit=1)[0]
-            for line in text.splitlines():
-                m = re.fullmatch(
-                    r"\s*(?:[-*]\s+)?(?:\*\*)?([^：:*\n]{1,18}?)(?:\*\*)?\s*[:：]\s*(.*)", line
-                )
-                if m:
-                    rows.append((m[1], m[2]))
-            raw = pairs(rows)
+            raw = pairs(progress_rows(text, expected_name))
         clean = {}
         for key, value in raw.items():
             field = KEYS.get(key.strip().casefold())
@@ -111,11 +93,21 @@ def parse_progress(filename, data, expected_name, file_time):
             raise ReadIssue("wrong_project")
         if not name and filename and filename.startswith("模板"):
             raise ReadIssue("no_fields")
-        when = timestamp(clean.pop("updated_at")) if "updated_at" in clean else file_time
+        when = (
+            declared_time(clean.pop("updated_at"), allow_epoch=True)
+            if "updated_at" in clean
+            else file_time
+        )
         if not when or when > now_ms() + 300000:
             raise ReadIssue("invalid_text")
-        if "due" in clean and clean["due"] in ("未定", "待定", "暂无", "无", None):
-            clean["due"] = None
+        due = clean.get("due")
+        if isinstance(due, str):
+            marker = due.removesuffix("。")
+            if marker in ("未定", "待定", "暂无", "无"):
+                clean["due"] = None
+            elif marker == "未知":
+                # No date evidence. Only an explicit unset can propose clearing it.
+                del clean["due"]
         clean = {k: v for k, v in clean.items() if (v or k == "due" and v is None)}
         if not clean or any(v in ("待补充", "示例", "...", "待填写") for v in clean.values()):
             raise ReadIssue("no_fields")
@@ -201,12 +193,138 @@ def narrow(proposal, fields):
     proposal.touch()
 
 
+def combined_evidence(items):
+    # One current observation per authorized location and file. A later drop
+    # can be newer than the primary file without taking its display priority.
+    latest = {}
+    for item in items:
+        key = item["source_id"], item["kind"], item["label"]
+        if key not in latest or item["observed_at"] > latest[key]["observed_at"]:
+            latest[key] = item
+    ordered = sorted(
+        latest.values(),
+        key=lambda e: (
+            e["kind"] != "progress_file",
+            -e["observed_at"],
+            e["label"],
+            e["source_id"] or "",
+        ),
+    )
+    if len(ordered) <= EVIDENCE_LIMIT:
+        return ordered
+    # Reserve one place per source before allowing multiple files from the
+    # same drop folder. Preserve primary-first ordering in the final list.
+    sources = set()
+    first, extra = [], []
+    for i, item in enumerate(ordered):
+        (extra if item["source_id"] in sources else first).append(i)
+        sources.add(item["source_id"])
+    return [ordered[i] for i in sorted((first + extra)[:EVIDENCE_LIMIT])]
+
+
+def set_support(proposal, evidence):
+    proposal.evidence = evidence
+    proposal.effective_at = max(e["observed_at"] for e in evidence)
+    if proposal.id is not None:
+        proposal.touch()
+
+
+def consolidate(pending):
+    # Different proposals can become identical when only some fields survive.
+    # Invalidate both old versions, including the surviving row's old form.
+    by_digest = {}
+    for item in pending:
+        if item.state != "pending":
+            continue
+        first = by_digest.setdefault(item.digest, item)
+        if first is not item:
+            set_support(first, combined_evidence([*first.evidence, *item.evidence]))
+            narrow(item, {})
+    return by_digest
+
+
+def pending_change(group):
+    """Present identical legacy rows together without modifying any of them."""
+    first = min(group, key=lambda row: row.id)
+    change = Change.model_validate(first, from_attributes=True)
+    if len(group) > 1:
+        rows = combined_evidence(e for proposal in group for e in proposal.evidence)
+        change.evidence = [Evidence.model_validate(e) for e in rows]
+        change.effective_at = max(e["observed_at"] for e in rows)
+        # Bind the read-only view to every contributing row. This is a safe
+        # integer in JS, distinct from the ordinary small per-row versions.
+        members = sorted((row.id, row.version) for row in group)
+        change.version = (1 << 52) + int(digest(first.digest, members, rows)[:13], 16)
+    return change
+
+
+def pending_views(db, owner, project_id):
+    """Use the same field-level conflict set for preview and transactional review."""
+    groups = {}
+    for row in all_for(
+        db, Proposal, owner, Proposal.project_id == project_id, Proposal.state == "pending"
+    ):
+        groups.setdefault((row.digest, tuple(sorted(row.fields.items()))), []).append(row)
+
+    views = {}
+    by_field = {}
+    for group in groups.values():
+        group.sort(key=lambda row: row.id)  # Consolidate into the displayed legacy representative.
+        change = pending_change(group)
+        views[change.id] = change, group
+        for field, value in change.fields.items():
+            by_field.setdefault(field, []).append((change.id, change.version, value))
+
+    # A different source may introduce a competing value without touching either the
+    # original suggestion or the project. Include the versions of all opinions on that
+    # field, so a change of supporting evidence also requires a fresh review.
+    conflicts = {
+        field: digest(field, sorted(items))
+        for field, items in by_field.items()
+        if len({value for _, _, value in items}) > 1
+    }
+    for change, _ in views.values():
+        scope = {k: conflicts[k] for k in change.fields if k in conflicts}
+        if scope:
+            key = digest("progress-conflict-v1", change.id, change.version, scope)
+            change.version = (1 << 52) + int(key[:13], 16)
+    return views
+
+
 def close_applied(db, row):
     # Keep unrelated pending fields, remove only fields already confirmed by the owner.
-    for proposal in all_for(
-        db, Proposal, row.owner_id, Proposal.project_id == row.id, Proposal.state == "pending"
-    ):
-        narrow(proposal, {k: v for k, v in proposal.fields.items() if getattr(row, k) != v})
+    pending = list(
+        all_for(db, Proposal, row.owner_id, Proposal.project_id == row.id, Proposal.state == "pending")
+    )
+    # Only a narrowed field set can create a new match. Updating project
+    # state must leave unrelated legacy rows and their cutoff times intact.
+    affected = set()
+    for proposal in pending:
+        remaining = {k: v for k, v in proposal.fields.items() if getattr(row, k) != v}
+        if remaining != proposal.fields:
+            narrow(proposal, remaining)
+            if remaining:
+                affected.add(proposal.digest)
+    if affected:
+        consolidate(p for p in pending if p.digest in affected)
+
+
+def stop_if_inactive(db, row):
+    if row.state in {"paused", "completed"}:
+        # A read grant may exist even when its collection switch was never turned on.
+        grants = select(Source.id).filter_by(owner_id=row.owner_id, project_id=row.id)
+        for profile in all_for(db, AppProfile, row.owner_id, AppProfile.source_id.in_(grants)):
+            profile.source_id = None
+            profile.touch()
+            log(db, row.owner_id, "app_profile", "read_revoke", profile.id)
+        for source in all_for(
+            db, Source, row.owner_id, Source.project_id == row.id, Source.enabled.is_(True)
+        ):
+            stop_runs(db, source)
+            source.enabled = False
+            source.automatic = False
+            source.next_collection_at = None
+            source.touch()
 
 
 def edit(db, owner, key, data):
@@ -222,13 +340,7 @@ def edit(db, owner, key, data):
         row.state = data.state
     if row.state == "candidate" and fields:
         raise AppError("not_followed", "候选项目不能更新日程，请先选择跟进。", 409)
-    if row.state in {"paused", "completed"}:
-        for source in all_for(db, Source, owner, Source.project_id == key, Source.enabled.is_(True)):
-            stop_runs(db, source)
-            source.enabled = False
-            source.automatic = False
-            source.next_collection_at = None
-            source.touch()
+    stop_if_inactive(db, row)
     evidence = manual_evidence()
     change_fields(row, fields, evidence)
     if snapshot(row) == previous:
@@ -263,6 +375,8 @@ def receive(db, owner, source, fields, when, label):
         all_for(db, Proposal, owner, Proposal.project_id == project.id, Proposal.state == "pending")
     )
     # A new snapshot from the same origin cancels only the older fields it actually supersedes.
+    split = []
+    affected = {marker}
     for older in pending:
         if older.digest == marker or not (older.fields.keys() & fields.keys()):
             continue
@@ -272,13 +386,38 @@ def receive(db, owner, source, fields, when, label):
         if not relevant:
             continue
         remaining = [x for x in older.evidence if x not in relevant]
-        if remaining:
-            # Another source independently supported the whole suggestion.
-            older.evidence = remaining
-            older.effective_at = max(e["observed_at"] for e in remaining)
-            older.touch()
+        untouched = {k: v for k, v in older.fields.items() if k not in fields}
+        if remaining and untouched:
+            # Each proposal has one evidence list shared by every field. Keep
+            # all support for the untouched fields, and only independent
+            # support for the previous values of the fields being replaced.
+            overlap = {k: v for k, v in older.fields.items() if k in fields}
+            key = digest(project.id, overlap)
+            split.append((key, overlap, remaining))
+            affected.add(key)
+        if remaining and not untouched:
+            set_support(older, remaining)
         else:
-            narrow(older, {k: v for k, v in older.fields.items() if k not in fields})
+            narrow(older, untouched)
+            if untouched:
+                affected.add(older.digest)
+    # Other groups remain a read-only projection, including their old timestamps.
+    groups = consolidate(p for p in pending if p.digest in affected)
+    for key, subset, rows in split:
+        if key in groups:
+            other = groups[key]
+            set_support(other, combined_evidence([*other.evidence, *rows]))
+        else:
+            other = Proposal(
+                owner_id=owner,
+                project_id=project.id,
+                fields=subset,
+                digest=key,
+                evidence=rows,
+                effective_at=max(e["observed_at"] for e in rows),
+            )
+            db.add(other)
+            groups[key] = other
     if not changed:
         previous = dict(project.provenance)
         for key in fields:
@@ -290,31 +429,30 @@ def receive(db, owner, source, fields, when, label):
             project.touch()
             event(db, project, "corroborated", snapshot(project), [evidence])
         return "duplicates"
-    match = next((p for p in pending if p.digest == marker and p.state == "pending"), None)
+    match = groups.get(marker)
     if match:
-        if evidence not in match.evidence:
-            rows = [
-                v for v in match.evidence if not (v["source_id"] == source.id and v["label"] == label)
-            ]
-            match.evidence = sorted(
-                [*rows, evidence], key=lambda e: (e["kind"] != "progress_file", -e["observed_at"])
-            )[:32]
-            match.effective_at = max(match.effective_at, when)
-            match.touch()
+        rows = combined_evidence([*match.evidence, evidence])
+        if rows != match.evidence:
+            set_support(match, rows)
         return "duplicates"
-    decided = db.scalar(
+    # A superseded suggestion is not a decision by the owner. It can only
+    # block a replay of the same source, never a different source's late field.
+    decided = db.scalars(
         select(Proposal)
         .where(
             Proposal.owner_id == owner,
             Proposal.project_id == project.id,
             Proposal.digest == marker,
+            Proposal.effective_at >= when,
             Proposal.state.in_(("accepted", "edited", "ignored", "superseded")),
         )
-        .order_by(Proposal.updated_at.desc())
-        .limit(1)
+        .execution_options(yield_per=32)
     )
-    if decided and when <= decided.effective_at:
-        return "ignored"
+    for prior in decided:
+        if prior.state != "superseded" or any(
+            e["source_id"] == source.id and e["observed_at"] >= when for e in prior.evidence
+        ):
+            return "ignored"
     db.add(
         Proposal(
             owner_id=owner,
@@ -330,11 +468,51 @@ def receive(db, owner, source, fields, when, label):
     return "added"
 
 
-def review(db, owner, key, data):
-    proposal = owned(db, Proposal, owner, key, data.version)
+def in_scope(field, scope):
+    return (field == "due") == (scope == "due")
+
+
+def split_suggestion(db, proposal, scope, data):
+    """Resolve just this decision and keep unselected fields pending with their proof."""
+    selected = {k: v for k, v in proposal.fields.items() if in_scope(k, scope)}
+    if data.action == "edit":
+        selected = {k: v for k, v in selected.items() if k in data.progress.model_fields_set}
+        if selected.keys() != data.progress.model_fields_set:
+            raise AppError("stale_version", "请核对建议中的字段后再修改。", 409)
+    if not selected:
+        raise AppError("stale_version", "建议不包含这类内容，请重新核对。", 409)
+    if selected == proposal.fields:
+        return proposal
+    narrow(proposal, {k: v for k, v in proposal.fields.items() if k not in selected})
+    decision = Proposal(
+        owner_id=proposal.owner_id,
+        project_id=proposal.project_id,
+        fields=selected,
+        digest=digest(proposal.project_id, selected),
+        evidence=proposal.evidence,
+        effective_at=proposal.effective_at,
+    )
+    db.add(decision)
+    db.flush()
+    return decision
+
+
+def review(db, owner, key, data, *, scope=None):
+    proposal = owned(db, Proposal, owner, key)
     project = owned(db, Project, owner, proposal.project_id, data.project_version)
-    if project.state != "active" or proposal.state != "pending":
+    if proposal.state != "pending" and proposal.version == data.version:
         raise AppError("review_closed", "项目或变更状态已改变，请刷新。", 409)
+    view = pending_views(db, owner, project.id).get(key)
+    if not view or view[0].version != data.version:
+        raise AppError("stale_version", "进度建议或依据有变化，请在项目详情重新核对。", 409)
+    if project.state != "active" and not (scope and project.state == "completed"):
+        raise AppError("review_closed", "项目或变更状态已改变，请刷新。", 409)
+    _, group = view
+    if len(group) > 1:
+        # Only a review of the combined view can close its duplicate rows.
+        consolidate(group)
+    if scope:
+        proposal = split_suggestion(db, proposal, scope, data)
     previous = snapshot(project)
     evidence = proposal.evidence
     if data.action != "ignore":
@@ -345,12 +523,19 @@ def review(db, owner, key, data):
         )
         check_fields(fields)
         if data.action == "edit":
-            evidence = [*evidence, *manual_evidence()]
+            manual = manual_evidence()
+            # The legacy editor can add fields absent from the source.
+            extra = {k: v for k, v in fields.items() if k not in proposal.fields}
+            if extra:
+                change_fields(project, extra, manual)
+                fields = {k: v for k, v in fields.items() if k in proposal.fields}
+            evidence = [*evidence, *manual]
         change_fields(project, fields, evidence)
     proposal.state = {"accept": "accepted", "ignore": "ignored", "edit": "edited"}[data.action]
     proposal.touch()
     project.touch()
-    event(db, project, proposal.state, previous, evidence, proposal)
+    action = f"{scope}_{proposal.state}" if scope else proposal.state
+    event(db, project, action, previous, evidence, proposal)
     db.flush()
     close_applied(db, project)
     db.flush()
@@ -374,17 +559,17 @@ def cards(db, owner, rows, today, horizon=None):
     if horizon is None:
         horizon = preferences.horizon(preferences.current(db, owner))
 
-    def counts(model, *where):
+    def counts(model, count, *where):
         return dict(
             db.execute(
-                select(model.project_id, func.count())
+                select(model.project_id, count)
                 .where(model.owner_id == owner, *where)
                 .group_by(model.project_id)
             ).all()
         )
 
-    pending = counts(Proposal, Proposal.state == "pending")
-    linked = counts(ProjectLink)
+    pending = counts(Proposal, func.count(Proposal.digest.distinct()), Proposal.state == "pending")
+    linked = counts(ProjectLink, func.count())
     return [
         ProjectCard(
             **snapshot(r),
@@ -418,27 +603,30 @@ def listing(db, owner, *, at=None):
     return ProjectList(today=today, horizon_days=horizon, projects=projects)
 
 
+def recent_events(db, owner, key, *, limit):
+    # Local SQLite serializes writes. Break millisecond ties by insertion order, not UUID.
+    return db.scalars(
+        select(ProjectEvent)
+        .where(ProjectEvent.owner_id == owner, ProjectEvent.project_id == key)
+        .order_by(ProjectEvent.created_at.desc(), literal_column("project_events.rowid").desc())
+        .limit(limit)
+    )
+
+
 def detail(db, owner, key):
     project = owned(db, Project, owner, key)
     card = cards(db, owner, [project], datetime.now(SHANGHAI).date())[0]
-    changes = db.scalars(
-        select(Proposal)
-        .where(Proposal.owner_id == owner, Proposal.project_id == key, Proposal.state == "pending")
-        .order_by(Proposal.effective_at.desc(), Proposal.id)
-    )
-    events = db.scalars(
-        select(ProjectEvent)
-        .where(ProjectEvent.owner_id == owner, ProjectEvent.project_id == key)
-        .order_by(ProjectEvent.created_at.desc(), ProjectEvent.id.desc())
-        .limit(100)
-    )
+    changes = [change for change, _ in pending_views(db, owner, key).values()]
+    events = recent_events(db, owner, key, limit=100)
     return ProjectDetail(
         **card.model_dump(),
-        changes=[
-            Change.model_validate(v, from_attributes=True)
-            for v in sorted(
-                changes, key=lambda row: not any(x["kind"] == "progress_file" for x in row.evidence)
-            )
-        ],
+        changes=sorted(
+            changes,
+            key=lambda c: (
+                not any(e.kind == "progress_file" for e in c.evidence),
+                -c.effective_at,
+                c.id,
+            ),
+        ),
         events=[History.model_validate(v, from_attributes=True) for v in events],
     )

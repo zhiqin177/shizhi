@@ -81,10 +81,12 @@ class Milestone(ReleaseDetails):
     confirmed_at: Revision
     resumed_at: Revision | None = None
 
+    def belongs_to(self, area, group):
+        # For a project decision, area is only where it was recorded.
+        return self.group == group if self.group is not None else self.area == area
+
     def holds(self, item):
-        return self.resumed_at is None and (
-            self.area == item.id or (self.group is not None and item.group == self.group)
-        )
+        return self.resumed_at is None and self.belongs_to(item.id, item.group)
 
 
 class Portfolio(Model):

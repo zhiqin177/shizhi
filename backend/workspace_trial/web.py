@@ -21,6 +21,8 @@ from app.schemas.contracts import Model
 from app.services.desktop_entry import DesktopEntry
 from app.services.portfolio import Catalog
 from app.services.workspace import Register
+from workspace_trial.desk import router as desk
+from workspace_trial.longform import router as longform
 
 ROOT = BACKEND.parent / "data/workspace-2-6"
 STATIC = BACKEND / "static/workspace"
@@ -29,6 +31,7 @@ MARK = "shizhi-project-check-v1"
 
 class Entry(DesktopEntry):
     demo_cookie = COOKIE
+    start_at = "/today"
 
     async def enter(self, request):
         response = await super().enter(request)
@@ -36,7 +39,7 @@ class Entry(DesktopEntry):
             return response
         # A direct redirect would carry the local file's cross-site navigation to the
         # application socket. Finish the form here. Navigate afresh from the local origin.
-        path = "/today" if "set-cookie" in response.headers else "/login"
+        path = self.start_at if "set-cookie" in response.headers else "/login"
         page = HTMLResponse(
             '<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
             f'<meta http-equiv="refresh" content="0;url={self.desktop}{path}">'
@@ -136,6 +139,12 @@ def application(source, root=ROOT, *, catalog_reader=None):
     app = blank()
     app.router.lifespan_context = lifespan
     app.include_router(router)
+    app.include_router(desk)
+    app.include_router(longform)
+
+    @app.get("/desk")
+    def reading():
+        return FileResponse(STATIC / "desk.html", media_type="text/html")
 
     @app.get("/project-check/health")
     def health() -> Health:
@@ -154,7 +163,14 @@ def application(source, root=ROOT, *, catalog_reader=None):
             return FileResponse(BACKEND / "static/home" / name)
         if name == "icons.svg":
             return FileResponse(BACKEND / "static/reading/icons.svg")
-        if name not in {"workspace.css", "workspace.js", "portfolio.css", "portfolio.js"}:
+        if name not in {
+            "workspace.css",
+            "workspace.js",
+            "portfolio.css",
+            "portfolio.js",
+            "desk.css",
+            "desk.js",
+        }:
             raise AppError("not_found", "没有这个项目资源。", 404)
         return FileResponse(STATIC / name)
 

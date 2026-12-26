@@ -5,6 +5,7 @@ import { parseOffer } from "./transport";
 import { pageFor } from "./route";
 import { Phone, Unavailable } from "./phone";
 import "./mobile.css";
+import "./stream.css";
 
 const root = createRoot(document.getElementById("root")!);
 
@@ -20,7 +21,11 @@ function run() {
     root.render(<Unavailable invalid={pairing && !offer} />);
     return;
   }
-  const reader = new Reader(pageFor(location.hash));
+  // An article selection lives only in memory. A fresh page has no safe
+  // identity to resume, so open the authorized list instead.
+  if (location.hash === "#article") history.replaceState(null, "", "#feed");
+  history.scrollRestoration = "manual";
+  const reader = Reader.forDevice(pageFor(location.hash));
   const channel =
     typeof BroadcastChannel !== "undefined"
       ? new BroadcastChannel("shizhi-reader-session")
@@ -41,7 +46,7 @@ function run() {
     if (!document.hidden) void reader.resume();
   });
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) reader.hide();
+    if (document.hidden) flushSync(() => reader.hide());
     else void reader.resume();
   });
   window.addEventListener("pagehide", () => flushSync(() => reader.suspend()));

@@ -7,11 +7,12 @@ import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
 
+from smoke import PRODUCT
+from smoke import reserve as reserve
+
 from app.core.config import OWNER, Paths
 from app.schemas.contracts import JobView, Provider, State
 from app.tools.providers import messages
-from smoke import PRODUCT
-from smoke import reserve as reserve
 
 
 @dataclass(frozen=True)

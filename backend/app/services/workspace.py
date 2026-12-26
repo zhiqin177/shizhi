@@ -2,17 +2,19 @@
 
 import re
 import threading
+from datetime import datetime
 from typing import get_args
 
 from sqlalchemy import select
 
 from app.core.errors import AppError, conflict
-from app.models.library import Project, ProjectEvent, Proposal, now_ms
+from app.models.library import Project, Proposal, now_ms
 from app.models.workspace import WorkspaceLink
 from app.repositories.owned import all_for, owned, writing
 from app.schemas.library import Evidence, Progress, ProjectEdit, Review
 from app.schemas.workspace import (
     Activity,
+    ActivityReply,
     Board,
     Difference,
     Event,
@@ -22,15 +24,16 @@ from app.schemas.workspace import (
     WorkspaceCard,
 )
 from app.services import projects
-from app.services.research import digest
+from app.services.research import SHANGHAI, digest
 from app.tools.documents import ReadIssue, private_text
 from app.tools.workspace import identity
 from app.tools.workspace_example import EXAMPLE, sample_capture
 
 FLOW = {
+    "not_started": "待开工",
     "doing": "进行中",
     "checking": "自检通过，等待本人验收",
-    "accepted": "已验收",
+    "completed": "流程标记为完成",
     "failed": "自检未通过",
     "unknown": "待核对",
 }
@@ -69,8 +72,15 @@ def proposal_mark(field, value):
     return digest("project-preview", field, value)
 
 
+def handoff_evidence(facts, field):
+    return Evidence(
+        kind="progress_file", label=STAMP + " · " + facts.origins[field], observed_at=facts.clock
+    ).model_dump()
+
+
 def refresh_proposals(db, row, project):
     facts = Facts.model_validate(row.facts)
+    changed = False
     wanted = facts.progress.model_dump(mode="json", exclude_unset=True)
     if not active(row, project) or row.error:
         wanted = {}
@@ -83,38 +93,50 @@ def refresh_proposals(db, row, project):
         and v != ""
         and getattr(project, k) != v
     }
-    # Ignoring stays in effect while that field's suggestion is unchanged.
-    if active(row, project) and not row.error:
-        row.dismissed = {
+    # A conflicting snapshot cannot retire prior decisions, even for fields
+    # omitted from that snapshot. Compare again on a reliable refresh.
+    if active(row, project) and not row.error and not facts.conflicts:
+        dismissed = {
             k: v
             for k, v in row.dismissed.items()
-            if k in facts.conflicts or (k in suggested and proposal_mark(k, suggested[k]) == v)
+            if k in suggested and proposal_mark(k, suggested[k]) == v
         }
+        if dismissed != row.dismissed:
+            row.dismissed = dismissed
+            changed = True
     for pending in queue(db, row.owner_id, project):
         key = next(iter(pending.fields))
         if key in suggested and pending.fields[key] == suggested[key] and key not in row.dismissed:
+            # Same wording can move between fields or be restated in a later
+            # snapshot. Update only the pending handoff, never a past decision.
+            proof = [handoff_evidence(facts, key), *pending.evidence[1:]]
+            if pending.evidence != proof or pending.effective_at != max(
+                e["observed_at"] for e in proof
+            ):
+                projects.set_support(pending, proof)
+                changed = True
             suggested.pop(key)
         else:
             pending.state = "superseded"
             pending.touch()
+            changed = True
     for field, proposed in suggested.items():
         if field in row.dismissed:
             continue
-        evidence = Evidence(
-            kind="progress_file", label=STAMP + " · " + facts.origins[field], observed_at=facts.clock
-        )
+        changed = True
         fields = {field: proposed}
         db.add(
             Proposal(
                 owner_id=row.owner_id,
                 project_id=project.id,
                 fields=fields,
-                evidence=[evidence.model_dump()],
+                evidence=[handoff_evidence(facts, field)],
                 effective_at=facts.clock,
                 digest=digest(project.id, fields),
             )
         )
     db.flush()
+    return changed
 
 
 def ingest(db, owner, capture, scenario="start"):
@@ -145,9 +167,16 @@ def ingest(db, owner, capture, scenario="start"):
     project = owned(db, Project, owner, row.project_id)
     if row.hidden or project.state in PERSONAL:
         return row
+    previous = Facts.model_validate(row.facts)
+    # A missing history is still stale. Only a matching impossible transition
+    # can retire an older, unverified claim without a newer acceptance.
+    disproved = (
+        not previous.accepted_to
+        and (previous.accepted, previous.accepted_on) in capture.facts._invalid_events
+    )
     if scope.mode != "example" and (
-        capture.facts.clock < row.facts["clock"]
-        or capture.facts.accepted_on < row.facts.get("accepted_on", "")
+        capture.facts.clock < previous.clock
+        or (capture.facts.accepted_on < previous.accepted_on and not disproved)
     ):
         mark_error(db, owner, row, "stale")
         return row
@@ -155,10 +184,14 @@ def ingest(db, owner, capture, scenario="start"):
     # Session counts are contextual, never approval inputs. A new worker on the same
     # project must not invalidate a pending choice if the source facts did not change.
     row.activity = activity
-    if row.facts != snap or row.error or row.scenario != scenario:
+    updated = row.facts != snap or bool(row.error) or row.scenario != scenario
+    if updated:
         row.facts, row.error, row.scenario = snap, "", scenario
+    # Older builds could save current facts alongside yesterday's pending
+    # evidence. Reconcile on authorized sync even when the snapshot matches.
+    reconciled = (updated or active(row, project)) and refresh_proposals(db, row, project)
+    if updated or reconciled:
         row.touch()
-        refresh_proposals(db, row, project)
     return row
 
 
@@ -176,9 +209,13 @@ def progress_from(data):
 
 def presentation(db, owner, row):
     p = owned(db, Project, owner, row.project_id)
+    facts = Facts.model_validate(row.facts)
+    values = facts.progress.model_dump(mode="json", exclude_unset=True)
     pending = []
     for record in queue(db, owner, p):
         key, value = next(iter(record.fields.items()))
+        if key not in facts.origins or key in facts.conflicts or values.get(key) != value:
+            continue
         before = getattr(p, key)
         pending.append(
             Difference(
@@ -186,19 +223,17 @@ def presentation(db, owner, row):
                 field=key,
                 before=before,
                 proposed=value,
-                evidence=record.evidence[0]["label"],
+                evidence=(
+                    "虚构演练 · " + facts.origins[key]
+                    if row.mode == "example"
+                    else handoff_evidence(facts, key)["label"]
+                ),
                 changed=before not in ("", None),
             )
         )
     pending.sort(key=lambda c: projects.FIELDS.index(c.field))
     events = []
-    items = db.scalars(
-        select(ProjectEvent)
-        .where(ProjectEvent.owner_id == owner, ProjectEvent.project_id == p.id)
-        .order_by(ProjectEvent.created_at.desc(), ProjectEvent.id.desc())
-        .limit(32)
-    )
-    for e in items:
+    for e in projects.recent_events(db, owner, p.id, limit=32):
         before, after = progress_from(e.previous), progress_from(e.current)
         fields = [k for k in projects.FIELDS if getattr(before, k) != getattr(after, k)]
         if e.proposal_id and not fields:
@@ -215,7 +250,7 @@ def presentation(db, owner, row):
         status="hidden" if row.hidden else p.state,
         observed_at=row.observed_at,
         error=row.error or None,
-        facts=Facts.model_validate(row.facts),
+        facts=facts,
         activity=Activity.model_validate(row.activity),
         saved=progress_from(projects.snapshot(p)),
         pending=pending,
@@ -253,7 +288,7 @@ def decide(db, owner, body):
         row.hidden = body.action == "hide"
         projects.event(db, p, body.action, old, projects.manual_evidence())
     elif body.action == "reopen":
-        if not row.dismissed or row.error:
+        if not row.dismissed or row.error or Facts.model_validate(row.facts).conflicts:
             raise conflict()
         row.dismissed = {}
         projects.event(db, p, "reopen", old, projects.manual_evidence())
@@ -370,6 +405,78 @@ class Register:
         return answer(card, body.question)
 
 
+def sentence(text):
+    """Punctuate display text only, leaving the saved value and its evidence intact."""
+    return (
+        text
+        if text.endswith(("。", "！", "？", "…", ".", "!", "?"))
+        else text.rstrip("，,、；;") + "。"
+    )
+
+
+def field_answer(card, field):
+    """Report the decision first. A value in the source is not itself a proposal."""
+    label = LABELS[field]
+    saved = getattr(card.saved, field)
+    value = getattr(card.facts.progress, field)
+    origin = card.facts.origins.get(field, "项目状态")
+    personal = "本人核对记录"
+    record = sentence(f"上次采纳的{label}是{saved}" if saved else f"尚未采纳{label}")
+    if card.facts.conflicts:
+        return record + "阶段记录不一致，暂不采用来源中的变化。", [personal, "流程状态与项目状态"]
+    if field in card.dismissed:
+        notice = "已忽略来源中的新建议，原采纳记录不变。" if saved else "已忽略来源中的建议。"
+        return record + notice, [personal]
+    if not value:
+        if saved:
+            return record + f"这次来源未明确{label}。", [personal, "项目状态"]
+        return {
+            "risk": "来源未明确风险，当前没有待核对的风险建议。",
+            "due": "没有明确截止日期。最近更新和验收日期都不作为期限。",
+            "next_step": "目前没有可靠的下一步，暂不推断。",
+        }[field], ["项目状态"]
+    if saved == value:
+        return record, [personal, "当前来源 · " + origin]
+    pending = any(p.field == field and p.proposed == str(value) for p in card.pending)
+    if pending and not card.error and card.status == "active":
+        return record + sentence(f"待核对的{label}为{value}"), [personal, origin] if saved else [origin]
+    if saved:
+        return record, [personal]
+    return sentence(f"来源中的{label}尚未采纳，记录为{value}"), [origin]
+
+
+def activity_answer(activity):
+    notices = set(activity.notices)
+    parts = [
+        detail
+        for code, detail in (
+            ("index_off", "本机未开启会话索引。"),
+            ("no_index", "没有可核对的会话索引。"),
+            ("unavailable", "当前无法核实会话索引。"),
+            ("index_busy", "索引仍在更新，仅统计已落盘的记录。"),
+            ("partial", "会话记录不完整，数量仅为已读部分。"),
+        )
+        if code in notices
+    ]
+    total = sum(c.sessions for c in activity.runners)
+    if total:
+        names = "、".join(f"{c.engine} {c.sessions} 个" for c in activity.runners)
+        direct = sum(c.direct for c in activity.runners)
+        parts.append(f"工作区会话去重后，已知 {names}。")
+        if direct == total:
+            parts.append(f"这 {direct} 个定位到当前产品。")
+        elif direct:
+            parts.append(f"其中 {direct} 个定位到当前产品，{total - direct} 个只定位到工作区。")
+        else:
+            parts.append("都只定位到工作区，无法归给具体项目。")
+    elif not parts:
+        parts.append("本次索引中未找到匹配的会话。")
+    elif notices <= {"index_busy", "partial", "scope_only"}:
+        parts.append("已读部分未找到匹配的会话。")
+    basis = "工作区和产品标识" if activity.workspace_match else "当前产品标识和交接记录"
+    return "".join(parts) + f"以{basis}识别项目，进度另看项目文件。"
+
+
 def answer(card, text):
     f = card.facts
     source = f.progress
@@ -378,31 +485,44 @@ def answer(card, text):
     def say(msg, evidence):
         if card.error or card.status in {"paused", "hidden"}:
             msg = "以下是上次核对的快照。" + msg
+            evidence = evidence.replace("当前来源 · ", "上次来源 · ")
+            when = datetime.fromtimestamp(card.observed_at / 1000, SHANGHAI)
+            evidence += f" · 上次核对 {when:%Y-%m-%d %H:%M}"
         return Reply(answer=msg, evidence=evidence)
 
-    if re.search("确认跟进|暂停|撤销|帮我改|改成|删除|接受|采纳|忽略|发给", text) and not re.search(
-        "哪些|为什么|是否|怎么|了吗", text
-    ):
+    # A past decision can be the object of a question or of a new command.
+    # Keep any actual action verb, including in polite requests.
+    intent = re.sub(r"已(?:经)?(?:采纳|忽略)|(?:采纳|忽略)(?:了|过)|我采纳的", "", text)
+    if re.search("确认跟进|暂停|撤销|帮我改|改成|改为|删除|接受|采纳|忽略|发给", intent):
         return say("这条消息没有修改记录。请在项目卡上核对后操作。", "本机只读问答")
-    if re.search(
-        "几个项目|重复|合并|识别|会话|Orca|Codex|Harness|执行器|发现|依据|查不到|没检测", text, re.I
+    release = re.search("发布|上线|上架", text)
+    gate = re.search("自检|验收|开工", text)
+    requested = []
+    if "风险" in text:
+        requested.append("risk")
+    if re.search("截止|到期|哪天|期限|什么时候交|deadline|DDL", text, re.I) or (
+        "日期" in text and not (gate or release or "更新" in text)
     ):
-        engines = card.activity.runners
-        names = "、".join(f"{c.engine} {c.sessions} 个" for c in engines)
-        location = "工作区的去重会话为" + names + "。" if engines else "没有可核对的会话统计。"
-        indirect = sum(c.sessions - c.direct for c in engines)
-        if indirect:
-            location += f"其中 {indirect} 个只定位到工作区，不能归给某一个项目。"
-        return say(location + "以工作区和产品标识识别项目，进度另看项目文件。", "工作区与产品标识")
-    if re.search("采纳了|已采纳|已确认的|我确认过|哪些.*采纳", text):
+        requested.append("due")
+    if re.search("下一步|接下来|下一件|后面|接着|下一项|还要做|往下做", text):
+        requested.append("next_step")
+    if not (release or gate or requested) and re.search(
+        "几个项目|重复|合并|识别|会话|Orca|Codex|Harness|执行器|发现|查不到|没检测|依据", text, re.I
+    ):
+        reply = say(activity_answer(card.activity), "工作区与产品标识")
+        return ActivityReply(**reply.model_dump(), activity=card.activity, observed_at=card.observed_at)
+    if re.search("采纳了|已(?:经)?采纳|采纳过|我采纳的|已确认的|我确认过|哪些.*采纳", text):
         values = [
-            f"{LABELS[k]}为{getattr(approved, k)}" for k in projects.FIELDS if getattr(approved, k)
+            sentence(f"{LABELS[k]}为{getattr(approved, k)}")
+            for k in requested or projects.FIELDS
+            if getattr(approved, k)
         ]
+        subject = "、".join(LABELS[k] for k in requested) or "进度"
         return say(
-            "你已采纳的记录中，" + "，".join(values) + "。" if values else "你还没有采纳进度。",
+            "你已采纳的记录中，" + "".join(values) if values else f"你还没有采纳{subject}。",
             "本人核对记录",
         )
-    if re.search("风险|冲突|差异|待核对|不一致", text):
+    if not requested and re.search("冲突|差异|待核对|不一致", text):
         if f.conflicts:
             return say("项目文档与流程记录的阶段不同，已保留之前的核对结果。", "流程状态与项目状态")
         if card.pending:
@@ -412,19 +532,11 @@ def answer(card, text):
                 + "。未采纳的变化不会覆盖当前记录。",
                 "待核对变更",
             )
-        return say(source.risk or "当前没有待核对的变更。", "本机交接")
-    if re.search("截止|到期|哪天|期限|什么时候交|deadline|DDL", text, re.I):
-        if not source.due and not approved.due:
-            return say("没有明确截止日期。最近更新和验收日期都不作为期限。", "项目状态 · 截止日期")
-        msg = f"已采纳的截止日期为 {approved.due}。" if approved.due else "还没有采纳截止日期。"
-        if source.due and source.due != approved.due:
-            msg += f"来源写的是 {source.due}，仍需本人核对。"
-        return say(msg, "项目状态 · 截止日期")
+        return say("当前没有待核对的变更。", "待核对变更")
     direction = re.search("方向|做什么产品|什么项目|哪个项目|项目是什么|做的什么|定位是什么", text)
-    progress = re.search(
-        "做[到完]|阶段|进度|验收|通过|怎么样|完成|状态|哪一步|发布|自检|进展|做到哪|停在", text
+    progress = gate or re.search(
+        "做[到完]|阶段|进度|通过|怎么样|完成|状态|哪一步|进展|做到哪|停在", text
     )
-    following = re.search("下一步|接下来|下一件|后面|接着|下一项|还要做|往下做", text)
     parts = []
     if direction:
         parts.append(
@@ -433,31 +545,42 @@ def answer(card, text):
             + "」"
             + ("的方向是" + f.direction.rstrip("。") + "。" if f.direction else "的方向暂未明确。")
         )
-    if progress or (not direction and not following and re.search("现在|最近|当前|在做", text)):
-        last = "最近明确验收的是" + f.accepted + "。" if f.accepted else "没有查到已验收记录。"
+    if progress or (
+        not direction and not requested and not release and re.search("现在|最近|当前|在做", text)
+    ):
+        if f.accepted_to:
+            last = f"最近明确验收的是{f.accepted}（{f.accepted_on}）。"
+        elif f.accepted:
+            last = f"旧记录提到{f.accepted}，验收去向待核对。"
+        else:
+            last = "暂无可确认的验收记录。"
         if f.conflicts:
             parts.append(
                 f"{last}流程记录为{f.phase}，项目文档为{f.recorded_phase}。阶段不一致，暂不更新进度。"
             )
+        elif f.phase == "完成":
+            parts.append(f"{last}流程记录已到终点。")
         else:
             current = source.stage or f.phase or "阶段未确定"
-            parts.append(f"{last}当前为{current}，{FLOW[f.state]}。")
-    if following:
-        planned = source.next_step
-        if not planned:
-            parts.append("目前没有可靠的下一步，暂不推断。")
-        else:
-            msg = (
-                "已采纳的下一步是" if planned == approved.next_step else "文档里的下一步是"
-            ) + planned
-            if approved.next_step and planned != approved.next_step:
-                msg += " 上次采纳的是" + approved.next_step
-            parts.append(msg)
+            # A descriptive heading can itself claim a release or a passed gate.
+            # Answer from the stage number and the separate workflow records.
+            if re.search("验收|自检|上线|发布|上架|已通过|已完成", current):
+                current = (f.phase or f.recorded_phase or "阶段未确定").replace("阶段", "阶段 ", 1)
+            message = f"{last}当前为{current}，{FLOW[f.state]}。"
+            if f.state == "completed" and f.accepted and f.accepted != f.phase:
+                message += "该完成标记不能证明当前阶段通过验收。"
+            parts.append(message)
+    if release:
+        parts.append("仅凭项目流程和验收记录不能确认上线。")
+    evidence = []
     if parts:
-        return say(
-            "\n".join(parts),
-            "项目状态与流程历史" if progress or (not direction and not following) else "项目状态",
-        )
+        evidence.append("项目状态与流程历史" if progress or release or not direction else "项目状态")
+    for field in requested:
+        message, refs = field_answer(card, field)
+        parts.append(message)
+        evidence.extend(refs)
+    if parts:
+        return say("\n".join(parts), "、".join(dict.fromkeys(evidence)))
     return say(
         "现有项目依据不足以回答。可以问我阶段、验收、下一步、截止日期或识别依据。", "本机只读问答"
     )

@@ -19,7 +19,6 @@ import {
   Newspaper,
   PlugsConnected,
   ShieldCheck,
-  SunHorizon,
   WifiSlash,
 } from "@/components/icons";
 import {
@@ -34,6 +33,8 @@ import {
 import { forIssue, type Edition } from "@/lib/editions";
 import { phoneLink, readingPath, readingTrail } from "./route";
 import type { Reader, Snapshot } from "./session";
+import { ReaderNav } from "./navigation";
+import { Room } from "./room";
 
 function Guard() {
   return (
@@ -68,7 +69,7 @@ function Intro({ state, reader }: { state: Snapshot; reader: Reader }) {
     unverified: "无法确认这次配对",
     storage: "无法保存设备权限",
     unavailable: "请更新系统浏览器",
-    missing: "这期简报不可用",
+    missing: state.page.view === "issue" ? "这期简报不可用" : "暂时无法读取",
     reading: "正在打开拾知…",
   };
   return (
@@ -122,11 +123,16 @@ function Intro({ state, reader }: { state: Snapshot; reader: Reader }) {
       {["idle", "expired", "unverified", "ended"].includes(screen) && (
         <p>打开电脑拾知的「手机访问」，生成新的二维码，再用系统相机扫码。</p>
       )}
-      {screen === "missing" && (
-        <a href="#history" className="primary">
-          回到往期简报
-        </a>
-      )}
+      {screen === "missing" &&
+        (state.page.view === "issue" ? (
+          <a href="#history" className="primary">
+            回到往期简报
+          </a>
+        ) : (
+          <button type="button" className="primary" onClick={reader.refresh}>
+            重新读取
+          </button>
+        ))}
       {fault && (
         <>
           <p>
@@ -239,7 +245,10 @@ function Home({ data }: { data: Edition }) {
           }}
         >
           <span>
-            <small>新收录 · {group}</small>
+            <small>
+              新收录 ·{" "}
+              {"sources" in clip && clip.missing ? "暂无可靠回答" : group}
+            </small>
             <strong>{clip.title}</strong>
           </span>
           <CaretRight size={17} aria-hidden />
@@ -257,29 +266,19 @@ function Home({ data }: { data: Edition }) {
     </>
   );
 }
-function Connection({
-  data,
-  reader,
-  busy,
-  offline,
-}: {
-  data: Edition;
-  reader: Reader;
-  busy: boolean;
-  offline: boolean;
-}) {
+function Connection({ reader, busy }: { reader: Reader; busy: boolean }) {
   const [confirm, ask] = useState(false);
   return (
     <div className="phone-connection">
       <h1>我的连接</h1>
       <div className="lost-line">
         <Laptop aria-hidden />
-        {offline ? <LinkBreak aria-hidden /> : <PlugsConnected aria-hidden />}
+        <PlugsConnected aria-hidden />
         <DeviceMobile aria-hidden />
       </div>
-      <h2>{offline ? "暂时连不上电脑" : "已连接到拾知"}</h2>
+      <h2>已连接到拾知</h2>
       <p>
-        上次读取于 {stamp(data.as_of)}。电脑休眠或网络断开时，无法取得新内容。
+        只显示电脑为这台手机开放的内容。无法核对权限时，手机会清空阅读页面。
       </p>
       <Guard />
       <button
@@ -294,7 +293,7 @@ function Connection({
       </button>
       {confirm && (
         <Modal title="退出这台手机？" onClose={() => ask(false)}>
-          <p>退出后无法再查看简报。下次阅读需要回到电脑重新扫码。</p>
+          <p>退出后无法再查看资讯和项目进度。下次阅读需要回到电脑重新扫码。</p>
           <div className="phone-confirm">
             <button
               type="button"
@@ -319,8 +318,26 @@ function Connection({
 }
 export function Phone({ reader }: { reader: Reader }) {
   const state = useSyncExternalStore(reader.subscribe, reader.snapshot);
-  if (state.screen !== "reading" || !state.data)
+  if (state.screen !== "reading")
     return <Intro state={state} reader={reader} />;
+  if (state.page.view === "feed" || state.page.view === "projects")
+    return <Room reader={reader} state={state} />;
+  if (state.page.view === "connection")
+    return (
+      <div className="pocket phone-reader">
+        <header className="phone-bar">
+          <Logo />
+          <a className="text-link" href="#feed">
+            返回阅读
+          </a>
+        </header>
+        <main>
+          <Connection reader={reader} busy={state.busy} />
+        </main>
+        <ReaderNav view="connection" />
+      </div>
+    );
+  if (!state.data) return <Intro state={state} reader={reader} />;
   return <Connected reader={reader} data={state.data} state={state} />;
 }
 
@@ -362,8 +379,7 @@ function Connected({
       if (memory.size > 10) memory.delete(memory.keys().next().value!);
     };
   }, [path]);
-  const tab =
-    view === "home" ? "home" : view === "connection" ? "connection" : "brief";
+  const tab = view === "home" ? "home" : "brief";
   const latest = data.latest
     ? phoneLink(forIssue(data.latest.cutoff))
     : "#live";
@@ -449,13 +465,6 @@ function Connected({
       <main key={JSON.stringify(state.page)} aria-busy={busy}>
         {view === "home" ? (
           <Home data={data} />
-        ) : view === "connection" ? (
-          <Connection
-            data={data}
-            reader={reader}
-            busy={busy}
-            offline={!!fault}
-          />
         ) : history ? (
           <>
             <h1 className="phone-sr">往期简报</h1>
@@ -489,31 +498,7 @@ function Connected({
           {busy ? "正在读取" : "刷新"}
         </button>
       </footer>
-      <nav className="phone-nav" aria-label="阅读导航">
-        {(
-          [
-            ["home", "今日", SunHorizon, "#home"],
-            ["brief", "简报", Newspaper, latest],
-            ["connection", "连接", PlugsConnected, "#connection"],
-          ] as const
-        ).map(([name, title, Icon, href]) => (
-          <a
-            key={name}
-            aria-current={name === tab ? "page" : undefined}
-            href={href}
-            onClick={() => {
-              if (href === path) window.scrollTo(0, 0);
-            }}
-          >
-            <Icon
-              aria-hidden
-              size={22}
-              weight={name === tab ? "fill" : "regular"}
-            />
-            {title}
-          </a>
-        ))}
-      </nav>
+      <ReaderNav view={view} />
     </div>
   );
 }

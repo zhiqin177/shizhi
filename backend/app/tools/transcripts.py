@@ -4,6 +4,7 @@ import io
 import json
 import re
 from collections.abc import Iterable
+from itertools import islice
 
 from app.services.research import Message, digest, timestamp
 from app.tools.documents import ReadIssue
@@ -231,14 +232,37 @@ def event_body(row, kind):
     return row
 
 
-def messages(rows: Iterable, kind, namespace, stamp, issue):
+TRANSCRIPT_ROWS = 30_000
+
+
+def _export_rows(rows, active):
+    # Control events use physical space, not the budget for human/bot text.
+    # Keep absolute positions and parent associations across raw windows.
+    stream = iter(rows)
+    for _ in range(120):
+        if active:
+            active()
+        page = islice(stream, TRANSCRIPT_ROWS)
+        count = 0
+        for row in page:
+            count += 1
+            yield row
+        if count < TRANSCRIPT_ROWS:
+            return
+    if any(True for _ in islice(stream, 1)):
+        raise ReadIssue("scan_limit")
+
+
+def messages(rows: Iterable, kind, namespace, stamp, issue, *, offset=0, active=None):
     result = []
     parents = {}
     last_turn = ""
     incompatible = False
     base = namespace
-    for idx, row in enumerate(rows):
-        if idx >= 30000:
+    if kind == "export":
+        rows = _export_rows(rows, active)
+    for idx, row in enumerate(rows, start=offset):
+        if kind != "export" and idx - offset >= TRANSCRIPT_ROWS:
             issue("incomplete")
             break
         if not isinstance(row, dict):
@@ -301,6 +325,8 @@ def messages(rows: Iterable, kind, namespace, stamp, issue):
             or event.get("createdAt")
             or event.get("timestamp")
             or event.get("timestampMs")
+            or row.get("ts")
+            or event.get("ts")
         )
         session = string(
             row.get("sessionId")
@@ -359,16 +385,22 @@ def messages(rows: Iterable, kind, namespace, stamp, issue):
         if len(text) > 120000 or re.search(r"[\ud800-\udfff]", text):
             complete = False
             text = ""
+        if len(result) >= TRANSCRIPT_ROWS:
+            raise ReadIssue("too_large")
+        anonymous = kind == "export" and role == "user" and not (request or key or when)
         result.append(
             Message(
                 thread,
                 ref,
                 role,
                 text,
-                when or stamp,
+                when,
                 idx,
                 digest(thread, request) if request else "",
                 complete=complete,
+                fallback_at=0 if when else stamp,
+                anonymous=anonymous,
+                legacy_first=digest(thread, role, 0, text) if anonymous else "",
             )
         )
     if incompatible:
@@ -397,14 +429,14 @@ def export_lines(data, key, issue):
         yield digest(key, group), current
 
 
-def export_messages(data, item, key, stamp, issue):
+def export_messages(data, item, key, stamp, issue, *, active=None):
     if item.suffix.lower() == ".json":
         groups = envelopes(decoded(data), key)
     else:
         groups = export_lines(data, key, issue)
     result = []
     for thread, rows in groups:
-        result.extend(messages(rows, "export", thread, stamp, issue))
+        result.extend(messages(rows, "export", thread, stamp, issue, active=active))
         if len(result) > 30000:
             raise ReadIssue("too_large")
     if not result:

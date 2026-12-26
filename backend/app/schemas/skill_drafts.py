@@ -1,0 +1,95 @@
+"""A draft is inert prose. Only the server supplies the recipient and allowed scope."""
+
+from typing import Annotated, Literal
+
+from pydantic import StrictBool, StringConstraints
+
+from app.schemas.contracts import Model
+from app.schemas.library import Consent, Decision, Identifier, Version
+from app.schemas.skill_tasks import SkillView
+
+Key = Annotated[str, StringConstraints(min_length=1, max_length=40, pattern="^[a-z-]+$")]
+PLAIN = r"^[^\x00-\x1f\x7f<>\u2028\u2029]+$"
+Name = Annotated[str, StringConstraints(min_length=1, max_length=60, pattern=PLAIN)]
+Brief = Annotated[str, StringConstraints(min_length=1, max_length=200, pattern=PLAIN)]
+Text = Annotated[str, StringConstraints(min_length=1, max_length=360, pattern=PLAIN)]
+
+
+class Fields(Model):
+    name: Name
+    description: Brief
+    question: Text
+    constraints: Text
+    report_format: Text
+
+
+class Content(Fields):
+    skill: Key
+
+
+class Create(Content, Consent):
+    pass
+
+
+class Update(Content, Decision):
+    pass
+
+
+class SkillDraftSwitch(Decision):
+    enabled: StrictBool
+    skill_version: Version | None = None
+
+
+class Assist(Consent):
+    skill: Key
+    brief: Brief
+    mode: Literal["template", "assistant"] = "template"
+    skill_version: Version | None = None
+
+
+class Proposal(Model):
+    source: Literal["template", "assistant"]
+    draft: Content
+    notice: str
+    saved: Literal[False] = False
+    sent: Literal[False] = False
+
+
+class Scope(Model):
+    recipient: str
+    scope: str
+    limits: str
+
+
+class Builtin(SkillView, Scope):
+    description: str
+
+
+class SkillDraftCard(Content, Scope):
+    id: Identifier
+    enabled: bool
+    version: Version
+    skill_enabled: bool
+    skill_version: Version
+    updated_at: int
+
+
+class SkillDraftCatalog(Model):
+    schema_version: Literal["skill.library.v1"] = "skill.library.v1"
+    builtin: list[Builtin]
+    items: list[SkillDraftCard]
+    total: int
+    offset: int
+    assistant_available: bool
+
+
+class SkillDraftPreviewRequest(Decision):
+    project_id: Identifier | None = None
+    project_version: Version | None = None
+
+
+class SkillDraftPreview(Scope):
+    id: Identifier
+    version: Version
+    instruction: str
+    sent: Literal[False] = False

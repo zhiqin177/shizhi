@@ -64,6 +64,7 @@ class Evidence(Model):
     published_at: int
     received_at: int
     stated_date: bool
+    stated_time: bool = False
     origin_ids: list[Identifier]
     saved_version: Revision = 0
     project_id: Identifier | None = None
@@ -178,5 +179,6 @@ class PressItem(Model):
     received_at: int | None = None
     late: bool = False
     stated_date: bool = False
+    stated_time: bool = False
     method: str = ""
     step: str = ""

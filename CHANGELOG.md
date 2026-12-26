@@ -1,5 +1,28 @@
 # 版本记录 · Changelog
 
+## v2.0.0 · 2026-12-27
+
+[安装与试用](README.md#快速开始) · [升级与备份](docs/guide.md#从-v1-升级) · [版本对比](https://github.com/zhiqin177/shizhi/compare/v1.0.0...v2.0.0)
+
+- **连续阅读**　桌面可按四类、日期和项目筛选，切换相邻篇目，回到原位。选中一句话就能添加摘记、围绕选文追问，或从历史记录重新定位引用。支持手动确认的转写文字。
+- **原句查证**　跨资料检索保留版本和上下文。改进多问句中的路线名称、相近型号、标题与正文的核对。未覆盖的测试条件跟随原句展示，避免把有限的测量写成通用结论。
+- **项目进度**　展示项目简介与历程，建议中的进度和期限分开核对。其他窗口已先保存时，旧页面会提示重新读取。
+- **来源和偏好**　应用归类、允许读取、开启收件分开确认。可预览收件时刻、设置阅读排版、查看权限、按用途管理模型偏好和编写本地技能。
+- **手机阅读**　默认打开「今日阅读」。新配对默认只读公开资讯。研究、项目摘要逐条确认，截止日独立核准。旧设备保留原授权，可主动切换到分项范围。断线、撤权、过期响应和设备切换会触发清空或重新核对。
+
+请先备份原有资料与配置。个人库与虚构演示分开。此版本通过浏览器在本机模拟两台设备，跨网真机、物理麦克风和外部中继不在验证范围内。源码不附账号、模型凭据、录音、安装包或托管服务。
+
+### English
+
+[Install and try](README.en.md#quick-start) · [Upgrade notes](README.en.md#use-your-own-library)
+
+- Read by category, date or project. Resume a passage, annotate it, ask follow-up questions and reopen the cited version. Reviewed transcript text is supported.
+- Source lookup better distinguishes similar names and versions. A headline cannot supply a missing product name in a measured claim. A quoted measurement keeps its stated limits.
+- Review progress and deadlines separately. Concurrent edits require a fresh read. Classify a source, grant local access and enable collection in separate steps.
+- Manage reading preferences, permission summaries, model choices and local skills. Pair a read-only phone, approve individual summaries and control the visibility of due dates per device.
+
+Back up existing data and settings before upgrading. Paired browser tests ran over loopback. Physical devices on different networks, live microphone input and external relays are outside these checks. This source release includes no accounts, recordings, model credentials or hosted service.
+
 ## v1.0.0 · 2026-12-24
 
 拾知首次独立开源发布，面向单人 Mac，提供源码和依赖锁文件。

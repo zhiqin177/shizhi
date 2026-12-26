@@ -2,16 +2,22 @@
 
 import base64
 import binascii
+import io
 import json
 import os
 import shutil
 import sqlite3
 import subprocess
 import time
+from array import array
+from bisect import bisect_right
+from collections import Counter, defaultdict
+from collections.abc import Iterable
 from contextlib import closing
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-from app.services.research import Message, digest, timestamp
+from app.services.research import Message, digest, timestamp, usable_answer
 from app.tools.documents import ReadIssue, direct_files, private_text, read_bytes, text_bytes
 
 ORCA_INDEX = "Orca/ai-vault/session-search.sqlite"
@@ -58,6 +64,105 @@ def no_links(path):
         raise ReadIssue("invalid_path")
 
 
+ORCA_PAGE_ROWS = 3000
+ORCA_PAGE_CHARS = 4_000_000
+EXPORT_PAGE_ROWS = 15000
+EXPORT_INDEX_LIMIT = 60_000
+
+
+def _native_rows(db, session, active, *, descending):
+    # Keyset scan of one immutable snapshot. Do not materialize a whole
+    # session, or use an unbounded OFFSET when retrieving the next page.
+    order, op = ("DESC", "<") if descending else ("ASC", ">")
+    last = None
+    while True:
+        boundary = "" if last is None else f" AND m.id {op} ?"
+        params = (session,) if last is None else (session, last)
+        cursor = db.execute(
+            f"""SELECT m.id,m.role,m.ts,m.text_truncated,
+                  CASE m.role WHEN 'user' THEN f.user_text ELSE f.assistant_text END
+                  FROM messages m LEFT JOIN messages_fts f ON f.rowid=m.id
+                  WHERE m.session_row_id=? AND m.role IN ('user','assistant'){boundary}
+                  ORDER BY m.id {order} LIMIT ?""",
+            (*params, ORCA_PAGE_ROWS),
+        )
+        count = 0
+        for row, role, ts, truncated, text in cursor:
+            if not active():
+                raise ReadIssue("paused")
+            last = row
+            count += 1
+            yield row, role, ts, truncated, text if isinstance(text, str) else ""
+        if count < ORCA_PAGE_ROWS:
+            return
+
+
+def _native_messages(db, session, thread, active, issue):
+    # Preserve the original newest-first ordinal for equal prompts. On large
+    # sessions retain only digest counts, then read complete turns forwards.
+    # FTS rowids can change at reindexing and cannot be used as question IDs.
+    counts = {}
+    small = []
+    size = 0
+    for row, role, ts, truncated, raw in _native_rows(db, session, active, descending=True):
+        if role == "user":
+            base = digest(thread, ts, role, raw)
+            if len(counts) >= ORCA_PAGE_ROWS * PER_SYNC and base not in counts:
+                raise ReadIssue("scan_limit")
+            counts[base] = counts.get(base, 0) + 1
+        if small is not None:
+            size += len(raw)
+            if len(small) >= ORCA_PAGE_ROWS or size > ORCA_PAGE_CHARS:
+                small = None
+            else:
+                small.append((row, role, ts, truncated, raw))
+
+    rows = reversed(small) if small is not None else _native_rows(db, session, active, descending=False)
+    for row, role, ts, truncated, raw in rows:
+        if not raw or truncated:
+            issue("incomplete")
+        if role == "user":
+            base = digest(thread, ts, role, raw)
+            ref = digest(base, counts[base])
+            counts[base] -= 1
+        else:
+            ref = str(row)
+        yield Message(thread, ref, role, raw, timestamp(ts), row, complete=bool(raw and not truncated))
+
+
+def turn_pages(messages, issue):
+    """For ordered native histories without request IDs, never split a turn."""
+    page = []
+    size = 0
+    turn = 0
+    skipping = False
+    for message in messages:
+        role, raw = message.role, message.text
+        if role == "user":
+            turn = len(page)
+            skipping = False
+        elif skipping:
+            continue
+        if len(page) >= ORCA_PAGE_ROWS or size + len(raw) > ORCA_PAGE_CHARS:
+            if turn:
+                yield page[:turn]
+                page = page[turn:]
+                size = sum(len(m.text) for m in page)
+                turn = 0
+            if len(page) >= ORCA_PAGE_ROWS or size + len(raw) > ORCA_PAGE_CHARS:
+                # A single oversize turn has no safe cut. Never promote a
+                # partial answer as authoritative or attach it to the next user.
+                issue("incomplete")
+                if page and page[0].role == "user":
+                    yield page[:1]
+                page, size, skipping = [], 0, True
+                continue
+        page.append(message)
+        size += len(raw)
+    if page:
+        yield page
+
+
 def orca_batches(path, checkpoint, issue, active):
     """Only a checkpointed snapshot, with interruption, row and byte budgets."""
     if require_orca_index():
@@ -95,49 +200,9 @@ def orca_batches(path, checkpoint, issue, active):
                 if index >= 5000 or done >= PER_SYNC:
                     issue("incomplete")
                     break
-                messages = []
-                seen_at = {}
-                size = 0
-                skipped = False
-                cursor = db.execute(
-                    """SELECT m.id,m.role,m.ts,m.text_truncated,
-                       CASE m.role WHEN 'user' THEN f.user_text WHEN 'assistant' THEN f.assistant_text END
-                       FROM messages m LEFT JOIN messages_fts f ON f.rowid=m.id
-                       WHERE m.session_row_id=? AND m.role IN ('user','assistant')
-                       ORDER BY m.id DESC LIMIT 3001""",
-                    (key,),
-                )
-                for row, role, ts, truncated, text in cursor:
-                    if not active():
-                        raise ReadIssue("paused")
-                    if len(messages) >= 3000 or size > 4_000_000:
-                        issue("incomplete")
-                        skipped = True
-                        break
-                    raw = text if isinstance(text, str) else ""
-                    size += len(raw)
-                    if not raw or truncated:
-                        skipped = True
-                    when = timestamp(ts)
-                    # Index rowids may be reassigned when a conversation grows.
-                    # The stable key is the session plus source time and prompt, not the answer.
-                    base = digest(thread, ts, role, raw if role == "user" else None)
-                    seen_at[base] = seen_at.get(base, 0) + 1
-                    messages.append(
-                        Message(
-                            thread,
-                            digest(base, seen_at[base]),
-                            role,
-                            raw,
-                            when,
-                            row,
-                            complete=bool(raw and not truncated),
-                        )
-                    )
-                if skipped:
-                    issue("incomplete")
                 done += 1
-                yield thread, signature, messages
+                rows_for_session = _native_messages(db, key, thread, active, issue)
+                yield thread, signature, ResearchPages(turn_pages(rows_for_session, issue))
     except sqlite3.Error:
         raise ReadIssue("incompatible") from None
 
@@ -158,7 +223,23 @@ def logical_transcript(path):
     )
 
 
-def body_text(value) -> str:
+MAX_BLOCKS = 100
+UNFINISHED = ("in_progress", "pending", "streaming", "error", "cancelled", "failed", "draft")
+UNFINISHED_EXPORT = ("partial", "interrupted", "generating", "incomplete", "truncated", "canceled")
+
+
+def _unfinished(part, *, native_daily=False):
+    status = part.get("status")
+    return (
+        part.get("complete") is False
+        or bool(part.get("truncated"))
+        or status in UNFINISHED
+        or (not native_daily and status in UNFINISHED_EXPORT)
+    )
+
+
+def body_text(value, *, native_daily=False) -> str | None:
+    """None means an incomplete block tree. Never salvage its prefix as research."""
     if isinstance(value, str):
         return value.strip()
     if isinstance(value, dict):
@@ -177,12 +258,26 @@ def body_text(value) -> str:
             "markdown",
         ):
             return ""
+        # A visible block marked as unfinished invalidates the entire text
+        # tree. Never concatenate just its complete neighbours.
+        if not native_daily and _unfinished(value):
+            return None
         for key in ("text", "content"):
             if key in value:
-                return body_text(value[key])
+                return body_text(value[key], native_daily=native_daily)
     if isinstance(value, list):
-        return "\n".join(body_text(item) for item in value[:100]).strip()
-    return ""
+        if not native_daily and not 0 < len(value) <= MAX_BLOCKS:
+            return None
+        parts = []
+        for item in value[:MAX_BLOCKS]:
+            text = body_text(item, native_daily=native_daily)
+            if text is None:
+                return None
+            parts.append(text)
+        return "\n".join(parts).strip()
+    # A null slot or a declared text block with no payload is a hole.
+    # Explicitly non-text blocks above are still skipped.
+    return "" if native_daily else None
 
 
 def direct_delivery(row, namespace):
@@ -227,20 +322,15 @@ def direct_delivery(row, namespace):
     )
 
 
-def extract_messages(rows, namespace, origin, fallback, issue, *, native_daily=False):
-    if not isinstance(rows, list):
-        raise ReadIssue("incompatible")
-    if len(rows) > 15000:
-        issue("incomplete")
-    result = []
-    for n, row in enumerate(rows[-15000:]):
+def _events(numbered, namespace, fallback, issue, native_daily, basis=0, cuts=()):
+    for n, row in numbered:
         if not isinstance(row, dict):
             issue("incompatible")
             continue
         if native_daily and row.get("kind") == "send-message":
             delivery = direct_delivery(row, namespace)
             if delivery is not None:
-                result.append(delivery)
+                yield n, delivery
             continue
         role = str(row.get("role", "")).lower()
         author = row.get("author")
@@ -278,13 +368,17 @@ def extract_messages(rows, namespace, origin, fallback, issue, *, native_daily=F
             "system",
         ):
             continue
-        text = body_text(
-            row.get("text")
-            or row.get("content")
-            or (msg.get("content") if isinstance(msg, dict) else msg)
+        text = (
+            body_text(
+                row.get("text")
+                or row.get("content")
+                or (msg.get("content") if isinstance(msg, dict) else msg),
+                native_daily=native_daily,
+            )
+            or ""
         )
         ts = row.get("timestampMs") or row.get("timestamp") or row.get("ts") or row.get("created_at")
-        when = timestamp(ts, fallback)
+        when = timestamp(ts)
         thread = digest(
             namespace,
             row.get("session_id")
@@ -303,7 +397,17 @@ def extract_messages(rows, namespace, origin, fallback, issue, *, native_daily=F
         )
         if not isinstance(request, (int, str)) or isinstance(request, bool):
             request = ""
-        ref = row.get("id") or row.get("entryId") or digest(ts, role, text, n if not ts else None)
+        ref = row.get("id")
+        if ref is None or ref == "":
+            ref = row.get("entryId")
+        anonymous = False
+        if ref is None or ref == "":
+            anonymous = role == "user" and request == "" and not when and not native_daily
+            if anonymous and basis < 0:
+                # A legacy truncated file changed before recovery. Its old
+                # row positions are unknowable. Do not bypass suppressions.
+                raise ReadIssue("unknown_pair")
+            ref = digest(ts, role, text, n - basis if not ts else None)
         seq = row.get("seq", n)
         if not isinstance(seq, int) or isinstance(seq, bool):
             seq = n
@@ -317,33 +421,189 @@ def extract_messages(rows, namespace, origin, fallback, issue, *, native_daily=F
             hint = ""
         complete = (
             bool(text)
-            and row.get("complete") is not False
-            and not row.get("truncated")
-            and row.get("status")
-            not in ("in_progress", "pending", "streaming", "error", "cancelled", "failed", "draft")
+            and not _unfinished(row, native_daily=native_daily)
+            and (native_daily or not isinstance(msg, dict) or not _unfinished(msg))
         )
         if not text:
             issue("incomplete")
-        result.append(
-            Message(thread, str(ref), role, text, when, seq, str(request), complete, hint.strip())
+        yield (
+            n,
+            Message(
+                thread,
+                str(ref),
+                role,
+                text,
+                when,
+                seq,
+                str(request),
+                complete,
+                hint.strip(),
+                fallback_at=0 if when else fallback,
+                anonymous=anonymous,
+                legacy_first=digest(None, role, text, 0) if anonymous and basis == 0 else "",
+                segment=bisect_right(cuts, n),
+            ),
         )
+
+
+def extract_messages(rows, namespace, origin, fallback, issue, *, native_daily=False, cuts=()):
+    if not isinstance(rows, list):
+        raise ReadIssue("incompatible")
+    if native_daily and len(rows) > EXPORT_PAGE_ROWS:
+        issue("incomplete")
+        rows = rows[-EXPORT_PAGE_ROWS:]
+    # Non-streaming callers may hold one normalized page. Tool events
+    # never consume that space. The scheduler uses _export_pages for more.
+    result = []
+    for start in range(0, len(rows), EXPORT_PAGE_ROWS):
+        block = enumerate(rows[start : start + EXPORT_PAGE_ROWS], start)
+        for _, m in _events(block, namespace, fallback, issue, native_daily, cuts=cuts):
+            if len(result) >= EXPORT_PAGE_ROWS:
+                raise ReadIssue("scan_limit")
+            result.append(m)
     if rows and not result:
         issue("incompatible")
     return result
 
 
-def parse_export(data, path, origin, namespace, stamp, issue, *, native_daily=False):
+@dataclass
+class ResearchPages:
+    pages: Iterable[list[Message]]
+    # Old anonymous prompt IDs counted from the start of the former tail.
+    basis: int = 0
+
+
+def _export_pages(rows, namespace, fallback, issue, active, basis, cuts=()):
+    # The parsed document is already bounded by MAX_CACHE. Index only row
+    # positions, never a second full copy of the normalized conversations.
+    turns = defaultdict(list)
+    replies = defaultdict(list)
+    total = 0
+    for start in range(0, len(rows), EXPORT_PAGE_ROWS):
+        active()
+        block = enumerate(rows[start : start + EXPORT_PAGE_ROWS], start)
+        for i, m in _events(block, namespace, fallback, issue, False, basis, cuts):
+            total += 1
+            if total > EXPORT_INDEX_LIMIT:
+                raise ReadIssue("scan_limit")
+            if m.role == "assistant" and m.request:
+                replies[m.thread, m.request].append(i)
+            else:
+                turns[m.thread].append((m.seq, m.at, m.role != "user", i, m.request, m.message_ref))
+    if rows and not total:
+        issue("incompatible")
+
+    def events(indices):
+        numbered = ((i, rows[i]) for i in indices)
+        return _events(numbered, namespace, fallback, lambda _: None, False, basis, cuts)
+
+    def split_conflict(indices):
+        # Compare a sparse group without materializing its intervening turns
+        # or retaining answer bodies for every source clock.
+        prompt = answer = None
+        clocks = {}
+        for n, (i, m) in enumerate(events(indices)):
+            if n % EXPORT_PAGE_ROWS == 0:
+                active()
+            if m.role == "user":
+                if prompt and (m.text, m.complete) != (prompt.text, prompt.complete):
+                    return True
+                prompt = m
+            elif usable_answer(m)[0]:
+                if answer and m.text != answer.text and (not m.at or 0 in clocks):
+                    return True
+                if m.at in clocks:
+                    _, previous = next(events([clocks[m.at]]))
+                    if previous.text != m.text:
+                        return True
+                clocks[m.at] = i
+                answer = m
+        return False
+
+    copies = defaultdict(list)
+    conflicts = set()
+
+    def materialize(indices):
+        active()
+        positions = set(indices)
+        page = []
+        for _, m in events(indices):
+            if m.message_ref:
+                key = m.thread, m.ref
+                group = copies.pop(key, ())
+                if group and not positions.issuperset(group) and split_conflict(group):
+                    conflicts.add(key)
+                if key in conflicts:
+                    # Preserve the boundary even though no member can own a
+                    # reply. Do not make a whole sparse interval one page.
+                    m = replace(m, split_conflict=True)
+            page.append(m)
+        return page
+
+    page = []
+    for thread, ordered in turns.items():
+        ordered.sort()
+        last = {request: n for n, (*_, request, _) in enumerate(ordered) if request}
+        counts = Counter(ref for *_, ref in ordered if ref)
+        target = None
+        for _, _, assistant, i, _, ref in ordered:
+            if not assistant:
+                target = (thread, ref) if ref and counts[ref] > 1 else None
+            if target:
+                copies[target].append(i)
+        # Keep all users sharing one request in the same group. A duplicate
+        # request must remain ambiguous, even at a page boundary.
+        group = []
+        through = -1
+        for n, (_, _, assistant, i, request, _) in enumerate(ordered):
+            if not assistant and n > through and group:
+                if len(page) + len(group) > EXPORT_PAGE_ROWS:
+                    yield materialize(page)
+                    page = []
+                page.extend(group)
+                group = []
+            group.append(i)
+            if request:
+                through = max(through, last[request])
+                group.extend(replies.pop((thread, request), ()))
+            if len(group) > EXPORT_PAGE_ROWS:
+                # Never assert a partial set of candidates is a unique answer.
+                raise ReadIssue("scan_limit")
+        if len(page) + len(group) > EXPORT_PAGE_ROWS:
+            yield materialize(page)
+            page = []
+        page.extend(group)
+    if page:
+        yield materialize(page)
+
+
+def parse_export(
+    data, path, origin, namespace, stamp, issue, *, native_daily=False, research_active=None, basis=0
+):
     try:
         text = text_bytes(data)
+        # Compact positions, not copies of the text or whole messages.
+        cuts = array("I")
         if path.suffix.lower() == ".jsonl":
             rows = []
-            for line in text.splitlines():
+            gap = False
+            # Only physical newlines delimit JSON records. Unicode paragraph
+            # separators can be literal characters inside a quoted answer.
+            for line in io.StringIO(text, newline=None):
                 if not line.strip():
                     continue
                 try:
-                    rows.append(json.loads(line))
+                    row = json.loads(line)
                 except ValueError:
                     issue("invalid_text")
+                    # Retain the old row numbering for anonymous identities.
+                    # The missing line may have been a different question.
+                    gap = True
+                    continue
+                if gap and isinstance(row, dict):
+                    cuts.append(len(rows))
+                gap = not isinstance(row, dict)
+                rows.append(row)
         else:
             doc = json.loads(text)
             if isinstance(doc, dict):
@@ -351,7 +611,17 @@ def parse_export(data, path, origin, namespace, stamp, issue, *, native_daily=Fa
                 rows = data.get("entries", data.get("messages")) if isinstance(data, dict) else None
             else:
                 rows = doc
-        return extract_messages(rows, namespace, origin, stamp, issue, native_daily=native_daily)
+            if isinstance(rows, list) and not native_daily:
+                cuts.extend(i for i, row in enumerate(rows) if not isinstance(row, dict))
+        if research_active and isinstance(rows, list) and (len(rows) > EXPORT_PAGE_ROWS or basis):
+            if basis is None:
+                basis = max(0, len(rows) - EXPORT_PAGE_ROWS)
+            return ResearchPages(
+                _export_pages(rows, namespace, stamp, issue, research_active, basis, cuts), basis
+            )
+        return extract_messages(
+            rows, namespace, origin, stamp, issue, native_daily=native_daily, cuts=cuts
+        )
     except (ValueError, TypeError, RecursionError):
         raise ReadIssue("invalid_text") from None
 
@@ -406,6 +676,9 @@ def chat_batches(kind, path, checkpoint, issue, active, *, require_message_time=
             raw = read_bytes(item, MAX_CACHE)
             if signature(item)[0] != sig:
                 raise ReadIssue("changed")
+            basis = checkpoint.get("qa_basis", {}).get(key, 0)
+            if isinstance(basis, str):
+                basis = None if basis == sig else -1
             yield (
                 key,
                 sig,
@@ -417,6 +690,8 @@ def chat_batches(kind, path, checkpoint, issue, active, *, require_message_time=
                     0 if require_message_time else stamp,
                     issue,
                     native_daily=kind == "grok" and require_message_time,
+                    research_active=None if require_message_time else active,
+                    basis=basis,
                 ),
             )
         except ReadIssue as exc:

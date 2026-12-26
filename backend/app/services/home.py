@@ -100,10 +100,9 @@ def daily_rows(db, owner, now, start=None):
     origins = (
         select(ArticleOrigin.article_id, Entry.published_at.label("delivery"))
         .join(Entry, Entry.id == ArticleOrigin.entry_id)
+        .join(Article, Article.id == ArticleOrigin.article_id)
         .where(
-            ArticleOrigin.owner_id == owner,
-            ArticleOrigin.current.is_(True),
-            Entry.owner_id == owner,
+            news.public_origin(owner),
             Entry.published_at <= now,
             ArticleOrigin.created_at <= now,
         )
@@ -318,9 +317,8 @@ def takeaway(row, note):
     """Use a cited title, otherwise complete source wording. Never splice off a negation."""
     if note:
         return note.headline
-    if row.kind == "benchmark" and row.facts.get("result"):
-        facts = row.facts
-        return "，".join(filter(None, (facts["result"], facts.get("limitation"))))
+    if row.kind == "benchmark" and row.facts.result:
+        return "，".join(filter(None, (row.facts.result, row.facts.limitation)))
     if row.kind == "practice":
         # Retain a self-contained conditional recommendation including its consequence.
         match = re.search(r"[。，；]((?:若|如果).{5,26}。)$", row.excerpt)
@@ -379,26 +377,28 @@ def home(db, owner, now, *, demonstration=False, selected=None):
         ):
             skipped += 1
             continue
-        key = digest(row.topic, row.kind, normalized(row.excerpt), row.facts)
+        evidence = news.evidence(row, marks.get(row.id), db)
+        key = digest(evidence.topic, evidence.kind, normalized(evidence.excerpt), row.facts)
         if key in seen:
             duplicates += 1
             continue
         seen.add(key)
-        evidence = news.evidence(row, marks.get(row.id), db)
         assessment = evaluate(evidence, followed, options, at, note)
         # A daily lead remains a lead even when the model suggests a more
         # specific reading. Preserve its cited explanation without promoting it.
-        trusted_note = note if note and (note.lens == row.kind or row.kind == "lead") else None
-        why, check = LABELS[row.kind]
+        trusted_note = (
+            note if note and (note.lens == evidence.kind or evidence.kind == "lead") else None
+        )
+        why, check = LABELS[evidence.kind]
         stories.append(
             Story(
                 evidence=evidence,
                 note=trusted_note,
                 model=model if trusted_note else "",
                 assessment=assessment,
-                headline=trusted_note.headline if trusted_note else row.title,
-                takeaway=takeaway(row, trusted_note),
-                summary=trusted_note.summary if trusted_note else row.excerpt,
+                headline=trusted_note.headline if trusted_note else evidence.title,
+                takeaway=takeaway(evidence, trusted_note),
+                summary=trusted_note.summary if trusted_note else evidence.excerpt,
                 why=trusted_note.why if trusted_note else why,
                 check=trusted_note.check if trusted_note else check,
             )

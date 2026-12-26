@@ -18,6 +18,12 @@ import { SourceForm, schedule } from "./source-form";
 import { DiscoveryPanel } from "./discovery";
 import { useLaunchAction } from "./tools";
 import { SourceCard } from "./source-card";
+import { ClassificationDialog } from "./source-classification";
+import { ProfileSection } from "./source-profiles";
+import {
+  type ClassificationTarget,
+  listProfiles,
+} from "@/lib/profile-contracts";
 import {
   Books,
   CaretRight,
@@ -46,9 +52,15 @@ function matches(item: Source, view: Filter) {
 }
 function Manager() {
   const { demo, discovery } = useWorkspace();
-  const { data, error, reload, update } = useRead("sources", (s) =>
-    Promise.all([read("sources", sources, s), read("projects", projects, s)]),
+  const { data, error, reload, update } = useRead(
+    demo ? "sources-demo" : "sources",
+    (s) =>
+      Promise.all([read("sources", sources, s), read("projects", projects, s)]),
   );
+  const profiles = useRead(demo ? "demo" : "profiles", (signal) =>
+    demo ? Promise.resolve([]) : listProfiles(signal),
+  );
+  const [target, classify] = useState<ClassificationTarget>();
   const [installed, setInstalled] = useState<Candidate[]>([]);
   const launch = useLaunchAction("source", !demo);
   const [project] = useState(() =>
@@ -62,7 +74,23 @@ function Manager() {
   const [filter, select] = useState<Filter>("all");
   const [notice, set] = useState("");
   if (!data) return <ReadState error={error} reload={reload} />;
-  const [list, group] = data;
+  if (!demo && profiles.loading) return <ReadState />;
+  const [all, group] = data;
+  const bindings = new Set(profiles.data?.map((row) => row.source_id));
+  const list = all.filter(
+    (source) => !source.managed_by_profile && !bindings.has(source.id),
+  );
+  function refresh() {
+    classify(undefined);
+    set("");
+    reload();
+    profiles.reload();
+  }
+  function complete(message: string) {
+    refresh();
+    select("all");
+    set(message);
+  }
   const active = group.projects.filter((p) => p.state === "active");
   const normal = list.filter((s) => !isDaily(s.kind)),
     daily = list.filter((s) => isDaily(s.kind));
@@ -115,13 +143,34 @@ function Manager() {
         <DiscoveryPanel
           grants={list}
           onSnapshot={setInstalled}
-          refresh={reload}
-          complete={(message) => {
-            set(message);
-            select("all");
-            reload();
-          }}
+          profiles={{ items: profiles.data, classify }}
+          refresh={refresh}
+          complete={complete}
         />
+      )}
+      {!demo && (
+        <div className="work-stack roomy source-profiles">
+          {profiles.data ? (
+            <ProfileSection
+              items={profiles.data}
+              projects={active}
+              sources={all}
+              classify={classify}
+              complete={complete}
+              refresh={refresh}
+            />
+          ) : (
+            <ReadState error={profiles.error} reload={refresh} />
+          )}
+          {target && profiles.data && (
+            <ClassificationDialog
+              target={target}
+              close={() => classify(undefined)}
+              refresh={refresh}
+              complete={complete}
+            />
+          )}
+        </div>
       )}
       {!!list.length && (
         <div className="source-overview">
@@ -239,7 +288,7 @@ function Manager() {
           </div>
         </aside>
       </div>
-      {newKind && (
+      {!demo && newKind && (
         <SourceForm
           initial={newKind}
           initialProject={newKind === "progress_file" ? requested : undefined}

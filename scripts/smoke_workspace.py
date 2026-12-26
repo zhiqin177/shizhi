@@ -1,8 +1,4 @@
-"""A deliberate, single subscription check of one fictional text and five fixed questions.
-
-This script accepts no project, path, provider, prompt, or free-form input. The trial server has
-no route for running it. Replaying a saved result does not inspect the account or use a model.
-"""
+"""Offline tests for catalog versioning and single-use submissions."""
 
 import argparse
 import json
@@ -10,6 +6,7 @@ import time
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
+from offline_transport import accounts, dispatch, providers
 from smoke import PRODUCT, append_record, markdown, reserve
 from sqlalchemy import select
 
@@ -22,15 +19,26 @@ from app.repositories.owned import writing
 from app.schemas.contracts import Provider, State, Usage
 from app.schemas.workspace import Board
 from app.services import workspace_proof as proof
-from app.tools import accounts, providers
-from workspace_trial.web import ROOT, application, instance
+from workspace_trial.web import application, instance
+
+ROOT = PRODUCT / "backend/tests/fixtures/workspace"
 
 STAGE = "阶段2-6"
-EVIDENCE = PRODUCT / "docs/evidence" / STAGE
-COMPARISON = PRODUCT / "docs/阶段文档/阶段2-6问答对照.md"
+EVIDENCE = ROOT / "scratch"
+COMPARISON = ROOT / "sample.md"
 APPROVED = "635e35d1ad5537ac51d5193c74f3daa872488685529d691f1b30e2dc87920467"
 BATCH = "project-26-examples-1"
 CATALOG_BATCH = "project-26-catalog-review"
+READING_BATCH = "project-26-reading-review"
+PREVIEW_BATCH = "project-26-excerpt-review"
+REVISION_BATCH = "project-26-progress-revision"
+CHECKS = {
+    BATCH: (None, "项目核对", None),
+    CATALOG_BATCH: (BATCH, "清单修订后复核", "阶段2-6清单复核问答对照.md"),
+    READING_BATCH: (CATALOG_BATCH, "项目研读联动修订复核", "阶段2-6项目研读复核问答对照.md"),
+    PREVIEW_BATCH: (READING_BATCH, "长标题与正文预览修订复核", "阶段2-6正文预览复核问答对照.md"),
+    REVISION_BATCH: (PREVIEW_BATCH, "项目识别与进度核对修订复核", "阶段2-6进度修订问答对照.md"),
+}
 
 
 def require(condition, message):
@@ -55,13 +63,14 @@ def safe_model(cfg, model):
     )
 
 
-def choose_model(cfg):
+def choose_model(cfg, batch=BATCH):
     require(
         not (cfg.api_key or cfg.public.has_key or cfg.public.enabled or cfg.public.metered_allowed),
         "拒绝按量设置。",
     )
     account = accounts.probe("chatgpt")
-    if account.state == "unknown":
+    # The revision approval rules out even a repeat of an inconclusive preflight.
+    if account.state == "unknown" and batch != REVISION_BATCH:
         account = accounts.probe("chatgpt")
     require(
         account.provider == "chatgpt"
@@ -81,16 +90,17 @@ def saved(db, batch=BATCH):
 
 
 def execute(db, config, job, batch=BATCH):
-    require(batch in (BATCH, CATALOG_BATCH), "未批准的验证。")
+    require(batch in CHECKS, "未批准的验证。")
     cfg = config.read()
     materials = payload()
     with db() as session:
-        if batch == CATALOG_BATCH:
-            first = saved(session)
-            require(first and first.version == APPROVED and first.state == State.DONE, "上一批未通过。")
+        previous = CHECKS[batch][0]
+        if previous:
+            prior = saved(session, previous)
+            require(prior and prior.version == APPROVED and prior.state == State.DONE, "上一批未通过。")
         require(saved(session, batch) is None, "此批次已经使用，请回看记录。")
     start = time.monotonic()
-    job.model = choose_model(cfg)
+    job.model = choose_model(cfg, batch)
     with writing(db) as session:
         row = ExampleRun(
             owner_id=OWNER, batch=batch, model=job.model, state=State.RUNNING, version=APPROVED
@@ -102,7 +112,7 @@ def execute(db, config, job, batch=BATCH):
     result = []
     try:
         require(cfg == config.read() and materials == payload(), "配置或文章发生变化，已停止。")
-        reply = providers.chatgpt(
+        reply = dispatch(
             providers.SubscriptionBatch(job.model, materials),
             cfg,
             job.usage,
@@ -135,7 +145,7 @@ def execute(db, config, job, batch=BATCH):
             record.ended_at = now_ms()
 
 
-def replay(expected=None):
+def replay(expected=None, *, export=False):
     payload()
     # With no current-product producer even an accidental current refresh is impossible.
     with TestClient(
@@ -150,7 +160,7 @@ def replay(expected=None):
                     ExampleRun.owner_id == OWNER,
                     ExampleRun.state == State.DONE,
                     ExampleRun.version == APPROVED,
-                    ExampleRun.batch.in_((BATCH, CATALOG_BATCH)),
+                    ExampleRun.batch.in_(tuple(CHECKS)),
                 )
                 .order_by(ExampleRun.ended_at.desc())
             )
@@ -184,10 +194,12 @@ def replay(expected=None):
         require(raw.status_code == 200, "问答读取失败。")
         view = Board.model_validate(raw.json())
         require(view.examples == points and view.model == row.model, "演练页面与真实回答不符。")
+        if export:
+            compare(view, batch=row.batch)
         return view
 
 
-def compare(view, catalog=False):
+def compare(view, *, batch=BATCH):
     lines = [
         "# 项目核对 · 虚构文章的五道题",
         "",
@@ -199,23 +211,36 @@ def compare(view, catalog=False):
     for p in view.examples:
         lines.append(f"| {markdown(p.question)} | {markdown(p.answer)} | {markdown(p.quote)} |  |")
     content = "\n".join(lines) + "\n"
-    target = COMPARISON.with_name("阶段2-6清单复核问答对照.md") if catalog else COMPARISON
+    filename = CHECKS[batch][2]
+    target = COMPARISON.with_name(filename) if filename else COMPARISON
     if not target.exists():
         with target.open("x", encoding="utf8") as f:
             f.write(content)
 
 
-def once(*, catalog=False):
+def once(*, catalog=False, reading=False, preview=False, revision=False):
+    chosen = [
+        batch
+        for enabled, batch in (
+            (catalog, CATALOG_BATCH),
+            (reading, READING_BATCH),
+            (preview, PREVIEW_BATCH),
+            (revision, REVISION_BATCH),
+        )
+        if enabled
+    ]
+    require(len(chosen) <= 1, "只能指定一批复核。")
+    batch = chosen[0] if chosen else BATCH
     job = SimpleNamespace(
         provider=Provider.CHATGPT, model="", id="", usage=Usage(), state=State.FALLBACK, summary=None
     )
     verified = False
     try:
         with instance(ROOT) as (config, db):
-            execute(db, config, job, CATALOG_BATCH if catalog else BATCH)
+            execute(db, config, job, batch)
         view = replay(job)
         verified = True
-        compare(view, catalog=catalog)
+        compare(view, batch=batch)
     finally:
         if job.usage.attempted:
             append_record(
@@ -223,7 +248,7 @@ def once(*, catalog=False):
                 verified,
                 stage=STAGE,
                 evidence=EVIDENCE,
-                description=("清单修订后复核" if catalog else "项目核对") + " · 虚构文章与五个固定问题",
+                description=CHECKS[batch][1] + " · 虚构文章与五个固定问题",
             )
         elif not verified:
             print("本轮未进入模型请求，未生成冒烟记录。")
@@ -231,18 +256,31 @@ def once(*, catalog=False):
 
 
 def main():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(allow_abbrev=False)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--once", action="store_true")
     mode.add_argument("--catalog-once", action="store_true")
+    mode.add_argument("--reading-once", action="store_true")
+    mode.add_argument("--preview-once", action="store_true")
+    mode.add_argument("--revision-once", action="store_true")
     mode.add_argument("--read-back", action="store_true")
     args = parser.parse_args()
     try:
-        if args.once or args.catalog_once:
-            view = once(catalog=args.catalog_once)
+        if (
+            args.once
+            or args.catalog_once
+            or args.reading_once
+            or args.preview_once
+            or args.revision_once
+        ):
+            view = once(
+                catalog=args.catalog_once,
+                reading=args.reading_once,
+                preview=args.preview_once,
+                revision=args.revision_once,
+            )
         else:
-            view = replay()
-            compare(view)
+            view = replay(export=True)
     except Exception as exc:
         if (
             type(exc) is RuntimeError

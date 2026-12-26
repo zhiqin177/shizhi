@@ -14,7 +14,9 @@ from app.models.library import now_ms
 from app.schemas.portfolio import Area, Group, PortfolioSnapshot
 from app.services.research import digest
 from app.tools.workspace_example import EXAMPLE, sample_capture
-from workspace_trial.web import ROOT, Entry, application, gate
+from workspace_trial.web import Entry, application, gate
+
+ROOT = Path(__file__).resolve().parents[1] / "data" / "fictional-workspace"
 
 
 class Fiction:

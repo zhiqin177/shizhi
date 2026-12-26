@@ -83,7 +83,7 @@ const issues: Record<string, string> = {
 function times(t: number | null) {
   return t === null ? "暂无记录" : stamp(t);
 }
-function RunDetails({ job }: { job: Run }) {
+export function RunDetails({ job }: { job: Run }) {
   return (
     <div className="run-details">
       <div className="work-line">

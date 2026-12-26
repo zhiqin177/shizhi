@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f7f7f1">
+<title>拾知 · 研读</title>
+<link rel="icon" href="/project-assets/logo.svg">
+<link rel="stylesheet" href="/project-assets/desk.css">
+<script defer src="/project-assets/desk.js"></script>
+</head>
+<body>
+<header>
+  <div class="wrap mast">
+    <a class="brand" href="/desk"><img src="/project-assets/logo.svg" width="31" height="34" alt="">拾知</a>
+    <nav aria-label="功能"><a id="home" href="/desk" aria-current="page">研读</a><a href="/today">项目核对</a></nav>
+    <button id="more" aria-label="更多操作" title="更多操作">•••</button>
+    <button id="import" class="btn pine"><span aria-hidden="true">＋</span> 收取资料</button>
+  </div>
+</header>
+<main id="app" class="wrap">
+  <section id="browse">
+    <div class="heading row">
+      <h1>研读</h1>
+      <form id="search" role="search"><svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><circle cx="10" cy="10" r="6.6"/><path d="m15 15 6 6"/></svg><input type="search" id="query" maxlength="80" placeholder="搜索资料，或直接问一个问题" aria-label="搜索资料、来源或摘记"><button type="submit">搜索</button></form>
+    </div>
+    <div id="grid">
+      <aside id="side" aria-label="我的项目和记录"></aside>
+      <section class="library" aria-label="研读清单">
+        <div id="filters" class="chips"></div>
+        <div id="results" aria-live="polite"></div>
+      </section>
+    </div>
+  </section>
+  <section id="reader" hidden aria-label="研读正文"></section>
+  <p id="failure" hidden role="alert"></p>
+  <footer>拾知 · 本机研读　<span>公开选读按原始日期标注，摘记只在本机保存。</span></footer>
+</main>
+<dialog id="panel" aria-labelledby="panelTitle">
+ <div class="row panelTop"><h2 id="panelTitle"></h2><button id="close" aria-label="关闭">×</button></div>
+ <div id="panelBody"></div>
+ <p role="status" id="status"></p>
+</dialog>
+<p id="toast" role="status" hidden></p>
+</body>
+</html>

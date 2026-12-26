@@ -74,12 +74,15 @@ function Reference({
         >
           {kindNames[item.kind]}
         </span>
-        {item.reviewed && (
-          <span className="work-meta">
-            <SealCheck size={17} aria-hidden />
-            本人已核对
-          </span>
-        )}
+        {item.reviewed &&
+          (item.kind === "lead" ? (
+            <span className="work-meta">本人曾核对，版本待确认</span>
+          ) : (
+            <span className="work-meta">
+              <SealCheck size={17} aria-hidden />
+              本人已核对
+            </span>
+          ))}
       </div>
       <h3>{item.title}</h3>
       <EvidenceBody data={item} />

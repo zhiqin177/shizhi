@@ -174,7 +174,7 @@ def copy_invitation(config):
         print("备用邀请码已复制。仅在需要验证的本机拾知登录框中粘贴。", flush=True)
     except (subprocess.SubprocessError, OSError):
         notify("COPY_FAILED")
-        print("复制失败。可以重新双击拾知进入。", flush=True)
+        print("复制失败。可以回到运行中的终端按回车进入。", flush=True)
 
 
 def open_desktop(entry, config):
@@ -226,7 +226,7 @@ def run(config, app, *, demo=False, reopen=None, auto_port=False, open_browser=T
                 while child.poll() is None:
                     if entry.expire():
                         notify("NO_BROWSER")
-                        print("本次打开已过期，请重新双击拾知。", flush=True)
+                        print("本次打开已过期，请回到运行中的终端按回车。", flush=True)
                     want_open = reopen is not None and reopen()
                     if sys.stdin.isatty() or managed:
                         if select.select([sys.stdin], [], [], 0.35)[0]:

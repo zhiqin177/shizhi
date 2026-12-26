@@ -215,7 +215,9 @@ export function NoteDetails({
         {category(note)} {note.late && badge("迟到收录")}
       </div>
       <h3>{note.title}</h3>
-      <div className="edition-quote">{note.excerpt || "原回答待补充。"}</div>
+      <div className="edition-quote">
+        {study && note.missing ? "暂无可靠回答。" : note.excerpt || "暂无摘录。"}
+      </div>
       <dl className="edition-facts">
         <div>
           <dt>来源</dt>
@@ -333,10 +335,10 @@ export function ReadingBlock({
       <div className="edition-kicker">
         {category(note)}
         {note.late && badge("迟到收录")}
-        {study && note.missing && badge("待补回答")}
+        {study && note.missing && badge("暂无可靠回答")}
       </div>
       <h3>{note.title}</h3>
-      {note.excerpt && <p>{note.excerpt}</p>}
+      {!(study && note.missing) && note.excerpt && <p>{note.excerpt}</p>}
       <button
         type="button"
         className="text-link"
@@ -519,7 +521,9 @@ export function EditionBody({
             <ActionList data={data} />
             {data.pending > 0 && (
               <p className="edition-caveat">
-                {data.pending} 项变更待电脑核对，保留已确认的进度。
+                {i
+                  ? `本期截止时有 ${data.pending} 项变更待电脑核对。`
+                  : `${data.pending} 项变更待电脑核对，保留已确认的进度。`}
               </p>
             )}
           </section>

@@ -5,7 +5,11 @@ from datetime import date, timedelta
 
 import pytest
 from library_support import call, consent, grant, launch, project, sync, user_message, write_export
+from sqlalchemy import select
+from test_research_replay import offline
 
+from app.models.library import Proposal
+from app.schemas.library import Change
 from app.services.projects import bucket, parse_progress
 from app.services.research import timestamp
 from app.tools.documents import ReadIssue
@@ -268,3 +272,323 @@ def test_selected_file_sorts_before_newer_conflicting_drop(user, tmp_path):
     assert live["due"] == "2026-12-25"
     assert [c["fields"] for c in live["changes"]] == [{"due": "2026-12-26"}, {"due": "2026-12-27"}]
     assert live["changes"][0]["evidence"][0]["kind"] == "progress_file"
+
+
+def progress_inputs(user, folder):
+    card = project(user, due="2026-08-20")
+    main = folder / "主进度.md"
+    main.touch()
+    box = folder / "投递"
+    box.mkdir()
+    primary = grant(user, "progress_file", main, card["id"])
+    delivery = grant(user, "progress_drop", box, card["id"])
+    return card, (primary, main), (delivery, box / "回访.md")
+
+
+def propose(user, source, day, *fields):
+    grant_row, path = source
+    path.write_text("\n".join([f"更新日期：2026-05-{day}", *fields]), encoding="utf-8")
+    return sync(user, grant_row)
+
+
+def supporting(card, **fields):
+    rows = [c for c in card["changes"] if c["fields"] == fields]
+    assert len(rows) == 1, [c["fields"] for c in card["changes"]]
+    return rows[0]
+
+
+def origins(change):
+    assert change["effective_at"] == max(e["observed_at"] for e in change["evidence"])
+    return [(e["kind"], e["observed_at"]) for e in change["evidence"]]
+
+
+@pytest.mark.parametrize("order", ["ABC", "BAC", "ACB", "BCA", "CAB", "CBA"])
+def test_risk_converges_after_partial_replacement_and_stays_ignored(paths, tmp_path, order):
+    with offline(paths) as user:
+        card, main, drop = progress_inputs(user, tmp_path)
+        steps = {
+            "A": (main, 12, "截止日：2026-08-22", "风险：等回访"),
+            "B": (drop, 13, "风险：等回访"),
+            "C": (main, 14, "截止日：2026-08-23"),
+        }
+        for key in order:
+            propose(user, *steps[key])
+            if order == "ABC" and key == "B":
+                before = detail(user, card)
+        live = detail(user, card)
+        assert live["due"] == "2026-08-20" and not live["risk"]
+        assert live["pending"] == len(live["changes"]) == 2
+        assert call(user, "projects")["projects"][0]["pending"] == 2
+        risk = supporting(live, risk="等回访")
+        assert origins(risk) == [
+            ("progress_file", timestamp("2026-05-12")),
+            ("progress_drop", timestamp("2026-05-13")),
+        ]
+        assert origins(supporting(live, due="2026-08-23")) == [
+            ("progress_file", timestamp("2026-05-14"))
+        ]
+        if order == "ABC":
+            for old in before["changes"]:
+                for action in ("accept", "edit", "ignore"):
+                    edit = {"progress": {"risk": "过期操作"}} if action == "edit" else {}
+                    decide(user, before, action, change=old, status=409, **edit)
+            assert detail(user, card) == live
+    with offline(paths) as user:
+        assert detail(user, card) == live
+        kept = decide(user, live, "ignore", change=risk)
+        assert kept["pending"] == 1 and kept["due"] == "2026-08-20" and not kept["risk"]
+        assert kept["changes"][0]["fields"] == {"due": "2026-08-23"}
+        history = next(e for e in kept["events"] if e["action"] == "ignored")
+        assert history["evidence"] == risk["evidence"]
+        propose(user, drop, 13, "风险：等回访")
+        assert detail(user, card) == kept
+
+
+@pytest.mark.parametrize("mode", ["manual", "accept", "edit"])
+def test_confirmed_date_leaves_one_risk_with_both_origins(user, tmp_path, mode):
+    card, main, drop = progress_inputs(user, tmp_path)
+    propose(user, main, 12, "截止日：2026-08-22", "风险：等回访")
+    propose(user, drop, 13, "风险：等回访")
+    before = detail(user, card)
+    if mode == "manual":
+        saved = update(user, before, progress={"due": "2026-08-22"})
+    else:
+        file = tmp_path / "单独期限.md"
+        file.touch()
+        source = grant(user, "progress_file", file, card["id"])
+        due = "2026-08-22" if mode == "accept" else "2026-08-24"
+        propose(user, (source, file), 15, "截止日：" + due)
+        current = detail(user, card)
+        patch = {"progress": {"due": "2026-08-22"}} if mode == "edit" else {}
+        saved = decide(user, current, mode, change=supporting(current, due=due), **patch)
+    assert saved["pending"] == 1 and saved["due"] == "2026-08-22" and not saved["risk"]
+    risk = supporting(saved, risk="等回访")
+    assert [e["source_id"] for e in risk["evidence"]] == [main[0]["id"], drop[0]["id"]]
+    decide(user, before, status=409)
+    confirmed = decide(user, saved)
+    assert confirmed["provenance"]["risk"] == risk["evidence"]
+    assert confirmed["provenance"]["due"] == saved["provenance"]["due"]
+    assert not confirmed["pending"]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_shared_fields_keep_their_own_sources_through_split_and_conflict(paths, tmp_path, reverse):
+    with offline(paths) as user:
+        card, main, drop = progress_inputs(user, tmp_path)
+        both = [(main, 12), (drop, 13)]
+        updates = [(main, 14), (drop, 15)]
+        if reverse:
+            both.reverse()
+            updates.reverse()
+        for source, day in both:
+            propose(user, source, day, "截止日：2026-08-22", "风险：等回访")
+        joined = detail(user, card)
+        assert joined["pending"] == 1
+        old = supporting(joined, due="2026-08-22", risk="等回访")
+        assert [e["kind"] for e in old["evidence"]] == ["progress_file", "progress_drop"]
+        propose(user, *updates[0], "截止日：2026-08-23")
+        split = detail(user, card)
+        assert split["pending"] == 3
+        assert supporting(split, risk="等回访")["evidence"] == old["evidence"]
+        for day, source in [(22, updates[1][0]), (23, updates[0][0])]:
+            proof = supporting(split, due=f"2026-08-{day}")["evidence"]
+            assert [e["source_id"] for e in proof] == [source[0]["id"]]
+        decide(user, joined, status=409)
+        propose(user, *updates[1], "截止日：2026-08-23")
+        dates = detail(user, card)
+        assert dates["pending"] == 2 and dates["due"] == card["due"]
+        assert supporting(dates, risk="等回访")["evidence"] == old["evidence"]
+        date_proof = supporting(dates, due="2026-08-23")["evidence"]
+        assert [e["observed_at"] for e in date_proof] == [
+            timestamp("2026-05-14"),
+            timestamp("2026-05-15"),
+        ]
+        propose(user, drop, 16, "风险：场地未定")
+        live = detail(user, card)
+        assert live["pending"] == 3 and live["due"] == card["due"] and not live["risk"]
+        assert origins(supporting(live, risk="等回访")) == [("progress_file", timestamp("2026-05-12"))]
+        assert origins(supporting(live, risk="场地未定")) == [
+            ("progress_drop", timestamp("2026-05-16"))
+        ]
+        assert live["changes"][-1]["fields"] == {"risk": "场地未定"}
+        assert supporting(live, due="2026-08-23")["evidence"] == date_proof
+        decide(user, dates, change=supporting(dates, risk="等回访"), status=409)
+    with offline(paths) as user:
+        assert detail(user, card) == live
+        kept = decide(user, live, "ignore", change=supporting(live, risk="场地未定"))
+        picked = decide(user, kept, change=supporting(kept, risk="等回访"))
+        assert picked["risk"] == "等回访" and picked["due"] == card["due"] and picked["pending"] == 1
+        assert picked["provenance"]["risk"] == old["evidence"][:1]
+
+
+def test_restatement_changes_only_the_named_field_time(user, tmp_path):
+    card, main, drop = progress_inputs(user, tmp_path)
+    for source, day in ((main, 12), (drop, 13)):
+        propose(user, source, day, "截止日：2026-08-22", "风险：等回访")
+    propose(user, main, 14, "截止日：2026-08-22")
+    live = detail(user, card)
+    assert live["pending"] == 2 and live["due"] == card["due"]
+    assert origins(supporting(live, due="2026-08-22")) == [
+        ("progress_file", timestamp("2026-05-14")),
+        ("progress_drop", timestamp("2026-05-13")),
+    ]
+    assert origins(supporting(live, risk="等回访")) == [
+        ("progress_file", timestamp("2026-05-12")),
+        ("progress_drop", timestamp("2026-05-13")),
+    ]
+
+
+def test_late_primary_risk_not_blocked_by_superseded_drop(user, tmp_path):
+    card, main, drop = progress_inputs(user, tmp_path)
+    propose(user, drop, 13, "截止日：2026-08-22", "风险：等回访")
+    propose(user, main, 14, "截止日：2026-08-23")
+    propose(user, drop, 15, "截止日：2026-08-23")
+    propose(user, drop, 16, "风险：场地未定")
+    propose(user, main, 12, "截止日：2026-08-22", "风险：等回访")
+    live = detail(user, card)
+    assert live["pending"] == 3 and live["due"] == card["due"]
+    assert origins(supporting(live, risk="等回访")) == [("progress_file", timestamp("2026-05-12"))]
+    assert origins(supporting(live, risk="场地未定")) == [("progress_drop", timestamp("2026-05-16"))]
+    assert len(supporting(live, due="2026-08-23")["evidence"]) == 2
+
+
+@pytest.mark.parametrize("copies", [31, 32, 33, 42])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_evidence_cap_preserves_an_independent_location(user, tmp_path, copies, reverse):
+    card = project(user, due="2026-08-20")
+    a, b = tmp_path / "甲", tmp_path / "乙"
+    a.mkdir()
+    b.mkdir()
+    first, second = [grant(user, "progress_drop", path, card["id"]) for path in (a, b)]
+    (a / "同名.md").write_text("更新日期：2026-05-12\n风险：等回访")
+    for i in range(copies):
+        (b / (f"乙{i}.md" if i else "同名.md")).write_text("更新日期：2026-05-13\n风险：等回访")
+    for source in (second, first) if reverse else (first, second):
+        sync(user, source)
+    before = detail(user, card)
+    combined = supporting(before, risk="等回访")
+    assert len(combined["evidence"]) == 32
+    assert {e["source_id"] for e in combined["evidence"]} == {first["id"], second["id"]}
+    propose(user, (second, b / "新风险.md"), 14, "风险：场地未定")
+    current = detail(user, card)
+    assert current["pending"] == 2 and current["due"] == card["due"] and not current["risk"]
+    assert origins(supporting(current, risk="等回访")) == [("progress_drop", timestamp("2026-05-12"))]
+    assert supporting(current, risk="等回访")["evidence"][0]["source_id"] == first["id"]
+    assert supporting(current, risk="场地未定")["evidence"][0]["source_id"] == second["id"]
+    decide(user, before, status=409)
+
+
+def stored_changes(user, card):
+    with user.client.app.state.db() as db:
+        return [
+            Change.model_validate(row, from_attributes=True).model_dump()
+            for row in db.scalars(
+                select(Proposal).where(Proposal.project_id == card["id"]).order_by(Proposal.id)
+            )
+        ]
+
+
+def legacy_pending(user, folder, monkeypatch):
+    from app.services import projects
+
+    card, main, drop = progress_inputs(user, folder)
+    propose(user, main, 12, "截止日：2026-08-22", "风险：等回访")
+    propose(user, drop, 13, "风险：等回访")
+    # Reproduce the old write path: narrowing did not coalesce equal groups.
+    with monkeypatch.context() as patch:
+        patch.setattr(projects, "consolidate", lambda rows: {p.digest: p for p in rows})
+        propose(user, main, 14, "截止日：2026-08-23")
+    return card, main, drop
+
+
+@pytest.mark.parametrize("action", ["accept", "edit", "ignore"])
+def test_legacy_pending_read_only_until_review_of_combined_evidence(
+    paths, tmp_path, monkeypatch, action
+):
+    with offline(paths) as user:
+        card, _, _ = legacy_pending(user, tmp_path, monkeypatch)
+        original = stored_changes(user, card)
+        assert len(original) == 3 and all(c["state"] == "pending" for c in original)
+    with offline(paths) as user:
+        fresh = detail(user, card)
+        assert fresh["pending"] == len(fresh["changes"]) == 2
+        assert call(user, "projects")["projects"][0]["pending"] == 2
+        risk = supporting(fresh, risk="等回访")
+        assert len(risk["evidence"]) == 2
+        patch = {"progress": {"risk": "本人调整"}} if action == "edit" else {}
+        for old in original:
+            if old["fields"] == risk["fields"]:
+                assert (
+                    decide(user, fresh, action, change=old, status=409, **patch)["error"]["code"]
+                    == "stale_version"
+                )
+        assert stored_changes(user, card) == original
+        assert detail(user, card) == fresh
+    with offline(paths) as user:
+        assert detail(user, card) == fresh and stored_changes(user, card) == original
+        after = decide(user, fresh, action, change=risk, **patch)
+        assert after["pending"] == 1 and after["due"] == card["due"]
+        assert after["risk"] == {"accept": "等回访", "edit": "本人调整", "ignore": ""}[action]
+        assert after["changes"] == [supporting(fresh, due="2026-08-23")]
+        assert (
+            next(e for e in after["events"] if e["action"] in ("accepted", "edited", "ignored"))[
+                "evidence"
+            ][:2]
+            == risk["evidence"]
+        )
+        decide(user, fresh, action, change=risk, status=409, **patch)
+    with offline(paths) as user:
+        assert detail(user, card) == after
+
+
+def test_legacy_group_becomes_stale_if_an_origin_changes(user, tmp_path, monkeypatch):
+    card, _, drop = legacy_pending(user, tmp_path, monkeypatch)
+    old = detail(user, card)
+    risk = supporting(old, risk="等回访")
+    propose(user, drop, 16, "风险：场地未定")
+    decide(user, old, change=risk, status=409)
+    actual = detail(user, card)
+    assert actual["risk"] == "" and actual["pending"] == 3
+    assert origins(supporting(actual, risk="等回访")) == [("progress_file", timestamp("2026-05-12"))]
+    assert origins(supporting(actual, risk="场地未定")) == [("progress_drop", timestamp("2026-05-16"))]
+
+
+def test_legacy_live_count_agrees_with_projects_without_rewriting_frozen_issues(
+    paths, tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    from test_phone_continuity import endpoints
+    from test_reading_devices import approve_migrated, scanned, send
+
+    from app.models.briefs import Issue
+    from app.models.library import now_ms
+    from app.services.briefs import boundary
+
+    cutoff = boundary(now_ms() + 60_000, following=True)
+    with endpoints(paths, SimpleNamespace(now=cutoff + 1), monkeypatch) as user:
+        phone = scanned(user)
+        approve_migrated(user, phone)
+        card, _, _ = legacy_pending(user, tmp_path, monkeypatch)
+        with user.state.db() as db:
+            owner = db.scalar(select(Proposal.owner_id).where(Proposal.project_id == card["id"]))
+            db.add(Issue(owner_id=owner, cutoff=cutoff, created_at=cutoff, pending=3, incomplete=0))
+            db.commit()
+        current = detail(user, card)
+        assert (
+            call(user, "briefs")["pending"] == send(user, phone)["pending"] == current["pending"] == 2
+        )
+        decide(user, current, "ignore", change=supporting(current, risk="等回访"))
+        assert call(user, "briefs")["pending"] == send(user, phone)["pending"] == 1
+        assert call(user, "briefs", cutoff=cutoff)["pending"] == 3
+        assert send(user, phone, cutoff=cutoff)["pending"] == 3
+
+
+def test_editing_a_date_does_not_attribute_a_new_human_risk_to_the_file(user, tmp_path):
+    card, main, _ = progress_inputs(user, tmp_path)
+    propose(user, main, 12, "截止日：2026-08-22")
+    edited = decide(
+        user, detail(user, card), "edit", progress={"due": "2026-08-23", "risk": "本人补充"}
+    )
+    assert [e["kind"] for e in edited["provenance"]["due"]] == ["progress_file", "manual"]
+    assert [e["kind"] for e in edited["provenance"]["risk"]] == ["manual"]

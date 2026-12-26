@@ -10,10 +10,13 @@ import {
   read,
   decision,
   sameId,
+  versionPage,
   write,
   deleted,
 } from "@/lib/operations";
+import { ReadError } from "@/lib/client";
 import { labels, originNames, stamp } from "@/lib/today";
+import { answerGap } from "@/lib/library";
 import { ActionError, Confirm, Heading, ReadState, Result, Workspace } from "./work";
 import { useAction, useRead } from "./use-work";
 import { EditEntry, GroupEntry, patchEntry, reasons, Revision } from "./entry-forms";
@@ -52,6 +55,79 @@ function GroupLinks({ item }: { item: Entry }) {
     </>
   );
 }
+function VersionHistory({
+  item,
+  view,
+  refresh,
+}: {
+  item: Entry;
+  view: (id: string) => void;
+  refresh: () => void;
+}) {
+  // The detail always owns the current text. Retain only the boundary IDs between pages.
+  const [boundaries, set] = useState<string[]>([]);
+  const before = boundaries.at(-1);
+  const { data, error, reload } = useRead(before ?? "", async (signal) => {
+    if (!before) return item;
+    const page = await read(
+      "library/" + item.id + "/versions?before=" + before,
+      versionPage,
+      signal,
+    );
+    if (
+      page.id !== item.id ||
+      page.version !== item.version ||
+      !page.versions.length ||
+      page.versions.some((v) => boundaries.includes(v.id))
+    )
+      throw new ReadError("stale", 409);
+    return page;
+  });
+  const page = before ? data : item;
+  const last = page?.versions.at(-1);
+  return (
+    <section className="work-history">
+      <h2>
+        <ClockCounterClockwise size={20} />
+        原文与修订记录
+      </h2>
+      {(before || page?.has_earlier) && (
+        <div className="work-actions">
+          {before && (
+            <button className="text-link" onClick={() => set(boundaries.slice(0, -1))}>
+              较新记录
+            </button>
+          )}
+          {page && <span className="quiet">第 {boundaries.length + 1} 批</span>}
+          {page?.has_earlier && last && (
+            <button className="text-link" onClick={() => set([...boundaries, last.id])}>
+              更早记录
+            </button>
+          )}
+        </div>
+      )}
+      {!page ? (
+        <ReadState error={error} reload={error?.code === "stale" || error?.status === 404 ? refresh : reload} />
+      ) : page.versions.length ? (
+        <div className="editions">
+          {page.versions.map((v) => (
+            <button key={v.id} onClick={() => view(v.id)}>
+              <span>
+                <strong>{reasons[v.reason] ?? "历史版本"}</strong>
+                <small>{v.title}</small>
+              </span>
+              <span>{stamp(v.created_at)}</span>
+              <CaretRight aria-hidden size={15} />
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p className="quiet">暂无历史版本。</p>
+      )}
+    </section>
+  );
+}
+
 function RecordView({ id }: { id: string }) {
   const { data, error, install, reload } = useRead(id, (s) =>
     Promise.all([byId("library", id, entry, s), read("projects", projects, s)]),
@@ -99,6 +175,7 @@ function RecordView({ id }: { id: string }) {
     );
   }
   const question = item.category === "question";
+  const gap = item.missing && answerGap(item.missing);
   return (
     <>
       <Heading
@@ -139,8 +216,8 @@ function RecordView({ id }: { id: string }) {
               <Quotes weight="fill" size={19} />
               {item.corrected ? "当前内容" : question ? "同轮回答" : "报告原文"}
             </h2>
-            {item.missing ? (
-              <p className="missing-copy">仅问题 · 还没有收录可靠的对应回答，不能据此得出结论。</p>
+            {gap ? (
+              <p className="missing-copy">{gap.label} · {gap.note}</p>
             ) : (
               <div className="original">{item.body || "暂无可读的原文。"}</div>
             )}
@@ -154,26 +231,7 @@ function RecordView({ id }: { id: string }) {
               </div>
             )}
           </section>
-          <section className="work-history editions">
-            <h2>
-              <ClockCounterClockwise size={20} />
-              原文与修订记录
-            </h2>
-            {item.versions.length ? (
-              item.versions.map((v) => (
-                <button key={v.id} onClick={() => view(v.id)}>
-                  <span>
-                    <strong>{reasons[v.reason] ?? "历史版本"}</strong>
-                    <small>{v.title}</small>
-                  </span>
-                  <span>{stamp(v.created_at)}</span>
-                  <CaretRight aria-hidden size={15} />
-                </button>
-              ))
-            ) : (
-              <p className="quiet">暂无历史版本。</p>
-            )}
-          </section>
+          <VersionHistory key={item.version} item={item} view={view} refresh={reload} />
           <div>
             <button
               className="text-link danger-link"
@@ -361,7 +419,7 @@ function RecordView({ id }: { id: string }) {
 export function EntryPage({ id }: { id: string }) {
   return (
     <Workspace section="library" child="资料与出处">
-      <RecordView id={id} />
+      <RecordView key={id} id={id} />
     </Workspace>
   );
 }

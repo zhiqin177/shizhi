@@ -7,6 +7,7 @@ from pydantic import Field, SecretStr, StrictInt, StringConstraints, field_valid
 from app.schemas.contracts import Model
 from app.schemas.insights import PressItem
 from app.schemas.library import Consent, EntryKind, Identifier, OriginKind
+from app.schemas.reading_time import ReadingTime
 
 DeviceLabel = Annotated[
     str, StringConstraints(min_length=1, max_length=30, pattern=r"^[^\x00-\x1f/\\\x7f]+$")
@@ -111,7 +112,7 @@ class Query(Model):
 
 
 class Command(Query):
-    operation: Literal["status", "read", "logout"]
+    operation: Literal["status", "read", "feed", "projects", "logout"]
 
 
 class PhoneInfo(Model):
@@ -136,3 +137,17 @@ class Phones(Model):
     url: str | None
     grant: GrantInfo | None
     devices: list[PhoneInfo]
+
+
+class PhoneStory(Model):
+    section: Literal["news", "research", "product", "tech"] | None
+    day: str | None
+    story: ReadingItem | PressItem
+    time_info: ReadingTime = Field(default_factory=ReadingTime)
+
+
+class PhoneWindow(Model):
+    schema_version: Literal["phone.feed.v1"] = "phone.feed.v1"
+    items: list[PhoneStory]
+    next_page: Query | None
+    today: str

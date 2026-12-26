@@ -19,6 +19,7 @@ class Article(Owned, Mutable, Base):
     )
     channel: Mapped[str] = mapped_column(String(16))
     stated_date: Mapped[bool] = mapped_column(default=False)
+    stated_time: Mapped[bool] = mapped_column(default=False, server_default="0")
     fingerprint: Mapped[str] = mapped_column(String(64))
     url: Mapped[str] = mapped_column(Text)
     title: Mapped[str] = mapped_column(String(300))
@@ -73,3 +74,35 @@ class PressLine(Owned, Base):
     )
     article_version: Mapped[int | None]
     event_id: Mapped[str | None] = mapped_column(ForeignKey("project_events.id", ondelete="SET NULL"))
+
+
+class NewsChange(Owned, Base):
+    """A versioned decision, never a second copy of the article or report."""
+
+    __tablename__ = "news_changes"
+    __table_args__ = (
+        UniqueConstraint("owner_id", "record", "revision", name="uq_news_revision"),
+        Index("ix_news_event", "owner_id", "event", "topic", "current", "created_at", "id"),
+        Index("ix_news_story", "owner_id", "fingerprint", "current"),
+        Index("ix_news_card", "owner_id", "article_id"),
+    )
+    event: Mapped[str] = mapped_column(String(64))
+    topic: Mapped[str] = mapped_column(String(84))
+    record: Mapped[str] = mapped_column(String(64))
+    publisher: Mapped[str] = mapped_column(String(64))
+    study: Mapped[str] = mapped_column(String(64))
+    role: Mapped[str] = mapped_column(String(32))
+    stance: Mapped[str] = mapped_column(String(12))
+    revision: Mapped[int]
+    action: Mapped[str] = mapped_column(String(16))
+    current: Mapped[bool]
+    visible: Mapped[bool]
+    request_digest: Mapped[str] = mapped_column(String(64))
+    fingerprint: Mapped[str | None] = mapped_column(String(64))
+    article_id: Mapped[str | None] = mapped_column(
+        ForeignKey("public_articles.id", ondelete="SET NULL")
+    )
+    article_version: Mapped[int | None]
+    origin_id: Mapped[str | None] = mapped_column(String(32))
+    receipt_id: Mapped[str | None] = mapped_column(String(32))
+    source_id: Mapped[str | None] = mapped_column(String(32))

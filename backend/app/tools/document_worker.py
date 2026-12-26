@@ -8,10 +8,64 @@ import sys
 import threading
 import time
 
-from app.tools.documents import MAX_BYTES, MAX_TEXT, ReadIssue, check_docx, clean_text
+from app.tools.documents import (
+    MAX_BYTES,
+    MAX_TABLE_DEPTH,
+    MAX_TEXT,
+    ReadIssue,
+    StructuredText,
+    TableCell,
+    check_docx,
+    checked_text,
+    clean_text,
+    table_cell,
+    table_row,
+)
 
 
-def parse(suffix, data):
+def _word_rows(table, legacy, nested, depth=1):
+    from docx.text.paragraph import Paragraph
+
+    if depth > MAX_TABLE_DEPTH:
+        raise ReadIssue("incomplete")
+    size = 0
+    for row in table.rows:
+        cells, flat = [], []
+        middle = 0
+        for cell in row.cells:
+            # Interior columns cannot be stripped by clean_text. Stop a large
+            # merged value before accumulating a copy for every covered column.
+            if len(cells) > 1:
+                middle += len(cells[-1]) + 3
+                if middle > MAX_TEXT:
+                    raise ReadIssue("too_large")
+            value = cell.text
+            if depth == 1:
+                flat.append(value)
+            else:
+                nested.append(value)
+            if not cell.tables:
+                cells.append(table_cell(value))
+                continue
+            content = TableCell()
+            for block in cell.iter_inner_content():
+                if isinstance(block, Paragraph):
+                    if content.text:
+                        content.append("\n")
+                    content.append(block.text)
+                else:
+                    content.add_table(_word_rows(block, legacy, nested, depth + 1))
+            cells.append(content.render())
+        if depth == 1:
+            legacy.append(" | ".join(flat))
+        rendered = table_row(cells)
+        size += len(rendered.strip())
+        if size > MAX_TEXT:
+            raise ReadIssue("too_large")
+        yield rendered
+
+
+def parse(suffix, data, *, nested=None):
     if suffix == ".pdf":
         from pypdf import PdfReader
 
@@ -31,11 +85,31 @@ def parse(suffix, data):
                 raise ReadIssue("too_large")
     elif suffix == ".docx":
         from docx import Document
+        from docx.text.paragraph import Paragraph
 
         check_docx(data)
         doc = Document(io.BytesIO(data))
-        parts = [p.text for p in doc.paragraphs]
-        parts.extend(" | ".join(c.text for c in row.cells) for t in doc.tables for row in t.rows)
+        if nested is None:
+            nested = []
+        parts, paragraphs, rows = [], [], []
+        has_table = bool(doc.tables)
+        for block in doc.iter_inner_content():
+            if isinstance(block, Paragraph):
+                text = block.text
+                # In a mixed report, a paragraph can look exactly like a rendered row.
+                parts.append("〔正文〕" + text if has_table and " | " in text else text)
+                paragraphs.append(text)
+            else:
+                parts.extend(_word_rows(block, rows, nested))
+        legacy = "\n".join(paragraphs + rows)
+        if nested:
+            raw = "\n".join(nested)
+            if raw.strip():
+                clean_text(raw)
+                # A table-only document could have had no importable v1 text.
+                if not legacy.strip():
+                    legacy = None
+        return checked_text("\n".join(parts), legacy)
     else:
         raise ReadIssue("unsupported")
     return clean_text("\n".join(parts))
@@ -59,8 +133,14 @@ if __name__ == "__main__":
     else:
         resource.setrlimit(resource.RLIMIT_DATA, (cap, hard))
     try:
-        text = parse(sys.argv[1], sys.stdin.buffer.read(MAX_BYTES + 1))
+        nested = []
+        text = parse(sys.argv[1], sys.stdin.buffer.read(MAX_BYTES + 1), nested=nested)
         result = {"text": text}
+        raw = "\n".join(nested)
+        if raw.strip():
+            result["nested_text"] = raw
+        if isinstance(text, StructuredText):
+            result["legacy_text"] = text.legacy_text
     except ReadIssue as error:
         result = {"error": error.code}
     except Exception:

@@ -1,0 +1,68 @@
+{
+  "schema": "topics.samples.v1",
+  "instruction": "只依据五段虚构实测报告 P1 至 P5 回答 Q1 至 Q5。不联网，不调用工具，不推断原因或是否达标。仅输出约定格式的 JSON。points 按 Q1 至 Q5 顺序各一项，key 为题号，ref 为支持答案的唯一段号，quote 逐字复制该段全部原文及标点。answer 只抄原文中的阿拉伯数字和紧随其后的一个单位字，不加空格或标点。",
+  "cases": [
+    {
+      "name": "砾湾档案",
+      "stage": "原型",
+      "next_step": "比较改写问法前后的检索结果",
+      "risk": "",
+      "due": null,
+      "key": "retrieval",
+      "report": "砾湾档案检索实测，改写问法后漏掉2篇报告。",
+      "question": "砾湾档案改写问法后漏掉几篇报告？",
+      "answer": "2篇"
+    },
+    {
+      "name": "葵舟票据",
+      "stage": "开发",
+      "next_step": "验证倾斜票据的图像识别效果",
+      "risk": "图像中的金额容易误读",
+      "due": null,
+      "key": "vision",
+      "report": "葵舟票据图像识别实测，倾斜票据中有3处金额误读。",
+      "question": "葵舟票据的倾斜票据中有几处金额误读？",
+      "answer": "3处"
+    },
+    {
+      "name": "芦汀协作",
+      "stage": "验收",
+      "next_step": "核对撤销授权后的访客权限",
+      "risk": "访客可能越权读取文件",
+      "due": null,
+      "key": "privacy",
+      "report": "芦汀协作隐私实测，撤销授权后访客仍能读取1份文件。",
+      "question": "芦汀协作撤销授权后访客仍能读取几份文件？",
+      "answer": "1份"
+    },
+    {
+      "name": "澄岭工单",
+      "stage": "联调",
+      "next_step": "验证 Agent 派单中断后的重试",
+      "risk": "重试时可能重复发送",
+      "due": null,
+      "key": "agent",
+      "report": "澄岭工单 Agent 派单实测，中断后重试导致重复发送4次。",
+      "question": "澄岭工单中断后重试导致重复发送几次？",
+      "answer": "4次"
+    },
+    {
+      "name": "砚林收件",
+      "stage": "复测",
+      "next_step": "核对乱序导入后的分片完整性",
+      "risk": "乱序到达时可能漏收",
+      "due": null,
+      "key": "ingest",
+      "report": "砚林收件分片导入实测，乱序到达后漏收5片。",
+      "question": "砚林收件的分片乱序到达后漏收几片？",
+      "answer": "5片"
+    }
+  ],
+  "order": [
+    3,
+    5,
+    1,
+    4,
+    2
+  ]
+}

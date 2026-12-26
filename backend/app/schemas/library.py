@@ -171,6 +171,7 @@ class Collected(Model):
 
 class SourceView(Model):
     id: Identifier
+    managed_by_profile: bool = False
     app_key: str | None = None
     kind: SourceKind
     label: str
@@ -218,10 +219,31 @@ class Group(Decision):
 
 
 class Trace(Model):
+    """Collection history, including copies which may now describe older text."""
+
     source: OriginKind
     locator: str
     observed_at: int
     size: int
+
+
+class FieldEvidence(Model):
+    kind: Literal["original", "manual", "missing", "unknown"]
+    edition_id: Identifier | None
+
+
+class SourceEvidence(Trace):
+    # Content agreement with a retained source, not attribution of a past delivery.
+    relation: Literal["supports", "historical", "unknown"]
+
+
+class EntryEvidence(Model):
+    id: Identifier
+    version: Version
+    edition_id: Identifier | None
+    title: FieldEvidence
+    body: FieldEvidence
+    sources: list[SourceEvidence]
 
 
 class Revision(Model):
@@ -234,7 +256,7 @@ class Revision(Model):
 
 
 class RevisionBody(Revision):
-    body: str
+    body: Annotated[str, StringConstraints(strip_whitespace=False)]
 
 
 class Card(Model):
@@ -257,8 +279,16 @@ class Card(Model):
 
 
 class Detail(Card):
-    body: str
+    body: Annotated[str, StringConstraints(strip_whitespace=False)]
     versions: list[Revision]
+    has_earlier: bool = Field(default=False, exclude_if=lambda value: not value)
+
+
+class RevisionPage(Model):
+    id: Identifier
+    version: Version
+    versions: list[Revision] = Field(max_length=100)
+    has_earlier: bool
 
 
 class LibraryPage(Model):

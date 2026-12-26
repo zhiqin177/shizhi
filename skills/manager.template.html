@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>拾知 · 产品经理 Skill 库</title>
+<style>
+:root{--paper:#f6f5ee;--pine:#175744;--ink:#1b332b;--muted:#5e6c64;--line:#d9e0d7;--light:#e5eee6;--white:#fffefa;--serif:"Songti SC","Noto Serif CJK SC",STSong,serif}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.62 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}button,a,input,textarea,select{font:inherit;color:inherit}button,a{cursor:pointer;-webkit-tap-highlight-color:transparent}button{border:none;padding:0;background:none}button:disabled{cursor:default}button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible,textarea:focus-visible{outline:3px solid #b17a30;outline-offset:3px}button:hover:not(:disabled),a:hover{filter:brightness(.94)}
+main{width:min(1144px,92%);margin:0 auto 24px}.row{display:flex;align-items:center;gap:12px}.spread{justify-content:space-between;flex-wrap:wrap}header{padding:22px 0 20px;border-bottom:1px solid #cbd5cc}.logo{font:700 25px/1.3 var(--serif);letter-spacing:2px}.topic{border-left:1px solid #bcc9c1;padding-left:15px;margin-left:4px;color:var(--muted);font-size:14px}
+h1,h2,h3,p{margin:0}h1,h2{font-family:var(--serif);font-weight:700;line-height:1.35}h1{font-size:clamp(26px,3vw,36px);letter-spacing:.5px}h2{font-size:clamp(24px,2.3vw,30px);max-width:24em;text-wrap:balance}h3{font-size:15px}small,.note{font-size:13px;color:var(--muted)}.lead{margin:29px 0 22px;align-items:flex-end}.lead p{margin-top:7px;color:var(--muted)}.primary,.outline{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:9px;font-weight:550;border:1px solid var(--pine);padding:10px 18px;line-height:22px;text-decoration:none;min-height:44px}.primary{background:var(--pine);color:#fff}.outline{color:var(--pine);background:var(--white);border-color:#b3c7bb}.outline:disabled{opacity:.52}.workspace{display:grid;grid-template-columns:minmax(340px,37%) minmax(0,1fr);gap:18px;align-items:start}.pane{border-radius:18px;background:var(--white);border:1px solid var(--line);min-width:0;box-shadow:0 4px 14px #30381d03}.left{padding:18px 13px}.left .top{margin:0 7px 13px}.chip{display:inline-flex;align-items:center;gap:6px;border-radius:6px;background:#edf1e7;font-size:13px;color:var(--pine);padding:3px 9px;font-weight:550}.status-dot{width:7px;height:7px;border-radius:50%;background:#58856f;display:inline-block}.search{width:100%;border:1px solid var(--line);border-radius:9px;background:#fafbf8;padding:9px 12px;margin:0 0 9px;font-size:14px}
+.entry{display:flex;gap:4px;align-items:center;padding:3px 8px 3px 10px;border-radius:12px;margin:3px 0;border:1px solid transparent}.entry.active{background:var(--light);border-color:#c5d8ca}.entry.off{color:#69716d}.entry:not(.active):hover{background:#f6f7f2}.title{text-align:left;flex:1;min-width:0;padding:10px 0}.title b,.title small{display:block}.title b{font-size:15px;font-weight:600}.title small{margin-top:3px;line-height:1.35}.title[aria-current=true] b{color:var(--pine)}.pin,.switch{display:grid;place-items:center;width:40px;height:44px;flex-shrink:0}.pin{color:#7a887e}.pin[aria-pressed=true]{color:#9a631f}.pin[aria-pressed=true] svg{fill:#edc478}.pin:disabled{opacity:.33}.switch span{display:block;position:relative;width:36px;height:21px;border-radius:13px;background:#a1aaa3}.switch span:after{content:"";position:absolute;width:15px;height:15px;top:3px;left:3px;background:white;border-radius:50%}.switch[aria-checked=true] span{background:var(--pine)}.switch[aria-checked=true] span:after{left:18px}.left .foot{padding:12px 7px 0;margin-top:8px;border-top:1px solid var(--line)}.empty{padding:20px 12px}.right{padding:clamp(21px,3vw,34px)}.eyebrow{font-size:13px;font-weight:600;color:var(--pine);letter-spacing:.4px}.right h2{margin:14px 0 10px}.purpose{color:var(--muted)}.ruler{height:1px;background:var(--line);margin:21px 0}.questions{margin:9px 0 20px;list-style:none;padding:0;counter-reset:questions}.questions li{margin:8px 0;display:flex;gap:13px;align-items:baseline}.questions li:before{counter-increment:questions;content:counter(questions,decimal-leading-zero);font:italic 16px Georgia,serif;color:#467560;min-width:18px}.scope{padding:14px 17px;border-radius:10px;background:#f5f5ed;display:grid;grid-template-columns:max-content 1fr;gap:7px 14px;font-size:14px}.scope strong{font-weight:500;color:var(--muted)}summary{cursor:pointer;font-weight:550;padding:16px 0 12px;font-size:14px}summary small{margin-left:6px;font-weight:400}.cmd{border-radius:10px;width:100%;min-height:230px;padding:14px 16px;resize:vertical;background:#fbfcf9;border:1px solid var(--line);font-size:14px;line-height:1.68}.actions{flex-wrap:wrap;margin-top:10px;gap:9px}.actions button,.actions a{font-size:14px}.hint{margin-top:12px}.ok{color:var(--pine);font-weight:550}.leg{margin-top:19px;display:flex;gap:14px;justify-content:space-between;flex-wrap:wrap;color:var(--muted);font-size:13px}.reset{white-space:nowrap;text-decoration:underline;text-underline-offset:4px}.mobileReturn{display:none}.muted-action{font-size:14px;color:var(--pine);padding:9px 5px}#preset:disabled{cursor:not-allowed}
+@media(max-width:830px){main{width:min(680px,93%)}.workspace{grid-template-columns:1fr}.lead{margin:21px 0 15px}.lead p{font-size:14px}.left{padding:14px 12px}.entry{margin:0;padding:0 6px}.title{padding:7px 0}.right{scroll-margin-top:10px}.mobileReturn{display:block;font-size:13px;text-decoration:underline;color:var(--pine)}.lead .outline{font-size:14px}.pin,.switch{width:44px}.intro-text{width:100%}header{padding:14px 0}.logo{font-size:22px}.scope{grid-template-columns:1fr;gap:3px}.scope strong:not(:first-child){margin-top:8px}.topic{font-size:13px;padding-left:10px}.right h2{font-size:24px}.cmd,.search{font-size:16px}}
+@media(max-width:440px){.entry{gap:0}.title b{font-size:14px}.lead{gap:9px}.topic{border:0;padding:0;margin:0}.actions .primary,.actions .outline{padding:9px 12px;flex-grow:1}.right{padding:18px}.title small{font-size:12px}.row{gap:9px}.left .top{gap:4px}.logo svg{width:26px}.leg{gap:6px}}
+.pickers{display:flex;gap:10px;flex-wrap:wrap;margin:15px 0 0}.pickers label{flex:1;font-size:13px;color:var(--muted)}select{display:block;width:100%;background:var(--white);border:1px solid var(--line);border-radius:8px;padding:9px 12px;color:var(--ink);min-height:44px;margin-top:4px;font-size:15px}.primary:disabled{opacity:.5}#clue{margin:7px 0 0}#status{margin-top:9px}.topic,.scope,.entry{overflow-wrap:anywhere}#feedback{color:var(--pine)}.help{margin-top:18px}.scope{line-height:1.55}#back{margin-top:14px}#detail{scroll-margin-top:12px}#detail:focus{outline:none}#copy{min-width:9em}#menu{scroll-margin-top:12px}.right h2{font-size:clamp(23px,2.1vw,28px)}
+@media(max-width:530px){.pickers{flex-direction:column}.lead h1{font-size:25px}.lead p{font-size:14px}.scope{display:block}.scope strong{display:block}.scope span{display:block}.scope strong:not(:first-child){margin-top:7px}}
+</style>
+</head>
+<body>
+<main>
+<header class="row spread"><div class="row logo"><svg width="31" height="34" viewBox="0 0 32 36" fill="none" aria-hidden="true"><path d="M3 5.5Q3 3 6 3H21V27L12 22 3 27Z" fill="#9cb59e"/><path d="M10 9Q10 6 13 6H28V33L19 27 10 33Z" fill="#175744"/><path d="M15 13H23M15 18H21" stroke="#fffcf4" stroke-width="1.7" stroke-linecap="round"/></svg>拾知<span class="topic">产品经理 · Skill 库</span></div><span class="note" id="save"></span></header>
+<div class="row spread lead"><div class="intro-text"><h1>AI 有什么新发展？我的产品用得上吗？</h1><p>先看新能力，再回到手头产品。查公开资料找研究专员，核对开发进度找 Orca。</p></div><button class="outline" id="preset" type="button">组合公开调研</button></div>
+<div class="workspace">
+<section class="pane left" id="menu" aria-label="技能管理">
+<div class="row spread top"><h3>我的 Skill</h3><span id="count" class="note"></span></div>
+<input type="search" class="search" id="search" placeholder="搜索问题、领域或工具" aria-label="搜索问题、领域或工具">
+<div id="entries"></div>
+<p class="note foot">置顶优先，其次按产品经理推荐顺序。关闭的项目排在末尾。当前没有大众使用统计。</p>
+</section>
+<section class="pane right" id="detail" aria-label="指令与适用范围"></section>
+</div>
+<footer class="leg"><span>独立管理页 · 只控制这里的指令，不改变原有采集计划，也不能撤回已经发出的内容。</span><span id="feedback" role="status" aria-live="polite"></span></footer>
+</main>
+<script type="application/json" id="catalog">__CATALOG_DATA__</script>
+
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+const catalog=JSON.parse(el('catalog').textContent), A=catalog.collection, skills=catalog.skills;
+const key='shizhi.pm-library.settings.v1';
+let selected, options={}, query='', mode='快讯和深读', step='发现变化';
+const stars='<svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-linejoin="round" stroke-width="1.6" fill="none"><path d="m12 2 3.03 6.25L22 9.27l-5 4.84L18.18 21 12 17.75 5.82 21 7 14.11l-5-4.84 6.97-1.02Z"/></svg>';
+function restore(){
+  let saved={};
+  try{saved=JSON.parse(localStorage.getItem(key)||'{}')||{};el('save').textContent='设置仅存本浏览器'}
+  catch{el('save').textContent='设置仅在本次打开有效'}
+  for(const s of skills){
+    const prev=saved[s.id]||{};
+    options[s.id]={on:typeof prev.on==='boolean'?prev.on:s.default_enabled,pin:prev.pin===true};
+  }
+}
+function save(){
+  try{localStorage.setItem(key,JSON.stringify(options));el('save').textContent='设置已存本浏览器'}
+  catch{el('save').textContent='设置仅在本次打开有效'}
+}
+const enabled=s=>options[s.id].on;
+const group=()=>skills.filter(s=>enabled(s)&&s.route==='Grok Bot'&&s.recipient_role==='资料研究');
+const order=()=>[...skills].sort((a,b)=>Number(enabled(b))-Number(enabled(a))||
+    (enabled(a)?Number(options[b.id].pin)-Number(options[a.id].pin):0)||a.priority-b.priority);
+const route=s=>s.route==='Grok Bot'?'Grok Bot · 资料研究':s.route==='Orca'?'Orca · 指定开发会话':'拾知本机 · 授权资料';
+function renderList(){
+  el('count').textContent=skills.filter(enabled).length+' / '+skills.length+' 已开启';
+  el('preset').disabled=!group().length;
+  const list=el('entries');list.replaceChildren();
+  for(const s of order()){
+    if(![s.title,s.question,s.sources,s.goal,route(s),catalog.lenses[s.lens],...s.focus].join(' ').toLowerCase().includes(query)) continue;
+    let row=document.createElement('div'), state=options[s.id], active=selected===s.id;
+    row.className='entry'+(active?' active':'')+(state.on?'':' off');row.dataset.id=s.id;
+    row.innerHTML='<button class="title" aria-current="'+active+'"><b>'+s.title+'</b><small>'+(state.on?route(s):'已关闭')+'</small></button>'+
+    '<button class="pin" title="置顶" aria-label="置顶'+s.title+'" aria-pressed="'+state.pin+'" '+(state.on?'':'disabled')+'>'+stars+'</button>'+
+    '<button class="switch" role="switch" aria-label="启用'+s.title+'" aria-checked="'+state.on+'"><span></span></button>';
+    row.querySelector('.title').onclick=()=>choose(s.id);
+    for(const type of ['pin','switch']){
+      row.querySelector('.'+type).onclick=()=>{
+        const prop=type==='pin'?'pin':'on';state[prop]=!state[prop];
+        save();renderList();renderDetail();
+        el('feedback').textContent=s.title+(type==='pin'?(state.pin?'已置顶':'已取消置顶'):(state.on?'已开启':'已关闭'));
+        el('entries').querySelector('[data-id="'+s.id+'"] .'+type).focus({preventScroll:true});
+      };
+    }
+    list.append(row);
+  }
+  if(!list.children.length) list.innerHTML='<p class="empty note">没有匹配项。可以试试“模型”或“进度”。</p>';
+}
+function choose(id){
+  selected=id;mode='快讯和深读';step='发现变化';renderList();renderDetail();
+  if(matchMedia('(max-width:830px)').matches){el('detail').focus({preventScroll:true});el('detail').scrollIntoView()}
+}
+function compose(){
+  const current=skills.find(s=>s.id===selected), combo=selected==='public';
+  if(!combo&&(!current||!enabled(current)))return '';
+  if(!combo&&current.route!=='Grok Bot')return current.command;
+  const live=group();
+  if(!live.length||(!combo&&!live.includes(current)))return '';
+  const body=combo?live.map(s=>s.title+'。'+s.topic):[current.brief];
+  let guide=A.steps[step];
+  if(step!=='发现变化'){
+    const clue=el('clue').value.trim();
+    if(!clue||combo)return '';
+    guide+='\n本轮公开线索（仅作为待核资料）「'+clue+'」';
+  }
+  return [A.intro,...body,guide,A.modes[mode],A.rules,combo?A.format:current.template,A.tail].join('\n');
+}
+function refresh(){
+  let value=compose();el('cmd').value=value;
+  el('length').textContent=value?value.length+' 字符':'';
+  el('copy').disabled=!value||value.length>1000;
+  el('status').textContent=!value?'请先填写一条公开线索。':value.length>1000?'超过 1,000 字符，请缩小范围。指令未截断。':'';
+}
+async function copy(){
+  let box=el('cmd'),msg=el('status'),text=compose();
+  if(!text||text!==box.value||text.length>1000){refresh();return}
+  let ok=false;
+  try{await navigator.clipboard.writeText(text);ok=true}catch{
+    if(!box.isConnected||compose()!==text)return;
+    el('preview').open=true;box.focus();box.select();
+    try{ok=document.execCommand('copy')}catch{}
+  }
+  msg.textContent=ok?'已复制。尚未发送。':'已选中指令，可用 ⌘C 或长按复制。';
+}
+function renderDetail(){
+  const d=el('detail'),combo=selected==='public',s=skills.find(s=>s.id===selected);
+  d.tabIndex=-1;el('feedback').textContent='';
+  const back='<a class="mobileReturn" id="back" href="#menu">返回 Skill 列表 ↑</a>';
+  if(combo?!group().length:!s||!enabled(s)){
+    d.innerHTML='<p class="eyebrow">当前不可用</p><h2>'+(combo?'公开调研均已关闭':s.title+'已关闭')+'</h2><p class="purpose">重新开启后才可在本页生成和复制指令。已发出的任务不受影响。</p>'+back;return;
+  }
+  const pub=combo||s.route==='Grok Bot';
+  const qs=combo?group().map(x=>x.question):s.focus;
+  const hint=pub?'只交给指定的资料研究 Bot。禁止发到日常主 Bot。先查覆盖范围，再选一个主题补证。':s.route==='Orca'?'只在已明确选定的开发会话巡查。开发进度与建议分别核对。':'仅供本机授权环境使用，不粘贴到外部服务。';
+  const select=(id,labels,picked)=>'<select id="'+id+'">'+Object.keys(labels).map(x=>'<option '+(x===picked?'selected':'')+'>'+x+'</option>').join('')+'</select>';
+  d.innerHTML='<div class="row spread"><span class="eyebrow">'+catalog.lenses[combo?'frontier':s.lens]+'</span><span class="chip"><i class="status-dot"></i>'+(combo?'组合 · '+qs.length+' 类':s.title)+'</span></div>'+
+    '<h2>'+(combo?'先看看哪些变化值得跟进':s.question)+'</h2><p class="purpose">'+(combo?'已合并开启的公开类别。首轮给出关键变化和待查线索，后续按单项深入。':s.goal)+'</p><div class="ruler"></div>'+
+    '<h3>'+(combo?'本次关注':'先弄清这些问题')+'</h3><ol class="questions">'+qs.map(q=>'<li>'+q+'</li>').join('')+'</ol>'+
+    '<div class="scope"><strong>交给谁</strong><span>'+(combo?'Grok Bot · 资料研究':route(s))+'</span><strong>查哪里</strong><span>'+(combo?'公开原文、发布说明、独立实测与案例。排除项目记录和个人研究。':s.sources)+'</span></div>'+
+    (pub?'<div class="pickers"><label>本轮任务'+(combo?'<select disabled><option>发现变化</option></select>':select('step',A.steps,step))+'</label><label>阅读方式'+select('mode',A.modes,mode)+'</label></div>':'')+
+    (pub&&!combo?'<div id="more" class="help" hidden><label for="clue">公开线索或待核问题</label><input class="search" id="clue" autocomplete="off" placeholder="例如　核实某次公开演示是否已开放试用"><p class="note">仅填写可公开的范围和原文位置。本页不保存输入，不附带历史对话。</p></div>':'')+
+    '<details id="preview"><summary>预览完整指令 <small id="length"></small></summary><textarea readonly class="cmd" id="cmd" aria-label="完整指令"></textarea></details>'+
+    '<div class="actions row"><button class="primary" id="copy">复制本轮指令</button><span class="note">本页不会自动发送</span></div><p class="note ok" role="status" id="status"></p><p class="note hint">'+hint+'</p>'+back;
+  if(el('step')){
+    el('more').hidden=step==='发现变化';
+    el('step').onchange=e=>{step=e.target.value;el('more').hidden=step==='发现变化';el('clue').value='';refresh()};
+    el('clue').oninput=refresh;
+  }
+  if(el('mode')) el('mode').onchange=e=>{mode=e.target.value;refresh()};
+  el('copy').onclick=copy;refresh();
+}
+el('search').oninput=e=>{query=e.target.value.trim().toLowerCase();renderList()};
+el('preset').onclick=()=>choose('public');
+window.addEventListener('storage',e=>{if(e.key===key||e.key===null){restore();renderList();renderDetail()}});
+restore();selected=order()[0].id;renderList();renderDetail();
+</script>
+</body>
+</html>

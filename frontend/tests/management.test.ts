@@ -34,6 +34,7 @@ describe("additional desktop operations are scoped to their own route table", ()
         "&tag=录音&category=report&favorite=true&missing=true&source=reports",
     ],
     ["GET", "library/" + id],
+    ["GET", "library/" + id + "/versions?before=" + id],
     ["GET", "library/" + id + "/versions/" + id],
     ["GET", "settings"],
     ["GET", "materials"],
@@ -102,6 +103,11 @@ describe("additional desktop operations are scoped to their own route table", ()
     ["GET", "library?extra=value"],
     ["GET", "library/" + id + "%2Fversions%2F" + id],
     ["GET", "library/" + id + "/versions/abc"],
+    ["GET", "library/" + id + "/versions"],
+    ["GET", "library/" + id + "/versions?before=bad"],
+    ["GET", "library/" + id + "/versions?before=" + id + "&before=" + id],
+    ["GET", "library/" + id + "/versions?before=" + id + "&limit=101"],
+    ["PUT", "library/" + id + "/versions?before=" + id],
     ["GET", "session/status"],
     ["HEAD", "projects"],
     ["TRACE", "jobs"],
@@ -112,6 +118,9 @@ describe("additional desktop operations are scoped to their own route table", ()
     expect(passes(method, path)).toBe(false),
   );
   it("does not give the reader the same write privileges", () => {
+    expect(
+      allowed("/api/v1/library/" + id + "/versions", "GET", new URLSearchParams({ before: id })),
+    ).toBe(false);
     for (const [method, name] of resources.filter(([verb]) => verb !== "GET")) {
       expect(allowed("/api/v1/" + name, method, new URLSearchParams())).toBe(
         false,

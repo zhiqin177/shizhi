@@ -5,15 +5,31 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Request
 
 from app.api.routes import JobID as Key
-from app.api.routes import Owner
+from app.api.routes import Owner, logged_in
 from app.core.errors import AppError
 from app.models.library import SyncRun, now_ms
 from app.repositories.audit import log
 from app.repositories.owned import owned, writing
 from app.schemas import library as contract
+from app.schemas import library_ask as questions
+from app.schemas import topic_recall as discovery_spec
 from app.schemas.collection import PreviewRequest, PreviewTimes
 from app.schemas.contracts import ErrorBody
-from app.services import collection, discovery, library, projects, sources
+from app.schemas.discovery_locations import DiscoveryLocations
+from app.schemas.project_topics import Reference, ReferenceQuery, TopicPage, TopicQuery
+from app.schemas.retrieval import Retrieve, Retrieved
+from app.services import (
+    collection,
+    discovery,
+    library,
+    library_ask,
+    project_topics,
+    projects,
+    provenance,
+    retrieval,
+    sources,
+    topic_recall,
+)
 from app.tools import documents
 
 
@@ -49,6 +65,11 @@ def installations(request: Request, owner: Owner) -> contract.DiscoveryView:
 @router.put("/discovery/scan")
 def set_scan(data: contract.ScanPermission, request: Request, owner: Owner) -> contract.DiscoveryView:
     return discovery.configure(request.app.state, owner, data)
+
+
+@router.put("/discovery/locations")
+def save_locations(data: DiscoveryLocations, request: Request, owner: Owner) -> contract.DiscoveryView:
+    return discovery.save_locations(request.app.state, owner, data)
 
 
 @router.post("/discovery/rescan")
@@ -116,8 +137,17 @@ def get_sync(uid: Key, request: Request, owner: Owner) -> contract.RunView:
         return sources.run_view(owned(db, SyncRun, owner, uid))
 
 
-@router.get("/library")
-def list_entries(
+# Resolve the same login dependency again *after* all reads, including
+# when the application supplies its own owner resolver.
+FreshReader = Annotated[str, Depends(logged_in, use_cache=False)]
+
+
+def _check_reader(previous, current):
+    if previous != current:
+        raise AppError("login_required", "请先使用本机邀请码登录。", 401)
+
+
+def _list_entries(
     request: Request,
     owner: Owner,
     q: Annotated[str, Query(max_length=140)] = "",
@@ -129,9 +159,11 @@ def list_entries(
     missing: bool = False,
     offset: Annotated[int, Query(ge=0, le=1000000)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
-) -> contract.LibraryPage:
+) -> tuple[str, contract.LibraryPage]:
     with request.app.state.db() as db:
-        return library.search(
+        # The count, selected entries, tags and origin clocks belong to one read.
+        db.connection().exec_driver_sql("BEGIN")
+        page = library.search(
             db,
             owner,
             q=q,
@@ -144,6 +176,66 @@ def list_entries(
             offset=offset,
             limit=limit,
         )
+    return owner, page
+
+
+@router.get("/library")
+def list_entries(
+    result: Annotated[tuple[str, contract.LibraryPage], Depends(_list_entries)], reader: FreshReader
+) -> contract.LibraryPage:
+    owner, page = result
+    _check_reader(owner, reader)
+    return page
+
+
+def _retrieve(data: Retrieve, request: Request, owner: Owner) -> tuple[str, Retrieved]:
+    with request.app.state.db() as db:
+        db.connection().exec_driver_sql("BEGIN")
+        page = retrieval.retrieve(db, owner, data)
+        versions = retrieval.selected_versions(db, owner, data, page)
+    if versions:
+        with request.app.state.db() as db:
+            db.connection().exec_driver_sql("BEGIN")
+            retrieval.recheck(db, owner, versions, page)
+    return owner, page
+
+
+@router.post("/library/retrieve")
+def retrieve(
+    result: Annotated[tuple[str, Retrieved], Depends(_retrieve)], reader: FreshReader
+) -> Retrieved:
+    """Bind quotes within one snapshot; reject changed or withdrawn references before returning."""
+    owner, page = result
+    _check_reader(owner, reader)
+    return page
+
+
+def _ask(data: questions.Ask, request: Request, owner: Owner) -> tuple[str, questions.Answer]:
+    return owner, library_ask.ask(request.app.state.db, owner, data)
+
+
+@router.post("/library/ask")
+def ask(
+    result: Annotated[tuple[str, questions.Answer], Depends(_ask)], reader: FreshReader
+) -> questions.Answer:
+    owner, page = result
+    _check_reader(owner, reader)
+    return page
+
+
+def _ask_reference(
+    data: questions.Citation, request: Request, owner: Owner
+) -> tuple[str, questions.Reference]:
+    return owner, library_ask.reference(request.app.state.db, owner, data)
+
+
+@router.post("/library/ask/reference")
+def ask_reference(
+    result: Annotated[tuple[str, questions.Reference], Depends(_ask_reference)], reader: FreshReader
+) -> questions.Reference:
+    owner, page = result
+    _check_reader(owner, reader)
+    return page
 
 
 @router.post("/library/import")
@@ -162,7 +254,35 @@ def upload(data: contract.Upload, request: Request, owner: Owner) -> contract.Up
 @router.get("/library/{uid}")
 def entry(uid: Key, request: Request, owner: Owner) -> contract.Detail:
     with request.app.state.db() as db:
+        # Keep the current revision and its directory in one SQLite read snapshot.
+        db.connection().exec_driver_sql("BEGIN")
         return library.detail(db, owner, uid)
+
+
+@router.get("/library/{uid}/evidence")
+def entry_evidence(
+    uid: Key,
+    request: Request,
+    owner: Owner,
+    edition_id: contract.Identifier | None = None,
+    source_id: contract.Identifier | None = None,
+    version: Annotated[int | None, Query(ge=1)] = None,
+) -> contract.EntryEvidence:
+    """Resolve fields and retained content matches, optionally within one linked grant."""
+    with request.app.state.db() as db:
+        db.connection().exec_driver_sql("BEGIN")
+        return provenance.evidence(
+            db, owner, uid, edition_id=edition_id, version=version, source_id=source_id
+        )
+
+
+@router.get("/library/{uid}/versions")
+def earlier_versions(
+    uid: Key, before: contract.Identifier, request: Request, owner: Owner
+) -> contract.RevisionPage:
+    with request.app.state.db() as db:
+        db.connection().exec_driver_sql("BEGIN")
+        return library.earlier_versions(db, owner, uid, before)
 
 
 @router.get("/library/{uid}/versions/{edition_id}")
@@ -208,6 +328,50 @@ def create_project(
 ) -> contract.ProjectDetail:
     with writing(request.app.state.db) as db:
         return projects.create(db, owner, data)
+
+
+def _topic_page(data: TopicQuery, request: Request, owner: Owner) -> tuple[str, TopicPage]:
+    state = request.app.state
+    return owner, project_topics.read(state.db, owner, data, state.scheduler.clock())
+
+
+@router.post("/projects/topics")
+def topic_page(
+    result: Annotated[tuple[str, TopicPage], Depends(_topic_page)], reader: FreshReader
+) -> TopicPage:
+    previous, page = result
+    _check_reader(previous, reader)
+    return page
+
+
+def _recall(
+    data: discovery_spec.Query, request: Request, owner: Owner
+) -> tuple[str, discovery_spec.Page]:
+    state = request.app.state
+    return owner, topic_recall.read(state.db, owner, data, state.scheduler.clock())
+
+
+@router.post("/projects/topics/recall")
+def topic_candidates(
+    result: Annotated[tuple[str, discovery_spec.Page], Depends(_recall)], reader: FreshReader
+) -> discovery_spec.Page:
+    previous, page = result
+    _check_reader(previous, reader)
+    return page
+
+
+def _topic_reference(data: ReferenceQuery, request: Request, owner: Owner) -> tuple[str, Reference]:
+    state = request.app.state
+    return owner, project_topics.reference(state.db, owner, data, state.scheduler.clock())
+
+
+@router.post("/projects/topics/reference")
+def topic_reference(
+    result: Annotated[tuple[str, Reference], Depends(_topic_reference)], reader: FreshReader
+) -> Reference:
+    previous, ref = result
+    _check_reader(previous, reader)
+    return ref
 
 
 @router.get("/projects/{uid}")

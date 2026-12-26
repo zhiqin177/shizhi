@@ -2,14 +2,16 @@
 
 import json
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from urllib.parse import unquote, urlsplit
 
 from app.services import quality
 from app.services.research import INJECTION, SHANGHAI, digest, usable_answer
+from app.tools import daily_progress
 from app.tools.conversations import parse_export, signature
 from app.tools.documents import (
+    MAX_TEXT,
     ReadIssue,
     clean_text,
     direct_files,
@@ -39,12 +41,16 @@ SETUP_STEP = re.compile(
     re.I,
 )
 DATE = re.compile(r"(?<!\d)(20\d\d)[年./-](\d{1,2})[月./-](\d{1,2})日?(?!\d)")
+CLOCK = re.compile(
+    r"20[0-9]{2}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(?::[0-9]{2})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])?"
+)
 LINK = re.compile(r"https?://[^\s<>｜|，。；）】\]\)]+", re.I)
-START = re.compile(r"^(?:[-+*•]\s+|\d{1,3}\s*[.、)）]\s*|#{2,4}\s+)")
+START = re.compile(r"^(?:[-+*•]\s+|\d{1,6}\s*[.、)）]\s*|#{2,4}\s+)")
 ROLE = re.compile(
-    r"^[【\[]?(官方发布|官方公告|发布|公告|独立评测|第三方评测|第三方实测|评测|实测|社区网评|社区反馈|用户反馈|个人反馈|网评|反馈|产品方法|产品实践|PM 方法|方法|资讯)[】\]：:｜| ]+",
+    r"^[【\[]?(热传待核|热议待核|存疑|更正|官方发布|官方公告|发布|公告|独立评测|第三方评测|第三方实测|评测|实测|社区网评|社区反馈|用户反馈|个人反馈|网评|反馈|产品方法|产品实践|PM 方法|方法|资讯)[】\]：:｜| ]+",
     re.I,
 )
+REVIEW = ("热传待核", "热议待核", "存疑", "更正")
 CHANNEL = {
     "official": "官方发布 官方公告 发布 公告",
     "independent": "独立评测 第三方评测 第三方实测 评测 实测",
@@ -78,6 +84,10 @@ class Report:
     title: str
     text: str
     at: int
+    group: str = ""
+    part: int = 0
+    total: int = 0
+    legacy_ref: str = ""
 
 
 @dataclass(frozen=True)
@@ -89,6 +99,9 @@ class Item:
     facts: dict[str, str]
     published_at: int
     stated_date: bool
+    prior_anchor: "Item | None" = field(default=None, repr=False, compare=False)
+    stated_time: bool = False
+    prior_time: "Item | None" = field(default=None, repr=False, compare=False)
 
 
 def local(ms):
@@ -115,7 +128,9 @@ def due(source, now):
         return False
     if last < attempts[0]:
         return True
-    if source.checkpoint.get("daily_received") == day(now):
+    if source.checkpoint.get("daily_received") == day(now) and not daily_progress.pending(
+        source.checkpoint, day(now)
+    ):
         return False
     return any(last < point <= now for point in attempts[1:])
 
@@ -182,8 +197,49 @@ def without_operations(text):
     return text if len(kept) == len(lines) else "\n".join(kept)
 
 
-def deliveries(messages):
+# A correction to one numbered part must not revise its siblings. A normal daily
+# digest without an explicit subdivision retains its historical identity.
+PART = re.compile(
+    r"第\s*(\d+)\s*(批|轮|部分)"
+    r"(?:\s*(?:[/／·，,、(（]\s*)?共\s*(\d+)\s*(?:批|轮|部分)[）)]?)?\s*$"
+)
+LANE = re.compile(r"(?:[·|｜]\s*)(快讯|深读)\s*$")
+
+
+def identified(msg, title, text, at):
+    old = digest(msg.thread, msg.request or msg.ref, day(at))
+    match = PART.search(title)
+    lane = LANE.search(title)
+    if not match and not lane:
+        return Report(old, title, text, at)
+    part = int(match[1]) if match else 0
+    total = int(match[3] or 0) if match else 0
+    if (
+        (match and (part == 0 or (match[3] and total == 0)))
+        or max(part, total) > 10000
+        or (total and part > total)
+    ):
+        raise ReadIssue("daily_format")
+    # The date is already bound separately. Only the heading, never the body,
+    # supplies the topic and the fast/deep channel.
+    prefix = title[: match.start()] if match else title
+    scope = re.sub(r"[\s·|｜]+", "", DATE.sub("", prefix))
+    group = digest(
+        "daily-group-v1", msg.thread, msg.request or "", day(at), scope, match[2] if match else "lane"
+    )
+    ref = digest("daily-part-v1", group, part or msg.ref or msg.request)
+    return Report(ref, title, text, at, group if match else "", part, total, old)
+
+
+def deliveries(messages, issue=None):
     """Scheduled replies can be unpaired. Accept only a complete, labeled daily result."""
+
+    def reject(code):
+        if issue is not None:
+            issue(code)
+            # The source checkpoint retains this gap until the export is corrected.
+            issue("incomplete")
+
     requests = {
         (m.thread, m.request)
         for m in messages
@@ -197,6 +253,11 @@ def deliveries(messages):
     result = []
     for msg in messages:
         if msg.role not in ("assistant", "delivery") or not msg.complete:
+            continue
+        if len(msg.text) > MAX_TEXT:
+            heading = msg.text[:150].split("\n", 1)[0]
+            if MARKER.search(heading[:100]) or (msg.thread, msg.request) in requests:
+                reject("too_large")
             continue
         text, why = usable_answer(replace(msg, text=without_operations(msg.text)))
         if why:
@@ -231,7 +292,10 @@ def deliveries(messages):
             continue
         if not at or not parts(text, at, msg.at or at):
             continue
-        result.append(Report(digest(msg.thread, msg.request or msg.ref, day(at)), title, text, at))
+        try:
+            result.append(identified(msg, title, text, at))
+        except ReadIssue as exc:
+            reject(exc.code)
     return result
 
 
@@ -243,6 +307,17 @@ def string(value):
     return " ".join(value.split())
 
 
+def clock_stamp(value: str) -> int:
+    """Only a complete, isolated timestamp can supply a publication minute."""
+    try:
+        moment = datetime.fromisoformat(value)
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=SHANGHAI)
+        return int(moment.timestamp() * 1000)
+    except (ValueError, OverflowError, OSError):
+        raise ReadIssue("daily_format") from None
+
+
 def structured(data, stamp, ref):
     raw = data.get("date")
     if raw is not None:
@@ -251,7 +326,7 @@ def structured(data, stamp, ref):
         stamp = report_time(raw, stamp)
     title = string(data.get("title")) or "Grok Bot 每日资讯"
     items = data.get("items")
-    if not isinstance(items, list) or not 1 <= len(items) <= 100:
+    if not isinstance(items, list) or not items:
         raise ReadIssue("daily_format")
     lines = ["# " + title]
     for row in items:
@@ -269,7 +344,9 @@ def structured(data, stamp, ref):
         if not text and not headline:
             raise ReadIssue("daily_format")
         date = string(row.get("published_at"))
-        if date and not DATE.fullmatch(date):
+        if CLOCK.fullmatch(date):
+            clock_stamp(date)
+        elif date and not DATE.fullmatch(date):
             raise ReadIssue("daily_format")
         fields = [
             "【" + label + "】",
@@ -296,7 +373,7 @@ def parse_file(raw, path, ref, stamp, issue, *, selected=False):
                 if not selected and not MARKER.search(path.stem + " " + string(data.get("title"))):
                     raise ReadIssue("daily_format")
                 return [structured(data, stamp, ref)]
-        return deliveries(parse_export(raw, path, "grok", ref, 0, issue))
+        return deliveries(parse_export(raw, path, "grok", ref, 0, issue), issue)
     text = clean_text(text_bytes(raw))
     first = text.splitlines()[0].strip(" #*")
     if not selected and not MARKER.search(path.stem + " " + first):
@@ -308,14 +385,17 @@ def parse_file(raw, path, ref, stamp, issue, *, selected=False):
     return [Report(ref, title[:150], text, at)]
 
 
-def files(source, path, issue, active):
+def files(source, path, issue, active, *, retries=None):
     single = source.kind == "grok_file"
     paths = [path] if single else direct_files(path)
+    if retries:
+        paths = retries.paths(paths, active)
     count = 0
     for item in paths:
         active(force=True)
         if item.suffix.lower() not in EXTENSIONS:
             continue
+        attempted = False
         try:
             name = safe_filename(item.name, EXTENSIONS)
             ref = digest("daily", name)
@@ -325,10 +405,18 @@ def files(source, path, issue, active):
             count += 1
             if count > 100:
                 raise ReadIssue("scan_limit")
+            attempted = True
             raw = read_bytes(item, 1024 * 1024)
             if signature(item)[0] != sig:
                 raise ReadIssue("changed")
-            reports = parse_file(raw, item, ref, stamp, issue, selected=single)
+            try:
+                reports = parse_file(raw, item, ref, stamp, issue, selected=single)
+            except ReadIssue as exc:
+                # Only this input exceeded the parser's row budget. Whole-scan
+                # deadlines and directory/file limits still stop the entire job.
+                if exc.code != "scan_limit" or not retries:
+                    raise
+                raise ReadIssue("too_large") from None
             yield ref, sig, reports
         except ReadIssue as exc:
             if exc.code in ("paused", "interrupted", "scan_limit"):
@@ -336,6 +424,10 @@ def files(source, path, issue, active):
             issue(exc.code)
         except OSError:
             issue("unreadable")
+        else:
+            continue
+        if attempted and retries:
+            retries.on_error()
 
 
 def public_link(raw):
@@ -373,7 +465,7 @@ def public_link(raw):
         return ""
 
 
-NUMBERED_TOPIC = re.compile(r"^\d{1,3}[.)、）]\s+\*\*(.+?)\*\*(.*)$")
+NUMBERED_TOPIC = re.compile(r"^\d{1,6}[.)、）]\s+\*\*(.+?)\*\*(.*)$")
 SUBPOINT = re.compile(r"^[ \t]+[-+*•]\s+(.+)$")
 
 
@@ -434,50 +526,109 @@ def blocks(text):
         yield "｜".join(block)
 
 
+_ANCHOR = re.compile(r"\[([^\[\]]*)\]\(\)")
+_REFERENCE = re.compile(
+    r"(?<![^\s。！？：:｜|])\[(?:原文|查看原文|原文链接|来源|链接)\]\(\)(?=\s*(?:[｜|]|$))"
+)
+
+
+def _item(plain, url, stamp, now, *, clocks=True):
+    original = plain
+    if not plain or len(plain) < 4 or private_text(plain) or quality.envelope(plain):
+        return None
+    role = ROLE.match(plain)
+    label = role[1].replace(" ", "") if role else ""
+    plain = ROLE.sub("", plain).strip("｜ |")
+    # A self-reported source must never override an adjacent warning.
+    # Parse extra leading labels only when they contain a warning.
+    if role:
+        pos = 0
+        while nested := ROLE.match(plain[pos:]):
+            pos += nested.end()
+            if nested[1] in REVIEW:
+                if label not in REVIEW:
+                    label = nested[1]
+                plain = plain[pos:].strip("｜ |")
+                break
+    channel = next((k for k, v in CHANNEL.items() if label in v.split()), "unknown")
+    fields = [x.strip() for x in re.split(r"[｜|]", plain) if x.strip()]
+    facts = {}
+    content = []
+    published = stamp
+    stated = False
+    timed = False
+    time_field = None
+    if clocks and ":" in plain:
+        candidates = [v.removeprefix("发布时间：").removeprefix("发布日期：") for v in fields]
+        stamps = [v for v in candidates if CLOCK.fullmatch(v) or DATE.fullmatch(v)]
+        if len(stamps) == 1 and CLOCK.fullmatch(stamps[0]):
+            try:
+                when = clock_stamp(stamps[0])
+                if when <= now:
+                    time_field = stamps[0]
+                    published, stated, timed = when, True, True
+            except ReadIssue:
+                pass  # Retain invalid text as supplied, with no claim that it states a time.
+    for value in fields:
+        if timed and value.removeprefix("发布时间：").removeprefix("发布日期：") == time_field:
+            continue
+        fact = re.fullmatch(r"([^:：]{1,5})[:：]\s*(.+)", value)
+        if fact and fact[1] in FIELDS:
+            facts[FIELDS[fact[1]]] = fact[2][:240]
+        elif DATE.fullmatch(value.removeprefix("发布日期：")):
+            try:
+                when = report_time(value, 0)
+                if when <= now:
+                    published, stated = when, True
+                else:
+                    channel = "unknown"
+            except ReadIssue:
+                channel = "unknown"
+        elif value not in ("原文", "来源", "链接", "原文：", "来源：", "链接："):
+            content.append(value)
+    if not content:
+        return None
+    if label in REVIEW:
+        content[0] = "【" + label + "】" + content[0]
+    title = content[0][:200]
+    excerpt = " ".join(content[1:]) or facts.get("result") or content[0]
+    if len(excerpt) > 360:
+        excerpt = excerpt[:359] + "…"
+    if quality.noise(title) or quality.noise(excerpt):
+        return None
+    return Item(
+        title,
+        excerpt,
+        channel,
+        url,
+        facts,
+        published,
+        stated,
+        stated_time=timed,
+        prior_time=_item(original, url, stamp, now, clocks=False) if timed else None,
+    )
+
+
 def parts(text, stamp, now):
     if INJECTION.search(text) or private_text(text) or instructions(text):
         return []
     items = []
     for block in blocks(text):
-        if len(items) >= 100:
-            break
         links = LINK.findall(block)
         url = public_link(links[0].rstrip(".,;")) if len(links) == 1 else ""
-        plain = LINK.sub("", block).replace("]() ", "] ").strip("｜ |")
-        plain = re.sub(r"\[[^\]]{0,12}\]\(\)", "", plain).strip()
-        if not plain or len(plain) < 4 or private_text(plain) or quality.envelope(plain):
+        stripped = LINK.sub("", block)
+        # A link can carry a negation, quantity or model variant. Preserve its
+        # visible words even when the destination is unsuitable as a source.
+        plain = _ANCHOR.sub(r"\1", _REFERENCE.sub("", stripped)).strip("｜ |")
+        item = _item(plain, url, stamp, now)
+        if not item:
             continue
-        role = ROLE.match(plain)
-        label = role[1].replace(" ", "") if role else ""
-        channel = next((k for k, v in CHANNEL.items() if label in v.split()), "unknown")
-        plain = ROLE.sub("", plain).strip("｜ |")
-        fields = [x.strip() for x in re.split(r"[｜|]", plain) if x.strip()]
-        facts = {}
-        content = []
-        published = stamp
-        stated = False
-        for value in fields:
-            fact = re.fullmatch(r"([^:：]{1,5})[:：]\s*(.+)", value)
-            if fact and fact[1] in FIELDS:
-                facts[FIELDS[fact[1]]] = fact[2][:240]
-            elif DATE.fullmatch(value.removeprefix("发布日期：")):
-                try:
-                    when = report_time(value, 0)
-                    if when <= now:
-                        published, stated = when, True
-                    else:
-                        channel = "unknown"
-                except ReadIssue:
-                    channel = "unknown"
-            elif value not in ("原文", "来源", "链接", "原文：", "来源：", "链接："):
-                content.append(value)
-        if not content:
-            continue
-        title = content[0][:200]
-        excerpt = " ".join(content[1:]) or facts.get("result") or content[0]
-        if len(excerpt) > 360:
-            excerpt = excerpt[:359] + "…"
-        if quality.noise(title) or quality.noise(excerpt):
-            continue
-        items.append(Item(title, excerpt, channel, url, facts, published, stated))
+        if "]()" in stripped:
+            # Only deletion checks may consult the old rendering. It cannot
+            # supply the text of an article or prove the words of a source.
+            previous = stripped.replace("]() ", "] ").strip("｜ |")
+            previous = re.sub(r"\[[^\]]{0,12}\]\(\)", "", previous).strip()
+            if previous != plain:
+                item = replace(item, prior_anchor=_item(previous, url, stamp, now))
+        items.append(item)
     return items

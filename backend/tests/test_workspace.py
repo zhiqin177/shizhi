@@ -117,6 +117,33 @@ def test_corrupt_or_ambiguous_header_fail_closed(needle, replacement, reason):
 
 
 @pytest.mark.parametrize(
+    "value",
+    [
+        "上周五。",
+        "2026-02-30",
+        "2026-08-20。",
+        "待定。另约",
+        "未知／2026-08-20",
+        "未定（预计下周）",
+        "无期限，待确认",
+        "。",
+        "未知。\n- 期限：2026-08-20",
+        "2026-08-20\n- 期限：未知。",
+    ],
+)
+def test_unknown_deadline_cannot_hide_other_content(value):
+    rejected("invalid_text", parse, SUMMARY.replace("- 阶段：", f"- 截止日：{value}\n- 阶段："))
+
+
+def test_unknown_deadline_is_specific_to_due_and_still_requires_other_facts():
+    rejected("invalid_text", parse, SUMMARY.replace("2026-11-13", "待定。"))
+    rejected("sensitive", parse, SUMMARY.replace("- 阶段：", "- 截止日：未知。<b>\n- 阶段："))
+    rejected("no_fields", parse, "## 当前阶段\n- 截止日：未知。", "", "", modified=NOW)
+    facts = parse(SUMMARY.replace("- 阶段：", "- 截止日：未知。\n- 风险：未知。\n- 阶段："))
+    assert facts.progress.risk == "未知。" and "due" not in facts.origins
+
+
+@pytest.mark.parametrize(
     "flow,history",
     [
         (FLOW + FLOW, HISTORY),
@@ -368,6 +395,9 @@ def test_same_name_different_scope_remains_separate_and_cannot_be_asked_or_modif
 def test_owner_and_sample_boundaries(trial):
     sample = follow(trial, "example")
     real = follow(trial)
+    assert sample.name == real.name and sample.pending and real.pending
+    assert all(d.evidence == "虚构演练 · " + sample.facts.origins[d.field] for d in sample.pending)
+    assert all(d.evidence == "本机项目交接 · " + real.facts.origins[d.field] for d in real.pending)
     other = refresh(trial, user="another-person")
     assert len({sample.id, real.id, other.id}) == 3
     conflict(choose, trial, real, "pause", "another-person", status=404)

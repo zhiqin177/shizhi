@@ -16,6 +16,7 @@ import {
   write,
 } from "@/lib/operations";
 import {
+  answerGap,
   getPage,
   clearFilters,
   namesFor,
@@ -117,7 +118,9 @@ function EntryRow({
       <div className="row-text">
         <div className="work-meta">
           <span>{labels[item.category]}</span>
-          {item.missing && <span className="work-badge warm">仅问题</span>}
+          {item.missing && (
+            <span className="work-badge warm">{answerGap(item.missing).label}</span>
+          )}
           {item.corrected && <span className="work-badge">已修订</span>}
           {item.favorite && (
             <span className="work-line green-text">
@@ -134,7 +137,7 @@ function EntryRow({
         </strong>
         <p>
           {item.missing ? (
-            "缺少同轮回答，暂不能作为结论。"
+            answerGap(item.missing).note
           ) : (
             <Matched value={item.excerpt || "暂无可读摘录。"} term={term} />
           )}
@@ -693,7 +696,7 @@ function Catalogue({
                     })
                   }
                 />
-                只看缺少回答的问题
+                只看暂无可靠回答的问题
               </label>
             </div>
           </section>

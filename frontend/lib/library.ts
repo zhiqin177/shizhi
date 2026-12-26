@@ -20,6 +20,11 @@ export const clearFilters: Filters = {
   missing: false,
 };
 export const pageSize = 12;
+export function answerGap(reason: string) {
+  return reason === "ambiguous"
+    ? { label: "回答待核", note: "同轮回答不一致，暂不能作为结论。" }
+    : { label: "仅问题", note: "未收录可靠的对应回答，不能据此得出结论。" };
+}
 export function query(filters: Filters, offset = 0, limit = pageSize) {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) if (value) search.set(key, String(value));

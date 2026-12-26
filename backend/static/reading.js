@@ -117,7 +117,9 @@ const ReadingView = (() => {
     }
     const actions=node("section","reading-paper",
       node("div","reading-between",node("h2","","接下来要做"),node("span","reading-meta",data.actions.length+" 个项目")));
-    if(data.pending) actions.append(node("p","read-hint",data.pending+" 条进度待电脑核对，仍按已确认安排显示。"));
+    if(data.pending) actions.append(node("p","read-hint",issue
+      ? "本期截止时有 "+data.pending+" 条进度待电脑核对。"
+      : data.pending+" 条进度待电脑核对，仍按已确认安排显示。"));
     for(const action of data.actions)actions.append(actionCard(action,issue?.cutoff??data.as_of));
     if(!data.actions.length) actions.append(node("p","read-empty","暂无已确认跟进的项目。"));
     const items=node("section","reading-paper",

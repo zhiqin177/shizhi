@@ -23,7 +23,7 @@ button,input{font:inherit;color:inherit}
 button,input[type=checkbox],summary{cursor:pointer}
 button{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 15px;min-height:40px;line-height:1.35;border-radius:11px;font-size:14px;font-weight:500;color:var(--green);background:transparent;border:1px solid transparent;transition:background .16s ease,color .16s ease}
 button:disabled{opacity:.48;cursor:default}
-button:focus-visible,summary:focus-visible,input:focus-visible{outline:3px solid #c58032;outline-offset:3px}
+button:focus-visible,summary:focus-visible,input:focus-visible,h2[tabindex]:focus-visible{outline:3px solid #c58032;outline-offset:3px}
 [hidden]{display:none!important}
 .ic{display:block;flex:none;width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 button.primary,#send{background:var(--green);color:white}
@@ -52,6 +52,10 @@ nav button[aria-current=page]{color:var(--green);background:white;font-weight:60
 #view{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scroll-padding:20px}
 #content{padding:28px 0 85px;outline:none;overflow-wrap:anywhere}
 #view{padding:0 var(--gutter)}
+@media(min-width:701px){
+  /* Keep keyboard targets clear of the floating question button. */
+  #view{scroll-padding-bottom:96px}
+}
 .load,.empty{padding:10vh 10px;text-align:center;color:var(--sub)}
 .empty{max-width:456px;margin:auto;display:grid;justify-items:center;gap:17px}
 .empty h1{font-size:24px;color:var(--ink)}
@@ -230,3 +234,5 @@ blockquote{margin:10px 0 22px;padding-left:12px;border-left:2px solid #a7c1b4;co
   .threadTop{padding-block:0}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.toDesk{font-size:13px;color:var(--green);text-underline-offset:4px;white-space:nowrap}
+@media(max-width:370px){.toDesk{font-size:12px}.name{gap:5px}}

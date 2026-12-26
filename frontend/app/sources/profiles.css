@@ -1,0 +1,17 @@
+.source-profiles {
+  margin-bottom: 30px;
+  overflow-wrap: anywhere;
+}
+.source-profiles .source-card .work-actions {
+  gap: 6px 20px;
+}
+.source-profiles .source-card summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.source-profiles .source-card summary + p {
+  margin-top: 6px;
+}
+.source-profiles .source-card .work-line > strong {
+  min-width: 0;
+}

@@ -14,7 +14,17 @@ from app.schemas.portfolio import (
     PortfolioUpdate,
     Resume,
 )
-from app.schemas.workspace import Ask, Board, Choice, FieldSelection, Mode, Refresh, Reply, Scenario
+from app.schemas.workspace import (
+    ActivityReply,
+    Ask,
+    Board,
+    Choice,
+    FieldSelection,
+    Mode,
+    Refresh,
+    Reply,
+    Scenario,
+)
 from app.services.workspace_proof import public_samples
 from app.tools.documents import protect_credentials
 
@@ -82,7 +92,7 @@ def pick(request: Request, body: FieldSelection, person: str = Depends(owner)) -
 
 
 @router.post("/ask")
-def ask(request: Request, body: Ask, person: str = Depends(owner)) -> Reply:
+def ask(request: Request, body: Ask, person: str = Depends(owner)) -> ActivityReply | Reply:
     return request.app.state.register.ask(person, body)
 
 

@@ -1,3 +1,7 @@
+import { projectAllowed } from "./project-routes";
+import { profileAllowed } from "./profile-routes";
+import { readingAllowed } from "./reading-routes";
+
 const key = /^[0-9a-f]{32}$/;
 const searchFields: Record<string, (s: string) => boolean> = {
   q: (s) => [...s].length <= 140 && !/[\p{Cc}\uFFFD]/u.test(s),
@@ -42,6 +46,14 @@ export function managementAllowed(
   method: string,
   search: URLSearchParams,
 ) {
+  if (
+    projectAllowed(name, method, search) ||
+    profileAllowed(name, method, search) ||
+    readingAllowed(name, method, search)
+  )
+    return true;
+  if (method === "GET" && /^library\/[a-f0-9]{32}\/versions$/.test(name))
+    return search.size === 1 && key.test(search.get("before") ?? "");
   if (method === "GET" && name === "library") {
     for (const [k, v] of search) {
       if (
@@ -61,7 +73,16 @@ export function managementAllowed(
 }
 
 export function bodyLimit(name: string, method: string) {
-  if (method === "POST" && name === "discovery/connect") return 65_536;
+  if (
+    method === "POST" &&
+    (name === "discovery/connect" || name === "collection/preview")
+  )
+    return 65_536;
+  if (
+    method === "PUT" &&
+    /^discovery\/profiles\/[a-f0-9]{32}\/schedule$/.test(name)
+  )
+    return 65_536;
   if (method === "POST" && name === "library/import") return 7_010_000;
   if (method === "PATCH" && /^library\/[a-f0-9]{32}$/.test(name))
     return 1_500_000;

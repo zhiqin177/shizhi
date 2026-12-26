@@ -1,4 +1,5 @@
 import type { Article, Card, Project } from "@/lib/contracts";
+import { answerGap } from "@/lib/library";
 import { dueText, kindNames, labels, originNames, stamp, type View } from "@/lib/today";
 import {
   ArrowRight,
@@ -137,7 +138,7 @@ export function Entries({
               </span>
             </span>
             {c.missing ? (
-              <span className="tag soft">仅问题</span>
+              <span className="tag soft">{answerGap(c.missing).label}</span>
             ) : project ? (
               <span className="tag green">{project.name}</span>
             ) : c.corrected ? (

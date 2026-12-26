@@ -6,8 +6,8 @@ import {
   type Dashboard,
   type View,
 } from "./today";
-import { labels, originNames } from "./calendar";
-import { clearFilters, type Filters } from "./library";
+import { kindNames, labels, originNames } from "./calendar";
+import { answerGap, clearFilters, type Filters } from "./library";
 
 export type Match = { title: string; label: string; detail?: string } & (
   { entry: string } | { view: View } | { href: string }
@@ -18,7 +18,7 @@ export function libraryMatch(c: Card, recent = false): Match {
   const label = [
     recent ? "新收录" : labels[c.category],
     source && originNames[source],
-    c.missing && "仅问题",
+    c.missing && answerGap(c.missing).label,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -55,7 +55,7 @@ export function localMatches(
   if (desk)
     highlights(desk).forEach((a, i) =>
       rows.push({
-        label: "值得一读",
+        label: a.kind === "lead" ? kindNames.lead : "值得一读",
         title: a.title,
         detail: a.topic,
         view: `article:${i}`,
@@ -146,7 +146,7 @@ export function filterTokens(filters: Filters, group: Project[]) {
   if (filters.favorite)
     tokens.push({ name: "已收藏", remove: { favorite: false } });
   if (filters.missing)
-    tokens.push({ name: "缺少回答", remove: { missing: false } });
+    tokens.push({ name: "暂无可靠回答", remove: { missing: false } });
   return tokens;
 }
 

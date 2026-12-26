@@ -60,6 +60,24 @@ textarea.pInput{resize:vertical}
 #prompt .pForm{margin-top:15px}
 .pLabel select{cursor:pointer}
 .releaseCopy{color:var(--green)}
+.pClue{display:block;color:var(--sub);font-size:12.5px;line-height:1.55;white-space:normal}
+.pMatch{color:var(--green);font-variant-numeric:tabular-nums;white-space:nowrap}
+.pTicket:has(.pClue){flex-wrap:wrap;row-gap:3px}
+.pTicket .pClue{flex-basis:100%;padding-left:15px}
+.pTarget{margin-top:18px;padding-top:12px;border-top:1px solid var(--line);font-size:14px;line-height:1.5}
+.pTarget .pClue,.pScope,.pDoubt{display:block;margin-top:5px}
+.pDoubt{color:#92430c}
+.pScope{color:var(--green)}
+#prompt .pTarget+.actions{margin-top:14px}
+@media(max-width:370px){
+  #prompt:has(.pTarget){padding:15px}
+  .pTarget{font-size:13px;line-height:1.38}
+  .pTarget .pClue,.pTarget .micro,.pOriginal{line-height:1.35}
+  .pTarget .pClue,.pScope,.pDoubt{margin-top:3px}
+  #prompt .pTarget+.actions{margin-top:9px}
+}
+body:has(#prompt[open] .pTarget) .pPicked{background:var(--green);color:white}
+.pRow:has(.pPicked),.pManage:has(.pPicked),.metadata:has(.pPicked){box-shadow:inset 3px 0 var(--green);background:#e7f2e9}
 @media(hover:hover){
   .pTab:enabled:hover{color:var(--green);background:transparent}
   .pSelect:enabled:hover{color:var(--green);background:#e6eee575}

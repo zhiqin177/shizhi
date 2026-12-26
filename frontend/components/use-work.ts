@@ -32,6 +32,7 @@ export function needsCheck(e: ReadError | null) {
     !!e &&
     (e.status === 0 ||
       e.status === 404 ||
+      e.status === 409 ||
       e.status >= 500 ||
       [
         "stale",

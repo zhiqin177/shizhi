@@ -4,16 +4,20 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
-from sqlalchemy import func, literal_column, or_, select
+from sqlalchemy import func, literal_column, select, tuple_
 from sqlalchemy import true as sql_true
 
 from app.core.errors import AppError
 from app.models.library import Edition, Entry, Origin, Project, ProjectLink, Suppression, now_ms, uid
+from app.models.reading import FavoriteRun
 from app.repositories.audit import log
 from app.repositories.owned import all_for, owned
-from app.schemas.library import Card, Detail, LibraryPage, Revision, RevisionBody, Trace
-from app.services import news
-from app.services.research import Research, digest, normalized, tags_for
+from app.schemas.library import Card, Detail, LibraryPage, Revision, RevisionBody, RevisionPage, Trace
+from app.schemas.retrieval import Filters
+from app.services import news, provenance
+from app.services.question_identity import QuestionIdentity
+from app.services.report_identity import ReportIdentity, removal_marks
+from app.services.research import Research, digest, tags_for
 from app.tools.documents import ReadIssue, private_text
 
 
@@ -37,14 +41,43 @@ def revision(db, row, reason, observed, *, manual=False):
     )
 
 
-def suppressed(db, owner, keys):
-    return (
-        db.scalar(
-            select(Suppression.id).where(
+def _removal_hits(db, owner, keys):
+    return set(
+        db.scalars(
+            select(Suppression.fingerprint).where(
                 Suppression.owner_id == owner, Suppression.fingerprint.in_(keys)
             )
         )
-        is not None
+    )
+
+
+def suppressed(db, owner, keys):
+    return bool(_removal_hits(db, owner, keys))
+
+
+def _question_digest(title, body, missing, long_prompt_digest):
+    if long_prompt_digest:
+        return digest("qa-long-v1", title, long_prompt_digest, body, missing)
+    return digest("qa", title, body, missing)
+
+
+def _join_as_copy(db, owner, reference, target):
+    # A pre-existing origin may predate every origin of the destination.
+    # Keep the true receipt millisecond, especially at an issue cutoff.
+    # Only renew the tie-break order when the move could displace the
+    # destination's primary. IDs and source identities stay unchanged.
+    first = db.scalar(
+        select(func.min(Origin.created_at)).where(
+            Origin.owner_id == owner, Origin.entry_id == target.id
+        )
+    )
+    if first is None or reference.created_at > first:
+        return
+    reference.created_at = first
+    db.connection().exec_driver_sql(
+        "UPDATE library_origins SET rowid = (SELECT max(rowid) + 1 FROM library_origins) "
+        "WHERE owner_id = ? AND id = ? AND entry_id = ?",
+        (owner, reference.id, reference.entry_id),
     )
 
 
@@ -63,12 +96,39 @@ def put(
     published=None,
     missing="",
     size=0,
+    answer_at=0,
+    legacy_keys=(),
+    long_prompt_digest="",
+    question_identity=None,
 ):
     is_question = category == "question"
-    content_hash = (
-        digest("report", normalized(body)) if not is_question else digest("qa", title, body, missing)
-    )
-    if suppressed(db, owner, [identity] if is_question else [identity, content_hash]):
+    # An undated file can display its receipt time, but that time must
+    # never order it ahead of a dated file from the same inbox.
+    source_at = answer_at if is_question else observed
+    if kind == "reports" and not observed:
+        observed = now_ms()
+    report = None if is_question else ReportIdentity(body)
+    # A pre-2-7 deletion left no text with which to disambiguate its old key.
+    keys = [identity]
+    if report:
+        body = report.body
+        keys.extend(report.removal_keys)
+    elif question_identity:
+        keys.extend(question_identity.candidates)
+    # Another entry's deleted history may include this live file's text.
+    # Only an exact content mark can allow a replay, never a source or v1 mark.
+    hits = _removal_hits(db, owner, keys)
+    if identity in hits:
+        return "removed", None
+    replay_only = report and hits
+    if replay_only and (kind not in ("manual", "reports") or hits != {report.exact}):
+        return "removed", None
+    if (
+        report
+        and report.flat_removal
+        and suppressed(db, owner, [report.flat_removal])
+        and (hits or not report.has_live_version(db, owner))
+    ):
         return "removed", None
     if (
         not title
@@ -78,39 +138,159 @@ def put(
         or private_text(locator)
     ):
         raise ReadIssue("sensitive")
-    reference = db.scalar(
-        select(Origin).where(Origin.owner_id == owner, Origin.fingerprint == identity)
-    )
-    row = owned(db, Entry, owner, reference.entry_id) if reference else None
-    if reference:
-        if reference.digest == content_hash:
-            return "duplicates", row
-        if observed < reference.observed_at and kind != "manual":
-            return "ignored", row
-        if is_question and row.body and not body:
-            return "ignored", row
-        if not is_question:
-            # Preserve the first recorded file as the version lineage. Later copies still
-            # identify their edition by digest. Fork only when one of those copies diverges.
-            primary = db.scalar(
-                select(Origin.id)
-                .where(Origin.owner_id == owner, Origin.entry_id == row.id)
-                .order_by(Origin.created_at, literal_column("rowid"))
-                .limit(1)
-            )
-            if primary != reference.id:
-                row.touch()
-                row = None
-    outcome = "updated"
-    if row is None and not is_question:
-        row = db.scalar(
-            select(Entry).where(
-                Entry.owner_id == owner, Entry.category != "question", Entry.digest == content_hash
+    if question_identity and question_identity.candidates:
+        reference, uncertain = question_identity.resolve(db, owner, source_id, hits)
+        if uncertain:
+            return "ignored", None
+    else:
+        reference = db.scalar(
+            select(Origin).where(Origin.owner_id == owner, Origin.fingerprint == identity)
+        )
+    if replay_only and (not reference or reference.source_id != source_id or reference.kind != kind):
+        return "removed", None
+    if is_question and legacy_keys and reference is None:
+        # Only exact legacy fingerprints of the same source/thread/prompt
+        # qualify. Never merge records based on title, body or a locator prefix.
+        old = list(
+            db.scalars(
+                select(Origin).where(
+                    Origin.owner_id == owner,
+                    Origin.source_id == source_id,
+                    Origin.fingerprint.in_(legacy_keys),
+                )
             )
         )
+        if len(old) > 1:
+            raise ReadIssue("unknown_pair")
+        if suppressed(db, owner, legacy_keys):
+            if old:
+                raise ReadIssue("unknown_pair")
+            db.add(Suppression(owner_id=owner, fingerprint=identity))
+            db.flush()
+            return "removed", None
+        if old:
+            reference = old[0]
+            reference.fingerprint, reference.locator = identity, locator
+            db.flush()
+    row = owned(db, Entry, owner, reference.entry_id) if reference else None
+    if report:
+        content_hash = report.exact
+    else:
+        content_hash = _question_digest(title, body, missing, long_prompt_digest)
+        if question_identity and question_identity.record.multiple_message_prompts:
+            # Keep the turn key, but distinguish a group label from a real
+            # single prompt even when the visible title and answer match.
+            group_hash = digest("qa-message-group-v1", content_hash)
+            if (
+                reference
+                and reference.fingerprint == identity
+                and not reference.observed_at
+                and reference.digest == content_hash
+                and row.missing == "ambiguous"
+            ):
+                # Only a fresh observation of this group can supply evidence
+                # absent in an old pending edition. Leave its history intact.
+                reference.digest = group_hash
+                db.flush()
+            content_hash = group_hash
+        if (
+            reference
+            and question_identity
+            and question_identity.candidates
+            and reference.fingerprint != identity
+        ):
+            action = question_identity.flat_action(db, owner, kind, reference, row, content_hash)
+            if action:
+                # No project hints, clock changes or new identities on an
+                # uncertain match or a read-only replay of legacy evidence.
+                return action, None
+            locator = reference.locator
+        elif row and question_identity and reference.digest != content_hash:
+            # Substitute only the prompt, including its filtered middle.
+            # Compare against the imported answer, never the owner's edits.
+            previous = _question_digest(title, row.body, row.missing, long_prompt_digest)
+            if question_identity.prompt_conflict(reference, row, previous):
+                if question_identity.replays_older_edition(db, owner, reference, content_hash):
+                    return "ignored", row
+                return "ignored", None
+        if reference and long_prompt_digest and reference.digest == digest("qa", title, body, missing):
+            # Pre-upgrade evidence cannot prove which middle was omitted.
+            # Anchor only this origin on a fresh read. Do not invent a
+            # edition or change the stored answer, edits or ordering clock.
+            if answer_at < reference.observed_at:
+                return "ignored", row
+            if row and row.body and reference.digest == row.digest != content_hash:
+                # Even under a personal correction, the original answer can
+                # still be read by edition ID. Its proof has just changed.
+                row.version += 1
+            reference.digest = content_hash
+            db.flush()
+        if row and answer_at and answer_at == reference.observed_at:
+            # Compare original evidence, never the owner's separate correction.
+            # The same conflict in one export is already marked by pair().
+            if row.title == title and row.body and body and reference.digest != content_hash:
+                body, missing = "", "ambiguous"
+                size = 0
+                content_hash = _question_digest(title, body, missing, long_prompt_digest)
+    if reference:
+        duplicate = report.matches(db, reference, row) if report else reference.digest == content_hash
+        if duplicate:
+            # Only advance this origin. A copy may still point to an older
+            # edition, and neither receipt time nor file mtime dates an answer.
+            timed = kind == "reports" or (is_question and (bool(body) or missing == "ambiguous"))
+            if timed and source_at > reference.observed_at:
+                reference.observed_at = source_at
+                db.flush()
+            return "duplicates", row
+        if replay_only:
+            # The live origin did not replay its own edition. Do not attach,
+            # restore or fork a suppressed version, even under a known name.
+            return "removed", None
+        if is_question:
+            # An explicitly tied pair is a durable, unanswered revision.
+            # A singleton replay, undated answer or lack of an answer cannot resolve it.
+            pending = row.missing == "ambiguous" and reference.observed_at > 0
+            tied = missing == "ambiguous" and answer_at > 0
+            if pending and answer_at <= reference.observed_at:
+                return "ignored", row
+            if row.body and (not (body or tied) or answer_at < reference.observed_at):
+                return "ignored", row
+        elif source_at < reference.observed_at and kind != "manual":
+            return "ignored", row
+    outcome = "updated"
+    is_copy = False
+    if reference and report:
+        # Preserve the first recorded file as the version lineage.
+        primary = db.scalar(
+            select(Origin.id)
+            .where(Origin.owner_id == owner, Origin.entry_id == row.id)
+            .order_by(Origin.created_at, literal_column("rowid"))
+            .limit(1)
+        )
+        is_copy = primary != reference.id
+    if report and (row is None or is_copy):
+        # Prefer the copy's own original, never an edit or a weak key alone.
+        # Resolve any other destination before mutating either entry: the
+        # caller may catch an ambiguous report and commit its siblings.
+        target = row
+        if row is None or row.digest not in (report.exact, report.legacy) or row.body != body:
+            target = report.find_entry(db, owner)
+        if is_copy:
+            # Date this association locally even when a backdated file catches
+            # up to its own original. Ordinary replays already returned above.
+            reference.created_at = max(reference.created_at, now_ms())
+            if target is not row:
+                row.touch()
+                if target is not None:
+                    _join_as_copy(db, owner, reference, target)
+        row = target
         if row:
             row.touch()
             outcome = "duplicates"
+    if report and row is not None and (kind == "grok_daily" or outcome == "updated"):
+        # Resolve the target first. A rejected or skipped file must make no
+        # writes. Check the previous delivery before changing body or origin.
+        news.retire_unproven(db, owner, row.id)
     if row is None:
         row = Entry(
             owner_id=owner,
@@ -139,17 +319,18 @@ def put(
     reference.entry_id = row.id
     reference.locator, reference.digest, reference.observed_at, reference.size = (
         locator,
-        content_hash,
-        observed,
+        row.digest,
+        source_at,
         size,
     )
     db.flush()
     return outcome, row
 
 
-def put_research(db, owner, source, record: Research, *, filename=""):
+def put_research(db, owner, source, record: Research, *, filename="", on_ambiguous=None):
     kind = source.kind.split("_")[0]
-    key = digest("question", source.identity, record.thread, record.turn)
+    identity = QuestionIdentity(source, record)
+    key = identity.key
     label = ("Orca" if kind == "orca" else "Grok Bot") if kind in ("orca", "grok") else source.label
     if source.kind.endswith("_export"):
         label += " · " + Path(source.location).name[:145]
@@ -166,10 +347,19 @@ def put_research(db, owner, source, record: Research, *, filename=""):
         body=record.body,
         published=record.at or now_ms(),
         observed=record.answer_at or record.at or now_ms(),
+        answer_at=record.answer_at,
+        long_prompt_digest=record.long_prompt_digest,
+        question_identity=identity,
+        legacy_keys=identity.aliases,
         category="question",
         missing=record.missing,
     )
-    if row and record.project and source.kind.endswith("_export"):
+    if on_ambiguous and (
+        (row is None and outcome == "ignored")
+        or (row and row.missing == "ambiguous" and record.missing != "ambiguous")
+    ):
+        on_ambiguous(record)
+    if row and outcome != "ignored" and record.project and source.kind.endswith("_export"):
         from app.services.projects import candidate_hint
 
         candidate_hint(db, owner, record.project, source.identity, record.thread)
@@ -202,7 +392,7 @@ def put_report(db, owner, filename, text, size, *, source=None, stamp=None, cate
         title=title[:300],
         category=category,
         body=text,
-        observed=stamp or now_ms(),
+        observed=stamp or (0 if source else now_ms()),
         size=size,
     )
 
@@ -212,6 +402,27 @@ def put_daily(db, owner, source, report, now):
 
     key = digest("delivery", source.identity, daily.day(report.at), report.ref)
     text = daily.without_operations(report.text)
+    if report.legacy_ref:
+        # Keep a pre-upgrade deletion effective. Reuse the old origin only for
+        # its own numbered delivery. This preserves amendments and user edits.
+        old = digest("delivery", source.identity, daily.day(report.at), report.legacy_ref)
+        if suppressed(db, owner, [old]):
+            return "removed"
+        prior = db.execute(
+            select(Origin, Entry.title)
+            .join(Entry, Entry.id == Origin.entry_id)
+            .where(
+                Origin.owner_id == owner,
+                Entry.owner_id == owner,
+                Origin.fingerprint == old,
+            )
+        ).first()
+        if (
+            prior
+            and prior[1] == report.title
+            and (report.part or ReportIdentity(text).matches(db, prior[0]))
+        ):
+            key = old
     if not daily.parts(text, report.at, now):
         return "filtered"
     outcome, row = put(
@@ -256,7 +467,11 @@ def cards(db, owner, entries, query=""):
     origins, projects, related = defaultdict(list), defaultdict(list), defaultdict(list)
     for r in all_for(db, Origin, owner, Origin.entry_id.in_(ids)):
         origins[r.entry_id].append(
-            Trace(source=r.kind, locator=r.locator, observed_at=r.observed_at, size=r.size)
+            # Undated answers have no ordering clock. Show the local receipt
+            # time without writing that fallback back into the source.
+            Trace(
+                source=r.kind, locator=r.locator, observed_at=r.observed_at or r.created_at, size=r.size
+            )
         )
     for r in all_for(db, ProjectLink, owner, ProjectLink.entry_id.in_(ids)):
         projects[r.entry_id].append(r.project_id)
@@ -306,6 +521,58 @@ def lookup_terms(query):
     return value
 
 
+def search_filters(db, owner, options, *, history=False):
+    """Shared library scope. A selected historical edition supplies its own category and gap."""
+    filters = [Entry.owner_id == owner]
+    tags = func.coalesce(func.json_extract(Entry.edits, "$.tags"), Entry.tags)
+    tags_table = func.json_each(tags).table_valued("value").alias("item_tags")
+    if options.category and not history:
+        filters.append(
+            func.coalesce(func.json_extract(Entry.edits, "$.category"), Entry.category)
+            == options.category
+        )
+    if options.project_id:
+        owned(db, Project, owner, options.project_id)
+        filters.append(
+            Entry.id.in_(
+                select(ProjectLink.entry_id).where(
+                    ProjectLink.owner_id == owner, ProjectLink.project_id == options.project_id
+                )
+            )
+        )
+    if options.favorite:
+        filters.append(Entry.favorite.is_(True))
+    if options.missing and not history:
+        filters.extend([Entry.category == "question", effective_body() == ""])
+    if options.tag:
+        filters.append(
+            select(1)
+            .select_from(tags_table)
+            .where(tags_table.c.value == options.tag)
+            .correlate(Entry)
+            .exists()
+        )
+    return filters, tags_table
+
+
+def effective_body():
+    return func.coalesce(func.json_extract(Entry.edits, "$.body"), Entry.body)
+
+
+def available_tags(db, owner, tags_table):
+    return list(
+        db.scalars(
+            select(tags_table.c.value)
+            .select_from(Entry)
+            .join(tags_table, sql_true())
+            .where(Entry.owner_id == owner)
+            .distinct()
+            .order_by(tags_table.c.value)
+            .limit(100)
+        )
+    )
+
+
 def search(
     db,
     owner,
@@ -320,55 +587,23 @@ def search(
     offset=0,
     limit=30,
 ):
-    q = lookup_terms(q)
-    filters = [Entry.owner_id == owner]
-    title = func.coalesce(func.json_extract(Entry.edits, "$.title"), Entry.title)
-    body = func.coalesce(func.json_extract(Entry.edits, "$.body"), Entry.body)
-    tags = func.coalesce(func.json_extract(Entry.edits, "$.tags"), Entry.tags)
-    if category:
-        filters.append(
-            func.coalesce(func.json_extract(Entry.edits, "$.category"), Entry.category) == category
-        )
+    options = Filters(
+        category=category,
+        source=source,
+        project_id=project_id,
+        tag=tag,
+        favorite=favorite,
+        missing=missing,
+        offset=offset,
+        limit=limit,
+    )
+    filters, tags_table = search_filters(db, owner, options)
+    if q.strip():
+        from app.services.retrieval import ranked_page
+
+        return ranked_page(db, owner, q, options, filters, tags_table)
     if source:
-        filters.append(
-            Entry.id.in_(select(Origin.entry_id).where(Origin.owner_id == owner, Origin.kind == source))
-        )
-    if project_id:
-        owned(db, Project, owner, project_id)
-        filters.append(
-            Entry.id.in_(
-                select(ProjectLink.entry_id).where(
-                    ProjectLink.owner_id == owner, ProjectLink.project_id == project_id
-                )
-            )
-        )
-    if favorite:
-        filters.append(Entry.favorite.is_(True))
-    if missing:
-        filters.extend([Entry.category == "question", body == ""])
-    tags_table = func.json_each(tags).table_valued("value").alias("item_tags")
-    if tag:
-        filters.append(
-            select(1).select_from(tags_table).where(tags_table.c.value == tag).correlate(Entry).exists()
-        )
-    for word in q.split()[:8]:
-        filters.append(
-            or_(
-                title.icontains(word, autoescape=True),
-                body.icontains(word, autoescape=True),
-                select(1)
-                .select_from(tags_table)
-                .where(tags_table.c.value.icontains(word, autoescape=True))
-                .correlate(Entry)
-                .exists(),
-                Entry.id.in_(
-                    select(Origin.entry_id).where(
-                        Origin.owner_id == owner, Origin.locator.icontains(word, autoescape=True)
-                    )
-                ),
-            )
-        )
-    statement = select(Entry).where(*filters)
+        filters.append(provenance.matching_origin(owner, source, effective_body(), {}, {}))
     # Present grouped copies as one result without destroying their sources or editions.
     ranked = (
         select(
@@ -387,43 +622,71 @@ def search(
     total = db.scalar(select(func.count()).select_from(chosen.subquery()))
     subset = list(
         db.scalars(
-            statement.where(Entry.id.in_(chosen))
+            select(Entry)
+            .where(Entry.owner_id == owner, Entry.id.in_(chosen))
             .order_by(Entry.updated_at.desc(), Entry.id)
             .offset(offset)
             .limit(limit)
         )
     )
-    available = db.scalars(
-        select(tags_table.c.value)
-        .select_from(Entry)
-        .join(tags_table, sql_true())
-        .where(Entry.owner_id == owner)
-        .distinct()
-        .order_by(tags_table.c.value)
-        .limit(100)
-    )
     return LibraryPage(
-        items=cards(db, owner, subset, q.split()[0] if q.split() else ""),
+        items=cards(db, owner, subset),
         total=total,
         offset=offset,
-        available_tags=list(available),
+        available_tags=available_tags(db, owner, tags_table),
     )
+
+
+HISTORY_LIMIT = 100
+
+
+def _history(db, owner, key, before=None):
+    # Keep the original order, including its tie-breaker. An ID from another
+    # entry or owner must never act as a position in this entry's history.
+    scope = (Edition.owner_id == owner, Edition.entry_id == key)
+    order = tuple_(Edition.created_at, Edition.id)
+    filters = list(scope)
+    if before:
+        stamp = db.scalar(select(Edition.created_at).where(*scope, Edition.id == before))
+        if stamp is None:
+            raise AppError("not_found", "找不到这份原文。", 404)
+        filters.append(order < (stamp, before))
+    # Fetch metadata only. Older bodies remain behind the single-version read.
+    rows = db.execute(
+        select(
+            Edition.id,
+            Edition.title,
+            Edition.category,
+            Edition.reason,
+            Edition.observed_at,
+            Edition.created_at,
+        )
+        .where(*filters)
+        .order_by(Edition.created_at.desc(), Edition.id.desc())
+        .limit(HISTORY_LIMIT)
+    ).mappings()
+    versions = [Revision.model_validate(r) for r in rows]
+    more = False
+    if len(versions) == HISTORY_LIMIT:
+        last = versions[-1]
+        older = select(Edition.id).where(*scope, order < (last.created_at, last.id))
+        more = bool(db.scalar(select(older.exists())))
+    return versions, more
 
 
 def detail(db, owner, key):
     row = owned(db, Entry, owner, key)
     card = cards(db, owner, [row])[0]
-    versions = db.scalars(
-        select(Edition)
-        .where(Edition.owner_id == owner, Edition.entry_id == key)
-        .order_by(Edition.created_at.desc(), Edition.id.desc())
-        .limit(100)
-    )
-    return Detail(
-        **card.model_dump(),
-        body=effective(row)["body"],
-        versions=[Revision.model_validate(x, from_attributes=True) for x in versions],
-    )
+    versions, more = _history(db, owner, key)
+    return Detail(**card.model_dump(), body=effective(row)["body"], versions=versions, has_earlier=more)
+
+
+def earlier_versions(db, owner, key, before):
+    version = db.scalar(select(Entry.version).where(Entry.owner_id == owner, Entry.id == key))
+    if version is None:
+        raise AppError("not_found", "找不到这条记录。", 404)
+    versions, more = _history(db, owner, key, before)
+    return RevisionPage(id=key, version=version, versions=versions, has_earlier=more)
 
 
 def edition_body(db, owner, key, edition_id):
@@ -438,6 +701,16 @@ def edit(db, owner, key, data):
     patch = data.model_dump(exclude_none=True, exclude={"confirm", "version"})
     if not patch:
         raise AppError("empty_edit", "请先修改内容。", 422)
+    if set(patch) == {"favorite"}:
+        # The entry's optimistic version still advances. Only an uninterrupted run of
+        # pure favorite toggles is harmless to previously saved reading positions.
+        run = db.get(FavoriteRun, (row.id, owner))
+        if run is None:
+            run = FavoriteRun(entry_id=row.id, owner_id=owner, start_version=row.version)
+            db.add(run)
+        elif run.end_version != row.version:
+            run.start_version = row.version
+        run.end_version = row.version + 1
     if "favorite" in patch:
         row.favorite = patch.pop("favorite")
     if "category" in patch and row.category == "question":
@@ -452,6 +725,8 @@ def edit(db, owner, key, data):
             for v in [patch.get("body", ""), patch.get("title", ""), *patch.get("tags", [])]
         ):
             raise AppError("unsafe_content", "请先移除疑似凭据。", 422)
+        if "body" in patch and row.category != "question":
+            news.retire_unproven(db, owner, row.id)
         row.edits = {**row.edits, **patch}
         revision(db, row, "manual", now_ms(), manual=True)
     if "body" in patch and db.scalar(
@@ -521,9 +796,15 @@ def regroup(db, owner, key, data):
 
 def remove(db, owner, key, version):
     row = owned(db, Entry, owner, key, version)
-    suppress = {o.fingerprint for o in all_for(db, Origin, owner, Origin.entry_id == key)}
+    origins = list(all_for(db, Origin, owner, Origin.entry_id == key))
+    suppress = {o.fingerprint for o in origins}
     if row.category != "question":
-        suppress.update(e.digest for e in all_for(db, Edition, owner, Edition.entry_id == key))
+        # Re-key even legacy originals precisely at deletion time, while the
+        # text still exists. A personal correction isn't an imported source.
+        originals = select(Edition.body, Edition.digest).where(
+            Edition.owner_id == owner, Edition.entry_id == key, Edition.reason != "manual"
+        )
+        suppress.update(removal_marks(origins, db.execute(originals).yield_per(32)))
     for value in suppress:
         if not suppressed(db, owner, [value]):
             db.add(Suppression(owner_id=owner, fingerprint=value))

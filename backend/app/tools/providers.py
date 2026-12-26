@@ -13,7 +13,7 @@ import httpx
 
 from app.core.config import PrivateSettings, normalize_url, public_ip, secret_in
 from app.schemas.contracts import JobView, Material, Provider, Usage
-from app.tools.accounts import harness_request, probe
+from app.tools.accounts import check_dispatch, harness_request, probe
 from app.tools.process import client, executable
 
 PROMPT = (Path(__file__).parents[1] / "services/prompts/summary.v1.txt").read_text("utf-8")
@@ -112,6 +112,8 @@ async def compatible(job: JobView, cfg: PrivateSettings, stats: Usage) -> Reply:
         ) as http:
             for attempt in range(2):
                 try:
+                    check_dispatch()
+                    stats.retries = attempt
                     stats.attempted = True
                     async with http.stream(
                         "POST",
@@ -140,7 +142,6 @@ async def compatible(job: JobView, cfg: PrivateSettings, stats: Usage) -> Reply:
                     # repeat a read timeout, an HTTP status response or a partial result.
                     if attempt:
                         raise ProviderError("unreachable") from exc
-                    stats.retries = 1
                     await asyncio.sleep(0.25)
     result = json.loads(body)
     choice = result["choices"][0]
@@ -235,6 +236,7 @@ def chatgpt(
         args.append("-")
         prompt, content = messages(job, instruction)
         with client(args, cfg.timeout, cwd=root) as pipe:
+            check_dispatch()
             pipe.send(prompt["content"] + "\n材料数组\n" + content["content"])
             pipe.process.stdin.close()
             return read_codex(pipe, stats)
@@ -280,17 +282,22 @@ def deepseek(job: JobView, cfg: PrivateSettings, stats: Usage) -> Reply:
         raise ProviderError("unverified")
     prompt = "\n".join(m["content"] for m in messages(job))
     stats.attempted = True
-    result = harness_request(
-        exe,
-        account.version,
-        cfg.timeout,
-        {
-            "model": job.model,
-            "prompt": prompt,
-            "max_tokens": cfg.max_tokens,
-            "timeout": cfg.timeout,
-        },
-    )
+    try:
+        result = harness_request(
+            exe,
+            account.version,
+            cfg.timeout,
+            {
+                "model": job.model,
+                "prompt": prompt,
+                "max_tokens": cfg.max_tokens,
+                "timeout": cfg.timeout,
+            },
+        )
+    except ProviderError:
+        # Only the pre-write guard can raise this exception inside the harness.
+        stats.attempted = False
+        raise
     if result.get("status") != "complete":
         raise ProviderError("upstream")
     stats.input_tokens = result.get("input")

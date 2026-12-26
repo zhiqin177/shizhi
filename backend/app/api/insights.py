@@ -5,15 +5,16 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Path, Query, Request
 from sqlalchemy import select
 
-from app.api.library import protect
+from app.api.library import FreshReader, protect
 from app.api.routes import JobID, Owner
 from app.core.errors import AppError
 from app.models.insights import Article
 from app.repositories.owned import owned, writing
 from app.schemas import insights as spec
+from app.schemas import news_changes as changes
 from app.schemas.contracts import ErrorBody
 from app.schemas.library import Decision, Deleted, Identifier
-from app.services import methods, news, preferences
+from app.services import methods, news, news_changes, preferences
 from app.services.phones import snapshot
 
 router = APIRouter(
@@ -46,7 +47,7 @@ def more(key: JobID, request: Request, owner: Owner, offset: Offset = 0) -> spec
         article = owned(db, Article, owner, key)
         if not db.scalar(select(Article.id).where(Article.id == key, news.active_article(owner))):
             raise AppError("archived", "这条资讯所在的日报已修订，请查看最新版本。", 409)
-        return news.group(db, owner, article.topic or article.id, offset)
+        return news.group(db, owner, news.group_key(article), offset)
 
 
 @router.put("/news/{key}/evidence")
@@ -120,3 +121,35 @@ def toggle(data: spec.Pause, request: Request, owner: Owner) -> spec.Preferences
 @router.delete("/preferences")
 def clear(data: Decision, request: Request, owner: Owner) -> spec.Preferences:
     return edit_preferences(request, owner, data, "clear")
+
+
+@router.post("/news/changes")
+def record_change(data: changes.NewsDecision, request: Request, owner: Owner) -> changes.Recorded:
+    state = request.app.state
+    return news_changes.record(state.db, owner, data, state.scheduler.clock())
+
+
+def _timeline(data: changes.NewsTimelineQuery, request: Request, owner: Owner):
+    return owner, news_changes.timeline(request.app.state.db, owner, data)
+
+
+@router.post("/news/timeline")
+def timeline(
+    result: Annotated[tuple[str, changes.Timeline], Depends(_timeline)], reader: FreshReader
+) -> changes.Timeline:
+    if result[0] != reader:
+        raise AppError("unauthorized", "请重新登录。", 401)
+    return result[1]
+
+
+def _directory(data: changes.Lookup, request: Request, owner: Owner):
+    return owner, news_changes.directory(request.app.state.db, owner, data)
+
+
+@router.post("/news/records")
+def directory(
+    result: Annotated[tuple[str, changes.Directory], Depends(_directory)], reader: FreshReader
+) -> changes.Directory:
+    if result[0] != reader:
+        raise AppError("unauthorized", "请重新登录。", 401)
+    return result[1]

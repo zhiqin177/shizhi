@@ -108,6 +108,28 @@ def require_scanner(state):
         raise AppError("discovery_disabled", "只能在本机个人库发现应用。", 403)
 
 
+def save_locations(state, owner, data):
+    """Save preselected groups while discovery is off. Never start or authorize a scan."""
+    require_scanner(state)
+    locations = tuple(k for k in installed.LOCATIONS if k in data.locations)
+    with state.discovery_lock, writing(state.db) as db:
+        row = require(state, db, owner, data.version)
+        previous = selected(row)
+        if row.scan_enabled and previous:
+            raise AppError("scan_enabled", "扫描已开启。请确认并按新范围重新扫描。", 409)
+        if previous == locations:
+            return view(row)
+        # A corrupt old selection may have left the raw switch on. Repairing it must
+        # not turn an ineffective grant into permission to scan on the next startup.
+        row.scan_enabled = False
+        row.scan_locations = list(locations)
+        # The cached inventory belongs to the old scope and cannot authorize new choices.
+        row.apps, row.scanned_at, row.partial = {}, 0, False
+        row.version += 1
+        log(db, owner, "discovery", "locations_saved")
+        return view(row)
+
+
 def configure(state, owner, data):
     """Only a user's switch or a saved change of scope can grant a continuing scan."""
     require_scanner(state)
@@ -123,20 +145,21 @@ def configure(state, owner, data):
             result = inventory(state.discoverer, locations)
         with writing(state.db) as db:
             row = require(state, db, owner, data.version)
-            row.scan_locations = list(locations)
-            row.scan_enabled = data.enabled
             if data.enabled:
-                set_snapshot(row, result)
+                set_snapshot(row, result, same_scope=locations == selected(row))
             else:
                 row.dismissed = True
+            row.scan_locations = list(locations)
+            row.scan_enabled = data.enabled
             row.version += 1
             log(db, owner, "discovery", "scan_enabled" if data.enabled else "scan_disabled")
             return view(row)
 
 
-def set_snapshot(row, result):
+def set_snapshot(row, result, *, same_scope):
     apps, partial = result
-    if not (partial and not apps and row.apps):
+    # A failed scan can reuse a previous inventory only for the same installation groups.
+    if not (same_scope and partial and not apps and row.apps):
         row.apps, row.scanned_at = apps, now_ms()
     row.partial = partial
 
@@ -157,7 +180,7 @@ def refresh(state, owner, version, *, startup=False):
                 raise AppError(
                     "scan_unavailable", "安装目录暂不可用。已保留上次结果，请稍后重试。", 503
                 )
-            set_snapshot(row, result)
+            set_snapshot(row, result, same_scope=True)
             row.version += 1
             log(db, owner, "discovery", "startup" if startup else "rescan")
             return view(row)
@@ -181,7 +204,7 @@ class Scope:
     location: str
     automatic: bool
     schedule: Plan | None = None
-    project_id: None = None
+    project_id: str | None = None
 
 
 def target(row, choice, automatic):

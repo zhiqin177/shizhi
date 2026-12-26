@@ -13,7 +13,7 @@ from app.models.library import Project
 from app.repositories.audit import log
 from app.repositories.owned import owned
 from app.schemas.insights import Method, MethodPage, SavedPage, SavedView
-from app.services.news import evidence
+from app.services.news import active_article, evidence
 from app.services.research import normalized
 from app.tools.documents import private_text
 
@@ -47,12 +47,12 @@ def score(q, method):
     return 0
 
 
-def as_method(mark, article=None):
+def as_method(mark, article=None, *, archived=False):
     if mark.recipe and article:
         return Method(
             key=mark.target,
             terms=[mark.recipe["title"]],
-            source="Grok Bot 日报 · 本人整理",
+            source="旧版日报 · 本人整理，仅供回查" if archived else "Grok Bot 日报 · 本人整理",
             url=article.url,
             saved_version=mark.version,
             project_id=mark.project_id,
@@ -67,31 +67,36 @@ def as_method(mark, article=None):
 
 def methods(db, owner, q):
     available = builtins().copy()
+    archived = set()
     query = (
-        select(Bookmark, Article)
+        select(Bookmark, Article, active_article(owner))
         .outerjoin(Article, (Article.id == Bookmark.article_id) & (Article.owner_id == owner))
         .where(Bookmark.owner_id == owner)
         .order_by(Bookmark.updated_at.desc())
     )
-    for mark, article in db.execute(query):
-        item = as_method(mark, article)
+    for mark, article, active in db.execute(query):
+        if article and not active:
+            archived.add(mark.target)
+        item = as_method(mark, article, archived=not active)
         if item:
             available[item.key] = item
     items = list(available.values())
     if q.strip():
         ranked = [(score(q, item), item) for item in items]
         items = [item for weight, item in sorted(ranked, key=lambda pair: -pair[0]) if weight]
-    return MethodPage(
-        items=items,
-        note="内置步骤、例子与模板由拾知整理。适用范围以原文和你的任务为准。"
-        if items
-        else "暂无能直接回答这项任务的方法。请补充任务，或从已核对的产品实践文章整理新方法。",
-    )
+    items.sort(key=lambda item: item.key in archived)
+    if not items:
+        note = "暂无能直接回答这项任务的方法。请补充任务，或从已核对的产品实践文章整理新方法。"
+    elif any(item.key in archived for item in items):
+        note = "旧版日报已修订，相关个人整理仅供回查，请先核对最新出处。"
+    else:
+        note = "内置步骤、例子与模板由拾知整理。适用范围以原文和你的任务为准。"
+    return MethodPage(items=items, note=note)
 
 
 def card(db, mark, article, project):
-    method = as_method(mark, article)
     doc = evidence(article, mark, db) if article else None
+    method = as_method(mark, article, archived=bool(doc and doc.archived))
     if not doc and not method:
         raise AppError("not_found", "这条收藏的来源已不可用。", 404)
     return SavedView(
@@ -130,7 +135,8 @@ def saved(db, owner, q, project_id, offset):
         if q.strip():
             words = [row.title, row.excerpt, row.source, row.project_name or ""]
             if row.evidence:
-                words.extend((article.title, article.topic, article.excerpt, *article.facts.values()))
+                doc = row.evidence
+                words.extend((doc.title, doc.topic, doc.excerpt, *doc.facts.model_dump().values()))
             if row.method:
                 words.extend(
                     [row.method.example, row.method.template, *row.method.steps, *row.method.terms]

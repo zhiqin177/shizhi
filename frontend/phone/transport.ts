@@ -5,6 +5,12 @@ import {
   type EditionQuery,
 } from "@/lib/editions";
 import type { DeviceKeys } from "./device";
+import {
+  advances,
+  feedSchema,
+  projectsSchema,
+  type FeedQuery,
+} from "./projection";
 
 z.config({ jitless: true });
 export class ReaderFault extends Error {
@@ -184,7 +190,7 @@ export async function exchange({ id, publicKey }: Offer, signal: AbortSignal) {
 async function request<T>(
   session: DeviceKeys,
   signal: AbortSignal,
-  operation: "status" | "read" | "logout",
+  operation: "status" | "read" | "feed" | "projects" | "logout",
   schema: z.ZodType<T>,
   params: EditionQuery = {},
 ) {
@@ -217,6 +223,19 @@ export const transport = {
   async logout(keys: DeviceKeys, signal: AbortSignal) {
     if ((await request(keys, signal, "logout", status)).paired)
       throw new ReaderFault("mismatch");
+  },
+  async projects(keys: DeviceKeys, signal: AbortSignal) {
+    return request(keys, signal, "projects", projectsSchema);
+  },
+  async feed(keys: DeviceKeys, signal: AbortSignal, q: FeedQuery = {}) {
+    const { cutoff, offset, news_offset } = q;
+    const window = await request(keys, signal, "feed", feedSchema, {
+      cutoff,
+      offset,
+      news_offset,
+    });
+    if (!advances(q, window)) throw new ReaderFault("mismatch");
+    return window;
   },
   async read(keys: DeviceKeys, signal: AbortSignal, q: EditionQuery) {
     const data = await request(keys, signal, "read", editionSchema, q);

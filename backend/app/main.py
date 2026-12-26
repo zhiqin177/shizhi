@@ -1,21 +1,37 @@
 import os
 import re
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, nullcontext
 
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from app.api.app_profiles import router as app_profiles_router
+from app.api.ask_review import router as ask_review_router
 from app.api.briefs import router as brief_router
+from app.api.companion import router as companion_router
+from app.api.figure_text import router as figure_text_router
 from app.api.home import router as home_router
 from app.api.insights import router as insights_router
 from app.api.library import router as library_router
+from app.api.model_choices import router as model_choices_router
+from app.api.phone_scope import router as phone_scope_router
+from app.api.reading import router as reading_router
+from app.api.reading_feed import router as reading_feed_router
+from app.api.reading_index import router as reading_index_router
+from app.api.reading_notes import router as reading_notes_router
+from app.api.reading_space import router as reading_space_router
 from app.api.routes import router
+from app.api.skill_drafts import router as skill_drafts_router
+from app.api.skill_receiving import router as skill_receiving_router
+from app.api.skill_tasks import router as skill_router
+from app.api.topic_review import router as topic_review_router
 from app.core.config import BACKEND, OWNER, Config, Paths
 from app.core.errors import AppError
 from app.core.web import HEADERS, error, handle_errors
-from app.models.library import now_ms
+from app.models.library import now_ms, uid
 from app.repositories.database import database
 from app.services import discovery
 from app.services.agent import Agent
@@ -25,6 +41,21 @@ from app.services.scheduler import Scheduler
 from app.tools.accounts import AccountMonitor
 from app.tools.documents import MESSAGES, ReadIssue
 from app.tools.installed import installed_applications
+
+
+def _sample_operation(method: str, path: str) -> bool:
+    """Only local demo reads and edits against the temporary example database."""
+    if method == "POST":
+        return path in {
+            "/api/v1/reading/feed",
+            "/api/v1/reading/feed/detail",
+            "/api/v1/reading/feed/days",
+            "/api/v1/reading/history",
+            "/api/v1/reading/history/locate",
+        } or bool(re.fullmatch(r"/api/v1/reading/projects/[0-9a-f]{32}/(decision|timeline)", path))
+    return method == "PUT" and bool(
+        re.fullmatch(r"/api/v1/reading/projects/[0-9a-f]{32}/intro", path)
+    )
 
 
 class LocalOnly(BaseHTTPMiddleware):
@@ -57,9 +88,28 @@ class LocalOnly(BaseHTTPMiddleware):
                 return error(415, "json_only", "仅支持 JSON 请求。")
             # Require a bounded body; reject unbounded streaming requests to local settings.
             cap = 8192
-            if request.method == "POST" and request.url.path == "/api/v1/discovery/connect":
-                # Up to 12 explicit paths, including multi-byte characters.
+            if request.method == "POST" and request.url.path in {
+                "/api/v1/discovery/connect",
+                "/api/v1/collection/preview",
+            }:
+                # The preview, like the schedule editor, accepts up to 1,440 times.
                 cap = 65_536
+            elif request.method == "PUT" and re.fullmatch(
+                r"/api/v1/discovery/profiles/[0-9a-f]{32}/schedule", request.url.path
+            ):
+                cap = 65_536
+            elif request.method == "POST" and request.url.path == "/api/v1/workspace/desk/blog":
+                cap = 1_500_000
+            elif request.method == "POST" and request.url.path == "/api/v1/workspace/desk/receive":
+                cap = 500_000
+            elif request.method == "POST" and re.fullmatch(
+                r"/api/v1/skill-tasks/[0-9a-f]{32}/parts", request.url.path
+            ):
+                cap = 500_000
+            elif request.method == "POST" and re.fullmatch(
+                r"/api/v1/reading/pins/[0-9a-f]{32}/figures", request.url.path
+            ):
+                cap = 3_000_000
             elif request.method == "POST" and request.url.path == "/api/v1/library/import":
                 cap = 7_010_000
             elif request.method == "PATCH" and re.fullmatch(
@@ -84,10 +134,13 @@ class LocalOnly(BaseHTTPMiddleware):
                 "/api/v1/sources/"
             ):
                 return error(403, "demo_only", "这里仅演示收集频率，不会修改实际来源或触发同步。")
+            if path.startswith("/api/v1/reading") and not _sample_operation(request.method, path):
+                return error(403, "demo_only", "虚构体验仅支持查阅示例与核对示例项目。")
             if path.startswith(
                 (
                     "/api/v1/discovery",
                     "/api/v1/organizer",
+                    "/api/v1/skill",
                     "/api/v1/jobs",
                     "/api/v1/providers",
                     "/api/v1/settings",
@@ -118,6 +171,16 @@ def create_app(
     clock=now_ms,
     reader=None,
     discoverer=None,
+    companion_selector=None,
+    companion_allowlist: frozenset[str] = frozenset(),
+    skill_writer=None,
+    skill_receivers=(),
+    ask_selector=None,
+    ask_allowlist: frozenset[str] = frozenset(),
+    topic_selector=None,
+    topic_allowlist: frozenset[str] = frozenset(),
+    translation_selector=None,
+    translation_allowlist: frozenset[str] = frozenset(),
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(instance: FastAPI):
@@ -126,6 +189,34 @@ def create_app(
             state = instance.state
             state.config, state.db = config, db
             state.demonstration = demonstration
+            # Explicit, isolated development instances only. No client may enable dispatch.
+            isolated = (
+                paths is not None
+                and not demonstration
+                and paths.data.resolve()
+                not in {Paths.local().data.resolve(), (BACKEND.parent / "data").resolve()}
+            )
+            state.companion_selector = companion_selector if isolated else None
+            state.companion_allowlist = frozenset(companion_allowlist) if isolated else frozenset()
+            state.translation_selector = translation_selector if isolated else None
+            state.translation_allowlist = frozenset(translation_allowlist) if isolated else frozenset()
+            state.skill_receivers = tuple(skill_receivers) if isolated else ()
+            state.skill_writer = skill_writer if isolated else None
+            state.ask_selector = ask_selector if isolated else None
+            state.ask_allowlist = frozenset(ask_allowlist) if isolated else frozenset()
+            state.ask_instance = uid()
+            state.ask_capacity = threading.BoundedSemaphore(2)
+            state.ask_workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ask-review")
+            state.topic_selector = topic_selector if isolated else None
+            state.topic_allowlist = frozenset(topic_allowlist) if isolated else frozenset()
+            state.topic_instance = uid()
+            state.topic_capacity = threading.BoundedSemaphore(2)
+            state.topic_workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="topic-review")
+            state.translation_instance = uid()
+            state.translation_capacity = threading.BoundedSemaphore(2)
+            state.translation_workers = ThreadPoolExecutor(
+                max_workers=2, thread_name_prefix="translation"
+            )
             state.discoverer = None if demonstration else discoverer
             if state.discoverer:
                 state.discovery_lock = threading.Lock()
@@ -143,11 +234,17 @@ def create_app(
                 finally:
                     state.scheduler.close()
             finally:
+                state.ask_selector = None
+                state.ask_workers.shutdown(wait=True, cancel_futures=True)
+                state.topic_selector = None
+                state.topic_workers.shutdown(wait=True, cancel_futures=True)
+                state.translation_selector = None
+                state.translation_workers.shutdown(wait=True, cancel_futures=True)
                 state.agent.close()
 
     instance = FastAPI(
         title="拾知",
-        version="1.0.0",
+        version="2.0.0",
         lifespan=lifespan,
         docs_url=None,
         redoc_url=None,
@@ -163,8 +260,23 @@ def create_app(
 
     instance.include_router(router)
     instance.include_router(library_router)
+    instance.include_router(app_profiles_router)
+    instance.include_router(ask_review_router)
+    instance.include_router(topic_review_router)
     instance.include_router(brief_router)
     instance.include_router(insights_router)
+    instance.include_router(skill_drafts_router)
+    instance.include_router(skill_router)
+    instance.include_router(model_choices_router)
+    instance.include_router(figure_text_router)
+    instance.include_router(skill_receiving_router)
+    instance.include_router(phone_scope_router)
+    instance.include_router(reading_router)
+    instance.include_router(reading_feed_router)
+    instance.include_router(reading_index_router)
+    instance.include_router(reading_space_router)
+    instance.include_router(reading_notes_router)
+    instance.include_router(companion_router)
     instance.include_router(home_router)
 
     # Temporary stage-2 assets are only available to isolated regression

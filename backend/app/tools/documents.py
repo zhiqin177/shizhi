@@ -21,6 +21,7 @@ from app.core.config import BACKEND, secret_in
 
 MAX_BYTES = 5 * 1024 * 1024
 MAX_TEXT = 120000
+MAX_TABLE_DEPTH = 16
 REPORT_EXTENSIONS = frozenset({".pdf", ".docx", ".md", ".markdown", ".txt", ".csv", ".html", ".htm"})
 AI_EXPORTS = frozenset({".json", ".jsonl", ".ndjson"})
 AI_EXTENSIONS = AI_EXPORTS | REPORT_EXTENSIONS
@@ -30,7 +31,7 @@ PRIVATE_EXPORT = re.compile(
     r"|凭据|密码|令牌|私钥|登录信息|密钥"
 )
 BAD_CREDENTIAL = re.compile(
-    r"(?im)(?:^|\s)(?:authorization|api[-_ ]?key|access[-_ ]?token|password|密码|密钥|邀请码)"
+    r"(?im)(?:^|[\s｜|,，;；])(?:authorization|api[-_ ]?key|access[-_ ]?token|password|密码|密钥|邀请码)"
     r"\s*[:=：]\s*\S{4,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|bearer\s+[a-z0-9_.\-]{12,}"
 )
 CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]")
@@ -57,6 +58,7 @@ MESSAGES = {
     "index_busy": "Orca 索引正在生成，当前内容可能不全。",
     "missing_cache": "没有找到可读的 Grok Bot 本机对话缓存，不会读取云端。",
     "unknown_pair": "回答缺少可靠的对应编号，已保留可识别的问题。",
+    "ambiguous_report": "多份独立资料的原文相同，无法确定这份副本属于哪一份。已保留原有资料，请核对来源。",
     "no_fields": "未找到明确的阶段、下一步、截止日或风险，未生成建议。",
     "wrong_project": "进度中的项目名与授权项目不一致，已跳过。",
     "stale": "早于同一来源已核对的时间，未覆盖新进度。",
@@ -272,27 +274,167 @@ def decode_upload(data: str) -> bytes:
     return value
 
 
+def table_cell(value: str) -> str:
+    """Keep ordinary rows readable. Quote literal separators and line breaks unambiguously."""
+    if not value.lstrip().startswith('"') and not re.search(
+        r"[|\r\n\x85\u2028\u2029]|〔(?:/?内表|换行|正文|跨[0-9]+[行列])〕", value
+    ):
+        return value
+    # A leading quotation mark or escaped newline could mask a field boundary.
+    if private_text(value):
+        raise ReadIssue("sensitive")
+    quoted = json.dumps(value, ensure_ascii=False)
+    return quoted.replace("\x85", "\\u0085").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+
+
+class TableCell:
+    """Preserve text and nested rows in reading order. Only literal text is quoted."""
+
+    def __init__(self, span=""):
+        self.parts = [span] if span else []
+        self.text = []
+        self.pending_break = False
+
+    def append(self, data, *, block=False):
+        if block:
+            # HTML indentation between paragraphs is not another line of values.
+            if self.text and self.text[-1].isspace():
+                self.text.pop()
+            self.pending_break = bool(self.text)
+            return
+        if self.pending_break:
+            if not data.strip():
+                return
+            self.text.append("\n")
+        self.pending_break = False
+        self.text.append(data)
+
+    def _flush(self):
+        value = "".join(self.text)
+        # An annotation must not hide a credential at the start of a field.
+        if self.parts and private_text(value):
+            raise ReadIssue("sensitive")
+        self.parts.append(table_cell(value))
+        self.text.clear()
+        self.pending_break = False
+
+    def add_table(self, rows):
+        self._flush()
+        self.parts.extend(("〔内表〕", "〔换行〕".join(rows), "〔/内表〕"))
+
+    def render(self):
+        self._flush()
+        return "".join(self.parts)
+
+
+def table_row(cells: list[str]) -> str:
+    """Join fields that have already escaped literal separators."""
+    row = " | ".join(cells)
+    # clean_text drops blank lines. An empty one-column row is still a cell.
+    return row if row.strip() else json.dumps(row, ensure_ascii=False)
+
+
+def _span_label(attrs):
+    # Keep the spans themselves. Never allocate a grid based on untrusted attributes.
+    fields = dict(attrs)
+    label = ""
+    for key, unit, maximum in (("rowspan", "行", 65534), ("colspan", "列", 1000)):
+        raw = (fields.get(key) or "1").strip().lstrip("0")
+        if not raw or len(raw) > 5 or not raw.isascii() or not raw.isdigit() or int(raw) > maximum:
+            raise ReadIssue("incomplete")
+        if raw != "1":
+            label += f"〔跨{raw}{unit}〕"
+    return label
+
+
 class VisibleText(HTMLParser):
     invisible = {"script", "style", "noscript", "template", "svg", "iframe", "object", "head"}
+    blocks = {"p", "div", "h1", "h2", "h3", "li"}
 
     def __init__(self):
         super().__init__()
         self.lines = []
+        self.legacy_lines = []
+        self.cell = None
+        self.row = []
+        self.parents = []
         self.hidden = 0
+
+    def _write(self, data, *, block=False):
+        self.legacy_lines.append(data)
+        if self.hidden:
+            return
+        if self.cell is not None:
+            self.cell.append(data, block=block)
+            return
+        if self.row:
+            if not data.strip():  # Formatting between two HTML cells.
+                return
+            self._end_row()
+        if self.lines and self.lines[-1] == "\n":
+            # Ignore indentation at a block boundary, never spaces between inline runs.
+            data = data.lstrip(" \t\r\n")
+            if not data:
+                return
+        self.lines.append(data)
+
+    def _end_cell(self):
+        if self.cell is not None:
+            if len(self.row) >= MAX_TEXT // 3 + 1:
+                raise ReadIssue("too_large")
+            self.row.append(self.cell.render())
+            self.cell = None
+
+    def _end_row(self):
+        self._end_cell()
+        if self.row:
+            self.lines.extend((table_row(self.row), "\n"))
+            self.row = []
 
     def handle_starttag(self, tag, attrs):
         if tag in self.invisible:
             self.hidden += 1
-        elif tag in ("br", "p", "div", "h1", "h2", "h3", "li", "tr"):
-            self.lines.append("\n")
+        elif not self.hidden and tag in ("td", "th"):
+            self._end_cell()
+            self.cell = TableCell(_span_label(attrs))
+        elif not self.hidden and tag == "table" and self.cell is not None:
+            if len(self.parents) >= MAX_TABLE_DEPTH - 1:
+                raise ReadIssue("incomplete")
+            self.parents.append((self.lines, self.row, self.cell))
+            self.lines, self.row, self.cell = [], [], None
+        elif not self.hidden and tag in ("tr", "table"):
+            self._end_row()
+        if tag in self.blocks or tag in ("br", "tr"):
+            self._write("\n", block=tag != "br")
 
     def handle_endtag(self, tag):
         if tag in self.invisible:
             self.hidden = max(0, self.hidden - 1)
+        elif not self.hidden and tag in ("td", "th"):
+            self._end_cell()
+        elif not self.hidden and tag in ("tr", "table"):
+            self._end_row()
+            if tag == "table" and self.parents:
+                inner = self.lines
+                self.lines, self.row, self.cell = self.parents.pop()
+                self.cell.add_table(line for line in inner if line.strip())
+        elif not self.hidden and tag in self.blocks:
+            if self.cell is not None:
+                self.cell.pending_break = bool(self.cell.text)
+            elif self.lines and self.lines[-1] != "\n":
+                # The old extractor only separated opening tags. Keep that legacy
+                # rendering intact for removals while separating a following text node.
+                self.lines.append("\n")
 
     def handle_data(self, data):
         if not self.hidden:
-            self.lines.append(data)
+            self._write(data)
+
+    def close(self):
+        super().close()
+        if self.parents:
+            raise ReadIssue("incomplete")
+        self._end_row()
 
 
 def clean_text(value: str) -> str:
@@ -304,6 +446,24 @@ def clean_text(value: str) -> str:
     if private_text(text):
         raise ReadIssue("sensitive")
     return text
+
+
+class StructuredText(str):
+    """Carry the old rendering only to check pre-upgrade removal marks."""
+
+    legacy_text: str
+
+
+def checked_text(value: str, legacy: str | None = None) -> str:
+    text = clean_text(value)
+    if legacy is None or legacy == value:
+        return text
+    old = clean_text(legacy)
+    if old == text:
+        return text
+    result = StructuredText(text)
+    result.legacy_text = old
+    return result
 
 
 def text_bytes(data: bytes) -> str:
@@ -346,7 +506,10 @@ def extract(name: str, data: bytes) -> str:
             raise ReadIssue("unsafe_file") from None
         if result.get("error"):
             raise ReadIssue(result["error"])
-        return clean_text(result["text"])
+        # Only the parent has the user's protected local credentials.
+        if result.get("nested_text"):
+            clean_text(result["nested_text"])
+        return checked_text(result["text"], result.get("legacy_text"))
     text = text_bytes(data)
     looks_html = bool(
         re.search(
@@ -361,13 +524,14 @@ def extract(name: str, data: bytes) -> str:
         parser = VisibleText()
         parser.feed(text)
         parser.close()
-        text = "".join(parser.lines)
+        return checked_text("".join(parser.lines), "".join(parser.legacy_lines))
     elif looks_html:
         raise ReadIssue("unsafe_file")
     elif suffix == ".csv":
         try:
             rows = csv.reader(io.StringIO(text), strict=True)
             values = []
+            legacy = []
             width = None
             for row in rows:
                 if not row:
@@ -375,8 +539,9 @@ def extract(name: str, data: bytes) -> str:
                 width = width or len(row)
                 if width < 2 or len(row) != width or width > 100 or len(values) >= 10000:
                     raise ReadIssue("invalid_text")
-                values.append(" | ".join(row))
-            text = "\n".join(values)
+                values.append(table_row([table_cell(value) for value in row]))
+                legacy.append(" | ".join(row))
+            return checked_text("\n".join(values), "\n".join(legacy))
         except csv.Error:
             raise ReadIssue("invalid_text") from None
     return clean_text(text)
@@ -409,6 +574,18 @@ def check_docx(data: bytes):
                 raise ReadIssue("too_large")
             if name.endswith((".xml", ".rels")):
                 xml = package.read(entry)
-                ElementTree.fromstring(xml, forbid_dtd=True)
+                root = ElementTree.fromstring(xml, forbid_dtd=True)
+                if name == "word/document.xml":
+                    # python-docx repeats each merged cell gridSpan times in row.cells.
+                    w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+                    repeated = 0
+                    for span in root.iter(w + "gridSpan"):
+                        value = span.get(w + "val", "").lstrip("0")
+                        if not value.isascii() or not value.isdigit() or len(value) > 5:
+                            raise ReadIssue("incomplete")
+                        repeated += int(value) - 1
+                        if repeated > MAX_TEXT or int(value) > MAX_TEXT // 3 + 1:
+                            raise ReadIssue("too_large")
+                del root
                 if re.search(rb"(?i)macroEnabled|TargetMode\s*=\s*['\"]External['\"]", xml):
                     raise ReadIssue("unsafe_file")

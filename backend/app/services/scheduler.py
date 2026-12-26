@@ -16,8 +16,9 @@ from app.schemas.collection import parse_plan
 from app.schemas.library import Counts
 from app.services import briefs, library, projects, sources
 from app.services.collection import reserve_slot
+from app.services.ingest_resume import FolderRetries
 from app.services.research import digest, pair
-from app.tools import conversations, daily, histories
+from app.tools import conversations, daily, daily_progress, histories
 from app.tools.documents import (
     AI_EXPORTS,
     AI_EXTENSIONS,
@@ -39,6 +40,14 @@ from app.tools.transcripts import export_messages
 AUTO_INTERVAL = 300_000
 MAX_FILES = 100
 MAX_SECONDS = 80
+REPORT_PAGE = 100
+RESEARCH_PAGE = 2000
+# "next" counts accepted questions, not raw rows. Bump this when filtering
+# or ordering changes. Finished signatures are deliberately independent.
+# v3 preserves literal Unicode separators in JSONL and rejects unfinished text blocks.
+# v4 groups conflicting prompts in one request, changing subsequent question offsets.
+# v5 groups message IDs without a request. Conflicts can shrink a group and dated revisions grow it.
+RESEARCH_CURSOR_VERSION = 5
 
 
 def restore_slot(task, source):
@@ -75,6 +84,15 @@ class Collector:
         self.recheck_after = 0
         self.gaps = []
         self.unchanged_export = False
+        self.retries = None
+
+    def failed_file(self):
+        # Keep the issue on the run, not on an unrelated sibling's successful checkpoint.
+        self.gaps.clear()
+        # Make progress durable even if the process dies before the next successful read.
+        with writing(self.db) as db:
+            _, grant = require_active(db, self.owner, self.key)
+            self.retries.defer(grant)
 
     def active(self, *, force=False):
         if self.stopping.is_set():
@@ -102,7 +120,18 @@ class Collector:
         if code not in ("unknown_pair", "index_busy", "incomplete", "scan_limit"):
             self.stats.failed += 1
 
-    def checkpoint(self, db, key, sig, changes):
+    def commit_page(self, key, sig, changes, *, final=True):
+        # run() writes the in-memory counters again when closing the job. Preserve the
+        # last counts if either the flush or the transaction commit is interrupted.
+        before = self.stats.model_copy(deep=True)
+        try:
+            with writing(self.db) as db:
+                self.checkpoint(db, key, sig, changes, final=final)
+        except Exception:
+            self.stats = before
+            raise
+
+    def checkpoint(self, db, key, sig, changes, *, final=True):
         task, source = require_active(db, self.owner, self.key)
         # Insert the material, update the counters and save the cursor atomically.
         outcomes = changes(db, source)
@@ -111,12 +140,104 @@ class Collector:
             gaps[key] = self.gaps.copy()
         else:
             gaps.pop(key, None)
-        source.checkpoint = {**source.checkpoint, key: sig, "gaps": gaps}
+        # Paged readers know their earliest uncommitted offset only after saving.
+        mark = sig() if callable(sig) else sig
+        source.checkpoint = {**source.checkpoint, key: mark, "gaps": gaps}
         for code in outcomes:
             setattr(self.stats, code, getattr(self.stats, code) + 1)
-        self.stats.checked += 1
+        if final:
+            self.stats.checked += 1
         task.stats = self.stats.model_dump()
         db.flush()
+
+    @staticmethod
+    def research_checkpoint(source):
+        # Older collectors saved a full signature even when truncating the
+        # source. Retry only those gaps once, leaving unrelated grants alone.
+        marks = dict(source.checkpoint)
+        basis = {}
+        for key, mark in list(marks.items()):
+            if isinstance(mark, dict) and "basis" in mark:
+                basis[key] = mark["basis"]
+                if "reviewed" in mark:
+                    marks[key] = mark["reviewed"]
+        for key, reasons in marks.get("gaps", {}).items():
+            if "incomplete" not in reasons:
+                continue
+            mark = source.checkpoint.get(key)
+            if isinstance(mark, str):
+                marks.pop(key)
+                basis[key] = mark
+            elif isinstance(mark, dict) and "reviewed" in mark:
+                marks[key] = mark["reviewed"]
+        marks["qa_basis"] = basis
+        return marks
+
+    def research_pages(self, source, key, sig, messages, kind, filename=""):
+        cursor = source.checkpoint.get(key)
+        resume = 0
+        if (
+            isinstance(cursor, dict)
+            and cursor.get("qa") == RESEARCH_CURSOR_VERSION
+            and cursor.get("signature") == sig
+            and cursor.get("grant") == source.version
+        ):
+            resume = cursor["next"]
+            if resume and "unknown_pair" in source.checkpoint.get("gaps", {}).get(key, ()):
+                self.issue("unknown_pair")
+
+        def ambiguous(entry):
+            # A conflict with an earlier batch cannot be detected by pair()
+            # alone. Count the question once and persist the same gap.
+            self.issue("unknown_pair")
+            if not entry.missing:
+                self.stats.missing += 1
+
+        # Rebuild pairing context from the same snapshot on retry. Only the
+        # committed offset is persisted, never a transcript or a pending text.
+        context = {}
+        position = 0
+        stream = isinstance(messages, conversations.ResearchPages)
+        basis = messages.basis if stream else 0
+        for rows in messages.pages if stream else (messages,):
+            self.active(force=True)
+            found, filtered, unmatched = pair(rows, kind, state=context, issue=self.issue)
+            self.stats.filtered += filtered
+            if unmatched:
+                self.issue("unknown_pair")
+            start = max(0, resume - position)
+            for i in range(start, len(found), RESEARCH_PAGE):
+                self.active(force=True)
+                page = found[i : i + RESEARCH_PAGE]
+                mark = {
+                    "qa": RESEARCH_CURSOR_VERSION,
+                    "signature": sig,
+                    "grant": source.version,
+                    "next": position + i + len(page),
+                }
+
+                if basis:
+                    mark["basis"] = basis
+
+                def collect(db, grant, records=page):
+                    self.stats.missing += sum(1 for row in records if row.missing)
+                    return [
+                        library.put_research(
+                            db, self.owner, grant, entry, filename=filename, on_ambiguous=ambiguous
+                        )
+                        for entry in records
+                    ]
+
+                self.commit_page(key, mark, collect, final=False)
+            position += len(found)
+        if position < resume:
+            raise ReadIssue("changed")
+        self.active(force=True)
+        final = {"reviewed": sig} if "incomplete" in self.gaps else sig
+        if basis:
+            final = {"reviewed": sig, "basis": basis}
+        self.commit_page(key, final, lambda db, grant: [])
+        self.gaps.clear()
 
     def chats(self, source, path):
         kind = source.kind.split("_")[0]
@@ -124,35 +245,23 @@ class Collector:
             histories.batches if source.kind in sources.APP_HISTORY else conversations.chat_batches
         )
         for key, sig, messages in batches(
-            source.kind, path, source.checkpoint, self.issue, self.active
+            source.kind, path, self.research_checkpoint(source), self.issue, self.active
         ):
-            self.active(force=True)
-            found, filtered, unmatched = pair(messages, kind)
-            self.stats.filtered += filtered
-            self.stats.missing += sum(1 for row in found if row.missing)
-            if unmatched:
-                self.issue("unknown_pair")
-            # Bound a single writer transaction. Older turns in oversized sessions are explicitly flagged.
-            if len(found) > 2000:
-                self.issue("incomplete")
-                found = found[-2000:]
-
-            def collect(db, grant, records=found):
-                return [library.put_research(db, self.owner, grant, entry) for entry in records]
-
-            with writing(self.db) as db:
-                self.checkpoint(db, key, sig, collect)
-            self.gaps.clear()
+            self.research_pages(source, key, sig, messages, kind)
 
     def files(self, source, path, project_name):
         ai = source.kind in sources.AI_FILES
         reports = source.kind == "reports" or ai
+        marks = self.research_checkpoint(source) if ai else source.checkpoint
         files = [path] if source.kind in ("progress_file", "ai_file") else direct_files(path)
+        if self.retries:
+            files = self.retries.paths(files, self.active)
         spent = 0
         visits = 0
         for item in files:
             self.active(force=True)
             self.gaps.clear()
+            attempted = False
             try:
                 name = safe_filename(
                     item.name,
@@ -164,7 +273,7 @@ class Collector:
                         raise ReadIssue("unsafe_file")
                 key = digest(name)
                 sig, stamp = conversations.signature(item)
-                if source.checkpoint.get(key) == sig:
+                if marks.get(key) == sig:
                     # A retained, unchanged export is still a valid part of this selected folder.
                     if ai:
                         self.unchanged_export = True
@@ -172,6 +281,7 @@ class Collector:
                 if visits >= MAX_FILES or spent >= 40 * 1024 * 1024:
                     raise ReadIssue("scan_limit")
                 visits += 1
+                attempted = True
                 transcript = ai and item.suffix.lower() in AI_EXPORTS
                 data = read_bytes(
                     item, conversations.MAX_CACHE if transcript else MAX_BYTES if reports else 64 * 1024
@@ -180,21 +290,18 @@ class Collector:
                 if conversations.signature(item)[0] != sig:
                     raise ReadIssue("changed")
                 if transcript:
-                    messages = export_messages(data, item, key, stamp, self.issue)
-                    found, filtered, unmatched = pair(messages, "ai")
-                    self.stats.filtered += filtered
-                    if unmatched:
-                        self.issue("unknown_pair")
-                    if len(found) > 2000:
-                        self.issue("incomplete")
-                        found = found[-2000:]
-                    self.stats.missing += sum(1 for row in found if row.missing)
-
-                    def save(db, grant, records=found, filename=name):
-                        return [
-                            library.put_research(db, self.owner, grant, row, filename=filename)
-                            for row in records
-                        ]
+                    try:
+                        messages = export_messages(
+                            data, item, key, stamp, self.issue, active=self.active
+                        )
+                    except ReadIssue as exc:
+                        if exc.code != "scan_limit" or not self.retries:
+                            raise
+                        # The parser also calls active(). A real deadline still ends this job.
+                        self.active(force=True)
+                        raise ReadIssue("too_large") from None
+                    self.research_pages(source, key, sig, messages, "ai", name)
+                    continue
                 elif reports:
                     text = extract(name, data)
                     count = len(data)
@@ -215,59 +322,153 @@ class Collector:
                         return [projects.receive(db, self.owner, grant, changes, observed, filename)]
 
                 self.active(force=True)
-                with writing(self.db) as db:
-                    self.checkpoint(db, key, sig, save)
+                self.commit_page(key, sig, save)
             except ReadIssue as exc:
+                if exc.code == "scan_limit" and attempted and self.retries:
+                    self.retries.defer()
                 if exc.code in ("scan_limit", "paused", "interrupted"):
                     raise
                 self.issue(exc.code)
             except OSError:
                 self.issue("unreadable")
+            else:
+                continue
+            if attempted and self.retries:
+                self.failed_file()
+
+    def report_pages(self, source, key, sig, docs, now):
+        start, end = daily.active_window(source, now)
+        since = source.checkpoint.get("daily_since", daily.day(source.created_at))
+        previous = source.checkpoint.get("daily_received", "")
+        cursor = source.checkpoint.get(key)
+        next_new = 0
+        future = False
+        retry = 0
+        # An unfinished file has a cursor rather than the signature string checked by
+        # the source adapter. A changed file or grant invalidates the saved position.
+        if (
+            isinstance(cursor, dict)
+            and cursor.get("signature") == sig
+            and cursor.get("grant") == source.version
+        ):
+            next_new = cursor["next"]
+            retry = int(cursor.get("retry", "0"), 16)
+            future = cursor["future"]
+            start, previous = cursor["start"], cursor["previous"]
+        # A full receipt table can block isolated items while later deliveries
+        # release space. Revisit only those holes, not already committed pages.
+        positions = [i for i in range(retry.bit_length()) if retry & (1 << i)]
+        positions.extend(range(next_new, len(docs)))
+        offset = 0
+
+        def mark():
+            if next_new == len(docs) and not retry:
+                return "" if future else sig
+            return {
+                "signature": sig,
+                "grant": source.version,
+                "next": next_new,
+                "retry": format(retry, "x"),
+                "future": future,
+                "start": start,
+                "previous": previous,
+            }
+
+        while True:
+            self.active(force=True)
+            stop = min(offset + REPORT_PAGE, len(positions))
+            final = stop == len(positions)
+            page = []
+            for pos in positions[offset:stop]:
+                if retry:
+                    retry &= ~(1 << pos)
+                next_new = max(next_new, pos + 1)
+                doc = docs[pos]
+                date = daily.day(doc.at)
+                if date > end or doc.at > now + 300_000:
+                    future = True
+                elif date < since:
+                    self.stats.filtered += 1
+                elif not daily.parts(doc.text, doc.at, now):
+                    self.issue("daily_format")
+                else:
+                    page.append((doc, date, date < start or (date < end and date <= previous), pos))
+
+            def save(db, grant, items=page, last=final, has_future=future):
+                nonlocal retry
+                outcomes = []
+                checkpoint = grant.checkpoint
+                groups = checkpoint.get("daily_progress", {})
+                # Give outstanding deliveries a chance to finish before opening new
+                # groups. A stable sort retains the order of corrections in each group.
+                if len(groups) + len(items) > daily_progress.MAX_GROUPS:
+                    items = sorted(items, key=lambda row: row[0].group not in groups)
+                for item, date, late, pos in items:
+                    if late and not daily_progress.allows_late(checkpoint, item, date):
+                        outcomes.append("filtered")
+                        continue
+                    try:
+                        received = daily_progress.record(checkpoint, item, date)
+                    except ReadIssue as exc:
+                        if exc.code != "scan_limit":
+                            raise
+                        # Keep the page replayable without rolling back valid siblings
+                        # or blocking completions which arrive on later pages.
+                        retry |= 1 << pos
+                        self.issue(exc.code)
+                        continue
+                    try:
+                        outcome = library.put_daily(db, self.owner, grant, item, now)
+                    except ReadIssue as exc:
+                        if exc.code != "ambiguous_report":
+                            raise
+                        # Matching fails before any writes. Keep just this slot open.
+                        # Do not mark it received or skip valid siblings in this export.
+                        retry |= 1 << pos
+                        self.issue(exc.code)
+                        continue
+                    outcomes.append(outcome)
+                    if outcome in ("added", "updated", "duplicates"):
+                        checkpoint = received
+                    checkpoint = {
+                        **checkpoint,
+                        "daily_received": max(checkpoint.get("daily_received", ""), date),
+                    }
+                grant.checkpoint = checkpoint
+                if last and self.retries and (has_future or retry):
+                    self.retries.defer(grant)
+                return outcomes
+
+            self.commit_page(key, mark, save, final=final)
+            if final:
+                self.gaps.clear()
+                return
+            offset = stop
 
     def reports(self, source, path):
         now = self.clock()
-        start, end = daily.active_window(source, now)
         if source.kind == "grok_daily":
             batches = (
-                (key, sig, daily.deliveries(messages))
+                (key, sig, daily.deliveries(messages, self.issue))
                 for key, sig, messages in conversations.chat_batches(
                     "grok", path, source.checkpoint, self.issue, self.active, require_message_time=True
                 )
             )
         else:
-            batches = daily.files(source, path, self.issue, self.active)
+            batches = daily.files(source, path, self.issue, self.active, retries=self.retries)
         for key, sig, docs in batches:
-            self.active(force=True)
-            pending = []
-            future = False
-            for doc in docs:
-                if daily.day(doc.at) > end or doc.at > now + 300_000:
-                    future = True
-                elif daily.day(doc.at) < start:
-                    self.stats.filtered += 1
-                elif not daily.parts(doc.text, doc.at, now):
-                    self.issue("daily_format")
-                else:
-                    pending.append(doc)
-            if len(pending) > 100:
-                raise ReadIssue("scan_limit")
-
-            def save(db, grant, items=pending):
-                outcomes = []
-                for item in items:
-                    outcomes.append(library.put_daily(db, self.owner, grant, item, now))
-                    grant.checkpoint = {
-                        **grant.checkpoint,
-                        "daily_received": max(
-                            grant.checkpoint.get("daily_received", ""), daily.day(item.at)
-                        ),
-                    }
-                return outcomes
-
-            with writing(self.db) as db:
-                self.checkpoint(db, key, "" if future else sig, save)
+            try:
+                self.report_pages(source, key, sig, docs, now)
+            except ReadIssue as exc:
+                if exc.code == "scan_limit" and self.retries:
+                    self.retries.defer()
+                raise
         with self.db() as db:
             _, grant = require_active(db, self.owner, self.key)
+            if daily_progress.pending(grant.checkpoint, daily.day(now)):
+                self.stats.missing = daily_progress.missing_count(grant.checkpoint, daily.day(now))
+                if "incomplete" not in self.stats.issues:
+                    self.stats.issues.append("incomplete")
             expected = (
                 daily.day(now) if grant.collection_schedule is not None else daily.expected_day(now)
             )
@@ -301,6 +502,8 @@ class Collector:
             if source.kind in sources.NATIVE
             else authorized_location(source.location, source.kind)
         )
+        if source.kind in ("reports", "ai_folder", "grok_folder"):
+            self.retries = FolderRetries(source, self.failed_file)
         if source.kind in daily.KINDS:
             self.reports(source, path)
         elif source.kind in ("reports", "progress_file", "progress_drop", *sources.AI_FILES):
@@ -345,6 +548,8 @@ class Collector:
             grant = owned(db, Source, self.owner, task.source_id)
             if grant.version != task.source_version or not grant.enabled:
                 status = error = "paused"
+            elif self.retries and status != "paused":
+                self.retries.store(grant)
             task.state = status
             task.finished_at = self.clock()
             task.reason = error or (stats.issues[0] if stats.issues else "")

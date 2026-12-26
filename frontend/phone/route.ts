@@ -16,10 +16,14 @@ export const phoneLink: ReaderLink = (
   );
 };
 export type Page = {
-  view: "home" | "history" | "issue" | "live" | "connection";
+  view:
+    "home" | "history" | "issue" | "live" | "connection" | "feed" | "projects";
   query: EditionQuery;
 };
 export function pageFor(hash: string): Page {
+  if (!hash || hash === "#feed" || hash === "#article")
+    return { view: "feed", query: {} };
+  if (hash === "#projects") return { view: "projects", query: {} };
   const match = /^#(history|live|issue\/[1-9]\d{0,14})(?:\?([^#]*))?$/.exec(
     hash,
   );
@@ -41,7 +45,13 @@ export function pageFor(hash: string): Page {
 }
 
 export function readingPath({ view, query }: Page) {
-  if (view === "home" || view === "connection") return "#" + view;
+  if (
+    view === "home" ||
+    view === "connection" ||
+    view === "feed" ||
+    view === "projects"
+  )
+    return "#" + view;
   return phoneLink(query, view === "history");
 }
 
@@ -49,7 +59,8 @@ export function readingPath({ view, query }: Page) {
 // Changing edition on the same day must not create a long chain of back taps.
 export function readingTrail(previous: string[], next: string) {
   if (previous.at(-1) === next) return previous;
-  if (next === "#home" || next === "#connection") return [next];
+  if (next === "#home" || next === "#connection" || next === "#feed")
+    return [next];
   const before = previous.lastIndexOf(next);
   if (before >= 0) return previous.slice(0, before + 1);
   const last = previous.at(-1) ?? "";

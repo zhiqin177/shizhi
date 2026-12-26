@@ -20,15 +20,17 @@ import {
 import {
   blockedBeforeSend,
   categoryNames,
+  previewLifetime,
   readableError,
   serviceState,
+  useExpiredPreview,
 } from "@/lib/model";
 import { stamp } from "@/lib/today";
 import { Heading, ReadState, ActionError, Workspace, PollNotice } from "./work";
 import { useRead, useAction, usePolling, useWorkspace } from "./use-work";
 import { ArrowsClockwise, CaretRight, ShieldCheck } from "./icons";
 
-function Materials({ job }: { job: Task }) {
+function Materials({ job, overdue }: { job: Task; overdue: boolean }) {
   return (
     <section className="work-panel">
       <h2>
@@ -36,7 +38,7 @@ function Materials({ job }: { job: Task }) {
           ? "固定测试句"
           : job.state === "local"
             ? "本机摘录"
-            : job.state === "waiting"
+            : job.state === "waiting" && !overdue
               ? "待核对材料"
               : "本次材料"}{" "}
         · {job.materials.length} 条
@@ -132,7 +134,7 @@ function Cost({ job, cfg }: { job: Task; cfg: Settings }) {
         {job.state === "waiting" && (
           <div>
             <dt>预览到期</dt>
-            <dd>{stamp(job.created_at + 1800000)}</dd>
+            <dd>{stamp(job.created_at + previewLifetime)}</dd>
           </div>
         )}
         {usage.attempted && (
@@ -235,8 +237,8 @@ function JobView({ id }: { id: string }) {
   });
   const op = useAction();
   const [consent, accept] = useState(false);
-  const [expired, expire] = useState(false);
   const job = data?.job;
+  const expired = useExpiredPreview(job);
   const waiting = job?.state === "waiting";
   const active = !!job && pending(job.state);
   const poll = usePolling(
@@ -247,13 +249,8 @@ function JobView({ id }: { id: string }) {
       return pending(result.state);
     },
   );
-  const created = job?.created_at;
   useEffect(() => {
-    if (!waiting || !created) return;
-    const timer = setTimeout(
-      () => expire(true),
-      Math.max(0, created + 1800000 - Date.now()),
-    );
+    if (!waiting) return;
     function refresh() {
       if (!document.hidden && !op.busy) {
         accept(false);
@@ -263,11 +260,10 @@ function JobView({ id }: { id: string }) {
     window.addEventListener("online", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
-      clearTimeout(timer);
       window.removeEventListener("online", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [waiting, created, reload, op.busy]);
+  }, [waiting, reload, op.busy]);
   if (!data || !job)
     return <ReadState error={error} back="models" reload={reload} />;
   const { cfg, now } = data;
@@ -276,14 +272,14 @@ function JobView({ id }: { id: string }) {
   const overdue =
     waiting &&
     (expired ||
-      now >= job.created_at + 1800000 ||
-      job.error?.code === "stale_preview");
+      now >= job.created_at + previewLifetime ||
+      op.error?.code === "stale_preview");
   const metered = isMetered(job.provider);
   const permitted = canSend(job, cfg, now, consent) && !overdue && !demo;
   const review = waiting && !overdue && !demo && job.can_confirm;
   const title = connection
     ? "连接测试"
-    : waiting
+    : waiting && !overdue
       ? "核对本次发送"
       : job.state === "local"
         ? "本机摘录"
@@ -383,7 +379,7 @@ function JobView({ id }: { id: string }) {
             </Link>
           )}
           {job.state === "done" && job.summary && <Summary job={job} />}
-          <Materials job={job} />
+          <Materials job={job} overdue={overdue} />
           <ActionError error={op.error} />
           {review && (
             <section className="consent">

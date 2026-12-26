@@ -26,6 +26,7 @@ import {
   providers,
   sameSet,
   serviceState,
+  useExpiredPreview,
 } from "@/lib/model";
 import { stamp } from "@/lib/today";
 import { useAction, usePolling, useRead, useWorkspace } from "./use-work";
@@ -56,6 +57,7 @@ type Tab = keyof typeof tabs;
 type Provider = Task["provider"];
 function JobRow({ initial }: { initial: Task }) {
   const [job, set] = useState(initial);
+  const expired = useExpiredPreview(job);
   const poll = usePolling(
     pending(job.state) ? job.id : null,
     (s) => byId("jobs", job.id, task, s),
@@ -84,10 +86,10 @@ function JobRow({ initial }: { initial: Task }) {
         <span
           className={
             "work-badge" +
-            (job.error || job.usage.structure === "omissions" ? " warm" : "")
+            (expired || job.error || job.usage.structure === "omissions" ? " warm" : "")
           }
         >
-          {serviceState(job)}
+          {expired ? "预览已失效" : serviceState(job)}
         </span>
         <CaretRight size={16} aria-hidden />
       </Link>
@@ -159,7 +161,9 @@ function Models() {
     );
   }
   function saved(next: Settings, msg: string) {
-    install([next, items, list]);
+    if (next.revision !== cfg.revision && list.jobs.some((j) => j.state === "waiting"))
+      reload();
+    else install([next, items, list]);
     notify(msg);
   }
   const check = (
