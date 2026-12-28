@@ -9,7 +9,7 @@ import {
   type Target,
 } from "@/lib/reader-data";
 import { dateLabel, shortDay, stamp } from "@/lib/calendar";
-import { getPortfolio, statusLabels } from "@/lib/project-reading";
+import { folderLabel, getPortfolio, statusLabels } from "@/lib/project-reading";
 import { useRead } from "../use-work";
 import { ReadState } from "../work";
 import { DeskLink } from "../desk-navigation";
@@ -271,6 +271,7 @@ function Portfolio({
             <strong>
               {p.recorded_status ? statusLabels[p.recorded_status] : "待确认"}
             </strong>
+            {p.folder_check && <span>{folderLabel(p)}</span>}
             {!!p.pending && <span>{p.pending} 项待核对</span>}
             <time>{stamp(p.updated_at)} 更新</time>
           </footer>

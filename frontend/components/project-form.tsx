@@ -10,6 +10,7 @@ import {
   write,
   sameId,
 } from "@/lib/operations";
+import { folderNotice } from "@/lib/project-reading";
 import { Modal } from "./dialog";
 import { ActionError } from "./work";
 import { useAction, useDirty } from "./use-work";
@@ -56,11 +57,13 @@ export function projectPatch(p: ProjectDetail, patch: object) {
 
 export function ProjectForm({
   project: p,
+  verifyOnFollow = false,
   change,
   close,
   save,
 }: {
   project?: ProjectDetail;
+  verifyOnFollow?: boolean;
   change?: Change;
   close: () => void;
   save: (r: ProjectDetail) => void;
@@ -114,6 +117,7 @@ export function ProjectForm({
             ...progress,
             name: name.trim(),
             follow,
+            ...(verifyOnFollow && follow ? { verify_folder: true } : {}),
             confirm: true,
           }),
         save,
@@ -163,7 +167,10 @@ export function ProjectForm({
                 value={values[key]}
                 maxLength={limits[key]}
                 placeholder={
-                  (key === "next_step" ? "下一件要做的事" : "选填") + "，最多 " + limits[key] + " 字"
+                  (key === "next_step" ? "下一件要做的事" : "选填") +
+                  "，最多 " +
+                  limits[key] +
+                  " 字"
                 }
                 onChange={(e) => set({ ...values, [key]: e.target.value })}
               />
@@ -180,7 +187,10 @@ export function ProjectForm({
               onChange={(e) => set({ ...values, follow: e.target.checked })}
             />
             <span>
-              加入跟进<small>不勾选则先放在候选中，不加入今日提醒。</small>
+              加入跟进
+              <small>
+                {verifyOnFollow && follow ? folderNotice : "不勾选则先放在候选中，不加入今日提醒。"}
+              </small>
             </span>
           </label>
         )}
@@ -191,13 +201,17 @@ export function ProjectForm({
           </button>
           <button className="work-button" type="submit" disabled={op.disabled || !valid}>
             {op.busy
-              ? "正在保存…"
+              ? verifyOnFollow && follow
+                ? "正在选择并核验…"
+                : "正在保存…"
               : change
                 ? "确认修改并采纳"
                 : p
                   ? "保存修改"
                   : follow
-                    ? "创建并跟进"
+                    ? verifyOnFollow
+                      ? "选择文件夹，核验并跟进"
+                      : "创建并跟进"
                     : "保存为候选"}
           </button>
         </div>

@@ -5,6 +5,7 @@ import type { Reader } from "./session";
 
 export type ArticleInputs = {
   text: string;
+  startOpen?: boolean;
   parts: Paragraph[];
   jump: (citation: Citation) => void;
   lookup: (term: string) => void;
@@ -12,6 +13,23 @@ export type ArticleInputs = {
 };
 
 export type ArticleCompanion = ComponentType<ArticleInputs>;
+
+// Selection from a feed is limited to the same public originals as the
+// article itself. Never treat an approved summary as permission to use text.
+export function hasCompanionSource(item: Slot) {
+  const original = item.original;
+  return (
+    item.story.state === "available" &&
+    "kind" in item.story &&
+    !!item.section &&
+    item.section !== "research" &&
+    item.time_info.basis !== "confirmed" &&
+    original?.state === "available" &&
+    !!original.text.trim() &&
+    original.source === item.story.source &&
+    (!original.url || original.url === item.story.url)
+  );
+}
 
 // Stop synchronously when the reader drops the original. A replacement with
 // identical text, position or title is a new grant. No extra network read.
@@ -37,19 +55,13 @@ export function watchArticle(
         (page) =>
           page.schema_version === "phone.news.v1" && page.items.includes(item),
       ) ||
-      item.story.state !== "available" ||
-      !("kind" in item.story) ||
-      item.section === "research" ||
-      item.time_info.basis === "confirmed" ||
+      !hasCompanionSource(item) ||
+      !original ||
       item.original !== original ||
-      original?.state !== "available" ||
       original.source !== source ||
-      original.source !== item.story.source ||
       original.url !== link ||
-      (link && item.story.url !== link) ||
       original.position !== position ||
-      original.text !== text ||
-      !text.trim()
+      original.text !== text
     )
       stop();
   };

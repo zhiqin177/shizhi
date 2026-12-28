@@ -137,7 +137,19 @@ def reader_app(db, endpoint, clock, *, formal=False):
         except Exception:
             return error(500, "reader_failed", "本次读取失败，请稍后重试。")
         response.headers.update(HEADERS)
-        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        # Only the production, first-party reader document may ask the browser.
+        # Pairing, APIs, static files and old readers keep the denial policy.
+        voice_page = (
+            formal
+            and request.method == "GET"
+            and request.url.path == "/"
+            and response.status_code == 200
+        )
+        response.headers["Permissions-Policy"] = (
+            "camera=(), microphone=(self), geolocation=(), on-device-speech-recognition=(self)"
+            if voice_page
+            else "camera=(), microphone=(), geolocation=()"
+        )
         return response
 
     @instance.get("/")

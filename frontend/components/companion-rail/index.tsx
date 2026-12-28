@@ -5,7 +5,10 @@ import { HistoryPanel, Icon, Panel, VoiceExercise } from "./panels";
 import { targetLabel, useCompanion, type RailOptions } from "./use-companion";
 import { validQuestion, type Turn } from "./contracts";
 import s from "./rail.module.css";
+import { ModelAnswer } from "./model-answer";
 import { AttachedFigure } from "./figures";
+import { VoiceButton } from "./voice-input";
+import { LocalReadout } from "../desktop-readout";
 
 export { exactRange } from "./contracts";
 export type { CompanionPin, CompanionLocation } from "./contracts";
@@ -70,6 +73,33 @@ function Message({ turn, state }: { turn: Turn; state: Rail }) {
               <Icon name="right" />
             </button>
           </>
+        )}
+        {state.voiceInput &&
+          !state.busy &&
+          !state.problem &&
+          !state.reviewPin && (
+            <LocalReadout
+              className={s.chip}
+              scope={state.voiceKey}
+              text={[turn.message, turn.citation?.quote]
+                .filter(Boolean)
+                .join("。")}
+            />
+          )}
+        {state.modelReading && state.sessionVersion && state.dialogue && (
+          <ModelAnswer
+            key={state.voiceKey}
+            scope={state.voiceKey}
+            evidence={{
+              kind: "turn",
+              version: state.sessionVersion,
+              dialogue: state.dialogue,
+              turn,
+            }}
+            disabled={!state.ready}
+            locate={state.locate}
+            onAccessLost={state.onModelAccessLost}
+          />
         )}
         {turn.sources.map((source, i) => (
           <small key={i} className={s.hint}>
@@ -178,6 +208,26 @@ function Timeline({ state, page }: { state: Rail; page: RailOptions["page"] }) {
                   </button>
                 </div>
               ))}
+              {state.voiceInput && !busy && !problem && (
+                <LocalReadout
+                  className={s.chip}
+                  scope={state.voiceKey}
+                  text={[
+                    result.answer.message,
+                    ...result.answer.items.map((item) => item.quote),
+                  ].join("。")}
+                />
+              )}
+              {state.modelReading && (
+                <ModelAnswer
+                  key={state.voiceKey + ":" + state.lookupRun}
+                  scope={state.voiceKey + ":" + state.lookupRun}
+                  evidence={{ kind: "library", answer: result.answer }}
+                  disabled={!state.ready}
+                  locate={state.locate}
+                  onAccessLost={state.onModelAccessLost}
+                />
+              )}
               <small className={s.hint}>只显示本次查证，不加入会话。</small>
             </div>
           </div>
@@ -207,7 +257,9 @@ function Timeline({ state, page }: { state: Rail; page: RailOptions["page"] }) {
           ) : (
             <p>
               {page === "today"
-                ? "打开文章，选中想问的句子。也可以先用下方的示例试一遍语音提问。"
+                ? state.voiceInput
+                  ? "选中原句来提问，或用语音查本机资料库。转写后可以修改，再决定是否提问。"
+                  : "打开文章，选中想问的句子。也可以先用下方的示例试一遍语音提问。"
                 : "选中并确认一段原文，就可以带着出处提问。"}
             </p>
           )}
@@ -260,7 +312,7 @@ function Composer({ state, onVoice }: { state: Rail; onVoice: () => void }) {
     <div className={s.composer}>
       {state.canSwitch && (
         <div className={s.tools}>
-          {!target && !state.invalidPin && (
+          {!target && !state.invalidPin && !state.voiceInput && (
             <button type="button" className={s.chip} onClick={onVoice}>
               <span>示例</span>扫描件也能回查脚注吗？
               <Icon name="next" />
@@ -320,7 +372,28 @@ function Composer({ state, onVoice }: { state: Rail; onVoice: () => void }) {
             )}
         </div>
       )}
-      {state.lookupPaused && (
+      {state.reviewPin && (
+        <div className={s.feedback} role="status">
+          <p>你选了另一段原文。原草稿已保留，尚未切换提问对象。</p>
+          <button
+            type="button"
+            className={s.chip}
+            onClick={state.keepDraft}
+            disabled={busy}
+          >
+            保留原草稿继续
+          </button>
+          <button
+            type="button"
+            className={s.chip}
+            onClick={state.clear}
+            disabled={busy}
+          >
+            清空草稿并问新选段
+          </button>
+        </div>
+      )}
+      {!state.reviewPin && state.lookupPaused && (
         <p role="status" className={s.hint}>
           {hasDraft
             ? "查证草稿留在今日。回到今日继续，或清空草稿。"
@@ -332,7 +405,7 @@ function Composer({ state, onVoice }: { state: Rail; onVoice: () => void }) {
           原会话版本已变化。请核对记录，再清空旧草稿重新提问。
         </p>
       )}
-      {state.lockedElsewhere && ready && !expired && (
+      {!state.reviewPin && state.lockedElsewhere && ready && !expired && (
         <p className={s.warn} role="status">
           草稿仍关联开始输入时的选段。
         </p>
@@ -354,7 +427,11 @@ function Composer({ state, onVoice }: { state: Rail; onVoice: () => void }) {
               清空草稿
             </button>
           ) : (
-            <small>{ready && !target ? "示例 · 不录音" : "仅本机"}</small>
+            <small>
+              {ready && !target && !state.voiceInput
+                ? "示例 · 不录音"
+                : "仅本机"}
+            </small>
           )}
         </div>
         <textarea
@@ -373,7 +450,11 @@ function Composer({ state, onVoice }: { state: Rail; onVoice: () => void }) {
               : !ready
                 ? "本机伴读暂不可用"
                 : !target
-                  ? "先选原文，或试用语音示例"
+                  ? state.voiceInput
+                    ? state.libraryAvailable
+                      ? "查本机资料，或选一段原文提问"
+                      : "选中原句，点「用原句问伴读」"
+                    : "先选原文，或试用语音示例"
                   : transcript
                     ? "粘贴已有转写，可先修改"
                     : library
@@ -409,6 +490,11 @@ function Composer({ state, onVoice }: { state: Rail; onVoice: () => void }) {
                 : "请填写一行有效文字，去掉换行和控制字符。"}
             </p>
           )}
+          {transcript && state.voiceInput && (
+            <p role="status" className={s.hint}>
+              请核对文字，可直接修改。勾选后再点发送。
+            </p>
+          )}
           {transcript && (
             <label className={s.check}>
               <input
@@ -428,19 +514,41 @@ function Composer({ state, onVoice }: { state: Rail; onVoice: () => void }) {
           )}
         </div>
         <div className={s.controls}>
-          <button
-            type="button"
-            className={s.voice}
-            aria-label="语音示例，语音助手，不录音"
-            title="试用语音示例，不录音"
-            onClick={onVoice}
-          >
-            <span>
-              <Icon name="voice" />
-            </span>
-            语音示例
-          </button>
-          {canType && !library && (
+          {state.voiceInput ? (
+            <VoiceButton
+              key={state.voiceKey}
+              scope={
+                target
+                  ? label
+                  : state.libraryAvailable && !state.invalidPin
+                    ? "本机资料库 · 单次查证"
+                    : ""
+              }
+              hasText={!!question.trim()}
+              disabled={
+                !ready ||
+                expired ||
+                protectedDraft ||
+                state.lookupPaused ||
+                state.reviewPin
+              }
+              accept={state.acceptVoice}
+            />
+          ) : (
+            <button
+              type="button"
+              className={s.voice}
+              aria-label="语音示例，语音助手，不录音"
+              title="试用语音示例，不录音"
+              onClick={onVoice}
+            >
+              <span>
+                <Icon name="voice" />
+              </span>
+              语音示例
+            </button>
+          )}
+          {canType && (!library || (state.voiceInput && transcript)) && (
             <button
               type="button"
               className={s.plain}

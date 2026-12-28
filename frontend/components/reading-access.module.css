@@ -174,8 +174,6 @@
   background: #103c32;
 }
 .mark {
-  gap: 23px;
-  padding-right: 7px;
   flex: none;
 }
 .mark span,
@@ -199,29 +197,16 @@
   color: var(--access-secondary);
   background: var(--access-soft);
 }
-.mark i {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  width: 44px;
-  height: 26px;
-  padding: 3px;
-  border-radius: 15px;
-  background: var(--access-rule);
-}
-.mark i:after {
-  content: "";
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: #65736b;
-}
-.mark[data-state="true"] i {
-  background: #20604e;
+/* The action is always named. This is a status badge, never a disabled switch. */
+.panel .row > .link {
+  min-inline-size: 7.5em;
   justify-content: flex-end;
+  border-radius: 5px;
+  text-decoration: none;
 }
-.mark[data-state="true"] i:after {
-  background: #fff;
+.panel .row > .link:focus-visible {
+  outline: 2px solid var(--access-green);
+  outline-offset: 2px;
 }
 .panel .help {
   gap: 10px;
@@ -419,8 +404,8 @@
     gap: 8px;
     padding: 0;
   }
-  .mark i {
-    display: none;
+  .panel .row > .link {
+    min-inline-size: 0;
   }
   .panel .header p {
     margin-top: 8px;

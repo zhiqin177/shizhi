@@ -43,6 +43,7 @@ import { phases } from "./projects";
 
 const actions: Record<string, string> = {
   candidate: "加入候选",
+  folder_verified: "核验项目文件夹",
   follow: "开始跟进",
   active: "开始跟进",
   paused: "暂停跟进",

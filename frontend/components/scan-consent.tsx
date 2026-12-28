@@ -1,6 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import {
+  locationDestination,
+  promptLocations,
+  storeLocations,
+  sameLocations,
+} from "@/lib/scan-locations";
 import {
   decision,
   discoveryView,
@@ -10,7 +16,7 @@ import {
 } from "@/lib/operations";
 import { stamp } from "@/lib/today";
 import { ReadError } from "@/lib/client";
-import { useAction } from "./use-work";
+import { useAction, useRead } from "./use-work";
 import {
   ArrowsClockwise,
   ArrowRight,
@@ -38,16 +44,39 @@ type Props = {
   onRecheck: () => void;
 };
 
-type Intent = "enable" | "disable" | "save" | "refresh" | "skip";
+type Intent = "enable" | "disable" | "save" | "locations" | "refresh" | "skip";
 const progress = {
   enable: "正在扫描所选位置…",
   disable: "正在关闭扫描…",
   save: "正在更新范围并扫描…",
+  locations: "正在保存位置，扫描保持关闭…",
   refresh: "正在重新扫描…",
   skip: "正在保存…",
 };
 
-export function ScanConsent({
+export function ScanConsent(props: Props) {
+  if (!props.view && props.version > 1) return <ExistingPrompt {...props} />;
+  return <ScanOptions {...props} />;
+}
+
+function ExistingPrompt(props: Props) {
+  const prior = useRead("prompt:locations:" + props.version, (signal) =>
+    promptLocations(props.version, signal),
+  );
+  if (prior.error)
+    return (
+      <div className="scan-error" role="alert">
+        扫描范围已变化或暂时无法核对。
+        <button type="button" className="text-link" onClick={props.onRecheck}>
+          查看当前状态
+        </button>
+      </div>
+    );
+  if (!prior.data) return <p role="status">正在读取已保存的位置…</p>;
+  return <ScanOptions {...props} preselected={prior.data} />;
+}
+
+function ScanOptions({
   version,
   view,
   summary,
@@ -57,18 +86,43 @@ export function ScanConsent({
   classify,
   onPending,
   onRecheck,
-}: Props) {
+  preselected,
+}: Props & { preselected?: ScanLocation[] }) {
   const action = useAction();
   const [skipped, setSkipped] = useState(false);
   const [intent, setIntent] = useState<Intent>();
   const enabled = !!view?.scan_enabled;
   const scanned = !!view?.scanned_at;
   const [show, setShow] = useState(!enabled);
-  const saved = view?.scan_locations.length ? view.scan_locations : defaults;
+  const saved = view?.scan_locations.length
+    ? view.scan_locations
+    : (preselected ?? defaults);
   const [selected, setSelected] = useState<ScanLocation[]>(saved);
-  const dirty =
-    selected.length !== saved.length ||
-    saved.some((v) => !selected.includes(v));
+  const dirty = !sameLocations(saved, selected);
+  const canStore =
+    !!view &&
+    !!onChange &&
+    !enabled &&
+    !sameLocations(view.scan_locations, selected);
+  const panel = useRef<HTMLElement>(null);
+  const inSources = !!view && !!onChoose;
+  useEffect(() => {
+    if (!inSources) return;
+    function follow() {
+      const target = locationDestination(new URL(window.location.href));
+      if (!target || !panel.current) return;
+      setShow(true);
+      panel.current.scrollIntoView({ block: "start" });
+      panel.current.focus({ preventScroll: true });
+      window.history.replaceState(window.history.state, "", target);
+    }
+    const frame = window.requestAnimationFrame(follow);
+    window.addEventListener("hashchange", follow);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener("hashchange", follow);
+    };
+  }, [inSources]);
   const unavailable = selected.length === 0;
   const count = view?.apps.length || 0;
   const choices = places
@@ -80,11 +134,25 @@ export function ScanConsent({
     if (action.disabled) return;
     const enable = choice === "enable" || choice === "save";
     if (enable && unavailable) return;
+    if (choice === "locations") {
+      if (!canStore || unavailable) return;
+      if (
+        (scanned || count > 0) &&
+        !window.confirm(
+          "保存新位置会清除上次发现的应用清单，已接入的来源、同步和资料保留。确认只保存位置并保持扫描关闭？",
+        )
+      )
+        return;
+    }
     setIntent(choice);
     onPending?.(true);
     void action
       .submit(
         async () => {
+          if (choice === "locations") {
+            if (!view || !canStore) throw new ReadError("stale", 409);
+            return storeLocations(view, version, selected);
+          }
           const input = decision({ version });
           if (choice === "skip")
             return write("discovery", discoveryView, "PATCH", input);
@@ -134,6 +202,9 @@ export function ScanConsent({
         (view ? " on-sources" : "") +
         (scanned ? " discover-panel" : "")
       }
+      ref={panel}
+      id={inSources ? "scan-locations" : undefined}
+      tabIndex={inSources ? -1 : undefined}
       aria-label="扫描许可"
       aria-busy={action.busy}
     >
@@ -198,6 +269,19 @@ export function ScanConsent({
                   ? "保存前仍按原范围扫描。"
                   : "清单仅保存在本机。读取资料需另行确认。"}
             </div>
+            {!enabled && view && onChange && (
+              <div className="scan-decisions">
+                <button
+                  type="button"
+                  className="work-button"
+                  disabled={action.disabled || !canStore || unavailable}
+                  onClick={() => select("locations")}
+                >
+                  保存位置，保持关闭
+                </button>
+                <small>不启动扫描，也不改变已授权来源。</small>
+              </div>
+            )}
             {enabled && (
               <div className="scan-decisions">
                 <button
@@ -328,7 +412,11 @@ export function ScanConsent({
           </button>
         )}
         <div role="status" className="scan-progress">
-          {action.busy && intent ? progress[intent] : ""}
+          {action.busy && intent
+            ? progress[intent]
+            : intent === "locations" && !action.error && !canStore && !enabled
+              ? "位置已保存，扫描仍关闭。"
+              : ""}
         </div>
         {action.error && (
           <div className="scan-error" role="alert">

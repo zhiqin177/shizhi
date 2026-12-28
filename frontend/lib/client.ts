@@ -38,6 +38,11 @@ const problems: Record<string, string> = {
   demo_only: "此操作未在虚构预览中开放，资料没有变更。",
   request_too_large: "内容过长，请缩小文件或精简正文。",
   metered_disabled: "按量调用未授权，已保留本机摘录。",
+  project_unverified: "请先在项目详情中选择并核验项目文件夹。",
+  project_not_selected: "没有选定项目文件夹。可重新选择，或取消本次核验。",
+  project_no_source: "未找到项目自己的非空源文件。请重选项目根目录，只有说明、依赖或构建产物无法核验。",
+  project_scan_limit: "已达到本次核验上限。请改选范围更小的项目目录。",
+  project_picker_busy: "请先完成已打开的文件夹选择。",
   no_selection: "未选定位置，可重新选择或手动填写完整路径。",
   scan_unavailable: "安装位置暂不可读，仍保留上次结果。请稍后重新扫描。",
   invalid_choice: "应用或读取方式不匹配，请重新选择。",
@@ -83,11 +88,21 @@ const problems: Record<string, string> = {
   wrong_version: "版本与原文不符，请核对原始记录。",
   wrong_role: "请核对原文链接和证据类别。",
   missing_version: "请重新打开原文，核对版本。",
+  vectors_unavailable: "本机中文句向量不可用或已更新，请到模型偏好重新确认，或选择全文检索和逐问补查。",
   model_not_ready: "模型暂不可用，请在模型与服务中核对偏好。",
   check_required: "请先在模型与授权中核对账号与额度。",
   skill_inactive: "所属类别已停用或版本已变化，请重新核对。",
   author_busy: "待处理的预览较多，请先关闭旧预览。",
   author_failed: "助写未能完成，未自动重发。",
+  voice_busy: "正处理另一段语音，请稍后再试。",
+  voice_device: "当前页面无法使用麦克风。请从电脑正式版的今日阅读打开，或改用文字。",
+  voice_page: "这个页面没有麦克风访问权限。可在新标签中打开今日阅读，保留当前草稿。",
+  voice_off: "语音权限已变化，已停止本次输入。请重新确认。",
+  voice_invalid: "暂时不能核对本机语音设置，语音输入已暂停。",
+  voice_format: "语音格式或转写内容不符合要求。请说一句简短的问题，不要包含凭据。",
+  voice_empty: "没有听清，请重新说一次或改用文字。",
+  voice_unavailable: "本机中文转写不可用。请检查浏览器已安装的中文识别能力，或在 macOS 26 上使用已安装的中文听写资源。可随时改用文字。",
+  restricted_mode: "此入口只在本机正式版开放。",
   unexpected: "暂时无法读取，请稍后再试。",
 };
 export class ReadError extends Error {
@@ -152,7 +167,7 @@ export async function call<T>(
   const cancel = () => controller.abort();
   const timer = setTimeout(
     cancel,
-    deadline(path.replace(/^desk\//, "")) + 1000,
+    deadline(path.replace(/^desk\//, ""),method) + 1000,
   );
   signal?.addEventListener("abort", cancel, { once: true });
   try {
@@ -198,7 +213,7 @@ export async function call<T>(
       code: clean.code,
       status: clean.status,
       recoverable: !clean.unauthorized,
-      version: "2.0.0+rc10",
+      version: "2.0.0+rc12",
     });
     if (events.length > 10) events.shift();
     throw clean;

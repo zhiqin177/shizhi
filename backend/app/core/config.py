@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 from dotenv import dotenv_values
 
 from app.core.errors import AppError, conflict
-from app.schemas.contracts import ClearAPI, SaveAPI, SettingsView
+from app.schemas.contracts import ClearAPI, SaveAPI, SetMetered, SettingsView
 
 BACKEND = Path(__file__).resolve().parents[2]
 OWNER = "self"
@@ -100,6 +100,8 @@ class PrivateSettings:
     invite: str
     timeout: int
     max_tokens: int
+    qwen_key: str = ""
+    qwen_enabled: bool = False
 
 
 class Config:
@@ -163,14 +165,16 @@ class Config:
             except AppError:
                 endpoint = ""
 
+            qwen_key = env.get("SHIZHI_QWEN_API_KEY", "")
+
             def safe_model(value):
                 return (
                     value
-                    if ALLOWED_MODEL.fullmatch(value) and not secret_in(value, key, invite)
+                    if ALLOWED_MODEL.fullmatch(value) and not secret_in(value, key, invite, qwen_key)
                     else ""
                 )
 
-            if secret_in(endpoint, key, invite):
+            if secret_in(endpoint, key, invite, qwen_key):
                 endpoint = ""
             model = safe_model(model)
             dsh = env.get("SHIZHI_DEEPSEEK_MODEL") or DEFAULT_DSH_MODEL
@@ -197,7 +201,51 @@ class Config:
                 invite,
                 positive_int(env.get("SHIZHI_TIMEOUT_SECONDS"), 70, 5, 180),
                 positive_int(env.get("SHIZHI_MAX_OUTPUT_TOKENS"), 1800, 256, 4096),
+                qwen_key,
+                bool(qwen_key and env.get("SHIZHI_QWEN_ENABLED") == "true"),
             )
+
+    def set_qwen(self, revision: str, enabled: bool, key: str, clear: bool):
+        with self.lock:
+            current = self.read()
+            if revision != current.public.revision:
+                raise conflict()
+            if (clear and (enabled or key)) or (enabled and not (current.qwen_key or key)):
+                raise AppError("voice_key_required", "请先填写千问北京地域的专用密钥。", 422)
+            if key and (
+                not re.fullmatch(r"[0-9A-Za-z._-]{8,512}", key)
+                or current.invite in key
+                or key == current.api_key
+                or key in current.public.base_url
+                or key in current.public.model
+            ):
+                raise AppError("voice_key_invalid", "请检查密钥格式。", 422)
+            changes = {
+                "SHIZHI_QWEN_ENABLED": str(enabled).lower(),
+                "SHIZHI_CONFIG_VERSION": secrets.token_hex(12),
+            }
+            if clear or key:
+                changes["SHIZHI_QWEN_API_KEY"] = key
+            self._replace(changes)
+            return self.read()
+
+    def set_metered(self, payload: SetMetered) -> SettingsView:
+        """A distinct decision from configuring an API or paying for a specific request."""
+        with self.lock:
+            current = self.read().public
+            if payload.revision != current.revision:
+                raise conflict()
+            if current.metered_allowed == payload.enabled:
+                return current
+            # Rotate even on a disable + re-enable cycle. Old job and Skill
+            # previews must never regain the ability to dispatch.
+            self._replace(
+                {
+                    "SHIZHI_ALLOW_METERED": str(payload.enabled).lower(),
+                    "SHIZHI_CONFIG_VERSION": secrets.token_hex(12),
+                }
+            )
+            return self.read().public
 
     def update(self, payload: SaveAPI | ClearAPI) -> SettingsView:
         with self.lock:
@@ -214,8 +262,8 @@ class Config:
                     key = current.api_key
                 if not key:
                     raise AppError("key_required", "首次设置或更换地址时请重新输入密钥。", 422)
-                if key == current.invite or any(
-                    secret_in(field, key, current.api_key, current.invite)
+                if key in (current.invite, current.qwen_key) or any(
+                    secret_in(field, key, current.api_key, current.invite, current.qwen_key)
                     for field in (url, payload.model)
                 ):
                     raise AppError("secret_in_metadata", "密钥只能放在专用输入框。", 422)

@@ -1,0 +1,41 @@
+.panel {
+  border-top: 1px solid var(--line, #d6ded9);
+  padding-top: 14px;
+  margin-top: 18px;
+  overflow-wrap: anywhere;
+}
+.header,
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.row {
+  padding-block: 9px;
+  border-bottom: 1px solid var(--line, #d6ded9);
+}
+.row small {
+  flex: 1 1 50%;
+}
+.panel button {
+  margin-block: 4px;
+}
+.panel h4 {
+  margin: 18px 0 6px;
+}
+.review {
+  padding: 16px;
+  margin-block: 14px;
+  background: var(--paper, #fff);
+  border: 1px solid var(--line, #d6ded9);
+  border-radius: 10px;
+}
+.panel .text {
+  white-space: pre-wrap;
+  max-height: 35vh;
+  overflow: auto;
+  margin: 8px 0;
+  line-height: 1.8;
+}

@@ -1,4 +1,5 @@
 import { useDeskQuery } from "./desk-navigation";
+import { isSkillLaunch, afterSkillLaunch } from "@/lib/model-task-targets";
 import { useEffect, useState } from "react";
 import { Modal } from "./dialog";
 import { Find } from "./find";
@@ -11,17 +12,27 @@ import {
   Stack,
 } from "./icons";
 
-// Only these three non-mutating intents may open a form. The next reload
+// Only these non-mutating intents may open a form. The next reload
 // must not reopen a form that was cancelled or already submitted.
 export function useLaunchAction(
-  action: "new" | "source" | "import",
+  action: "new" | "source" | "import" | "skill-assist",
   enabled = true,
 ) {
   const params = useDeskQuery();
-  const [requested] = useState(enabled && params.get("action") === action);
+  const [requested] = useState(
+    enabled &&
+      (action === "skill-assist"
+        ? isSkillLaunch(params)
+        : params.get("action") === action),
+  );
   useEffect(() => {
     if (!requested) return;
     const url = new URL(location.href);
+    if (action === "skill-assist") {
+      const clean = afterSkillLaunch(url);
+      if (clean) history.replaceState(history.state, "", clean);
+      return;
+    }
     url.searchParams.delete("action");
     if (action === "source") url.searchParams.delete("project");
     history.replaceState(

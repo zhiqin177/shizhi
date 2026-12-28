@@ -101,11 +101,16 @@ def test_latest_list_keeps_ownership_and_does_not_generate(user):
     assert not user.calls and user.accounts.calls == before
 
 
-def test_shanghai_calendar_is_consistent_with_issue_clock_at_midnight(paths):
+def test_shanghai_calendar_is_consistent_with_issue_clock_at_midnight(paths, tmp_path, monkeypatch):
+    folder = tmp_path / "模拟项目"
+    folder.mkdir()
+    (folder / "app.py").write_text("print(1)")
+    monkeypatch.setattr("app.tools.project_folder.select_folder", lambda: str(folder))
     when = int(datetime(2026, 12, 23, 23, 59, tzinfo=SHANGHAI).timestamp()) * 1000
     with open_client(create_app(paths, clock=lambda: when, legacy_ui=False)) as client:
         sign_in(client)
         data = {"name": "模拟项目", "confirm": True, "follow": True, "due": "2026-12-24"}
+        data["verify_folder"] = True
         assert client.post(PREFIX + "projects", json=data).status_code == 201
         result = client.get(PREFIX + "projects").json()
         assert result["today"] == "2026-12-23"

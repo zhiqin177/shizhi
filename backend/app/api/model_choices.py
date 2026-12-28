@@ -20,10 +20,11 @@ router = APIRouter(
 def choices(request: Request, owner: Owner) -> spec.ModelChoiceCatalog:
     state = request.app.state
     vision = service.ocr_available()
+    vectors = service.vector_available(state)
     with reader_write(request) as db:
         cfg = state.config.read().public
         return spec.ModelChoiceCatalog(
-            items=[service.view(db, owner, state, cfg, t, vision) for t in service.TASKS]
+            items=[service.view(db, owner, state, cfg, t, vision, vectors) for t in service.TASKS]
         )
 
 
@@ -33,5 +34,6 @@ def select(
 ) -> spec.ModelChoiceItem:
     state = request.app.state
     vision = task == "vision" and service.ocr_available()
+    vectors = service.vector_available(state) if task in ("retrieval", "rerank") else None
     with reader_write(request) as db:
-        return service.save(db, owner, state, state.config.read().public, task, data, vision)
+        return service.save(db, owner, state, state.config.read().public, task, data, vision, vectors)

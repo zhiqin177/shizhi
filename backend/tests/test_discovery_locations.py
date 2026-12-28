@@ -79,6 +79,9 @@ def test_repair_invalid_legacy_locations_never_reactivates_a_scan(paths):
             row.scan_enabled, row.scan_locations = True, ["unknown"]
         invalid = call(t, "discovery")
         assert not invalid["scan_enabled"]
+        permissions = call(t, "reading/space/permissions")
+        assert "discovery" in {item["key"] for item in permissions["blocked"]}
+        assert "discovery" not in {item["key"] for item in permissions["allowed"]}
         repaired = save(t, invalid, ["personal"])
         assert not repaired["scan_enabled"]
     with signed(sandbox(paths, scan)) as t:

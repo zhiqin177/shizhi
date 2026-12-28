@@ -17,7 +17,7 @@ from local_runtime import APP_ASSETS, BUNDLE, READER, TEMPLATES, LaunchError, pl
 
 ROOT = FRONTEND.parent
 LABEL = "拾知-本机版"
-ARCHIVE = FRONTEND / "dist" / "拾知-Mac-arm64-RC10.zip"
+ARCHIVE = FRONTEND / "dist" / "拾知-Mac-arm64-RC12.zip"
 DESKTOP = "frontend/.next/standalone/"
 SCRIPTS = (
     "desk_host",

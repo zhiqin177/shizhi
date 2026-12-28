@@ -14,6 +14,7 @@ from app.schemas import reading_space as spec
 from app.schemas.contracts import ErrorBody
 from app.schemas.library import Decision
 from app.services import reading_space as service
+from app.services import voice
 from app.services.phones import snapshot
 from app.tools.documents import protect_credentials
 
@@ -102,7 +103,13 @@ def permissions(request: Request, owner: Owner) -> spec.Permissions:
     return _read(
         request,
         owner,
-        lambda db: service.permissions(db, owner, state.config.read().public, state.endpoint),
+        lambda db: service.permissions(
+            db,
+            owner,
+            state.config.read().public,
+            state.endpoint,
+            recording=not state.demonstration and voice.allowed(state.config, owner),
+        ),
     )
 
 

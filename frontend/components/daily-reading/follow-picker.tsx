@@ -5,7 +5,11 @@ import { shortDay } from "@/lib/calendar";
 import { ReadError } from "@/lib/client";
 import {
   decideProject,
+  folderLabel,
+  folderNotice,
   getPortfolio,
+  needsFolder,
+  verifyFolder,
   getTimeline,
   type Summary,
 } from "@/lib/project-reading";
@@ -28,6 +32,7 @@ function ProjectInfo({ project: p }: { project: Summary }) {
           {p.following ? "已跟进" : p.state === "paused" ? "已暂停" : "候选"}
         </b>
         {p.recorded_status === "finished" && " · 已完成"}
+        {p.folder_check && " · " + folderLabel(p)}
         {" · "}
         {p.stage || "阶段待定"}
         {" · "}
@@ -124,6 +129,25 @@ function FollowDialog({ close, onChange }: Props & { close: () => void }) {
     select(undefined);
   }
 
+  const checking = selected && !selected.following && needsFolder(selected);
+  const canRetry = checking && op.error?.status === 422;
+
+  function verify(p: Summary) {
+    if (op.busy || (op.error && !canRetry)) return;
+    void op.submit(
+      () => verifyFolder(p),
+      ({ project }) => {
+        update((list) => ({
+          ...list,
+          projects: list.projects.map((item) =>
+            item.id === project.id ? project : item,
+          ),
+        }));
+        select(project);
+      },
+    );
+  }
+
   function confirm(p: Summary) {
     if (op.busy || op.error) return;
     void op.submit(
@@ -155,9 +179,11 @@ function FollowDialog({ close, onChange }: Props & { close: () => void }) {
     <Modal
       title={
         selected
-          ? selected.following
-            ? "停止跟进这个项目？"
-            : "跟进这个项目？"
+          ? checking
+            ? "先核验项目文件夹"
+            : selected.following
+              ? "停止跟进这个项目？"
+              : "跟进这个项目？"
           : "选择跟进"
       }
       variant="reading-modal"
@@ -167,26 +193,34 @@ function FollowDialog({ close, onChange }: Props & { close: () => void }) {
         <>
           <ProjectInfo project={selected} />
           <p className={styles.notice}>
-            {selected.following
-              ? "从今日移除，并停用关联的进度来源。资料和历史保留，恢复跟进后需单独开启来源。"
-              : selected.recorded_status === "finished"
-                ? "项目仍为已完成，不恢复提醒，也不会自动启用进度来源。"
-                : selected.state === "paused"
-                  ? "恢复今日提醒，进度来源仍需单独开启。"
-                  : "将这个项目加入今日。不会自动采纳进度建议或授权读取资料。"}
+            {checking
+              ? folderNotice + " 核验后仍需你确认跟进。"
+              : selected.following
+                ? "从今日移除，并停用关联的进度来源。资料和历史保留，恢复跟进后需单独开启来源。"
+                : selected.recorded_status === "finished"
+                  ? "项目仍为已完成，不恢复提醒，也不会自动启用进度来源。"
+                  : selected.state === "paused"
+                    ? "恢复今日提醒，进度来源仍需单独开启。"
+                    : "将这个项目加入今日。不会自动采纳进度建议或授权读取资料。"}
             阶段、截止日和本人状态保持不变。
           </p>
           {op.error && (
             <div className={styles.error} role="alert">
-              {op.error.message} 请先核对最新记录，系统不会重复提交。
-              <button
-                ref={recover}
-                type="button"
-                className={styles.outline}
-                onClick={returnToList}
-              >
-                重新读取
-              </button>
+              {op.error.message}
+              {!canRetry && (
+                <>
+                  {" "}
+                  请先核对最新记录，系统不会重复提交。
+                  <button
+                    ref={recover}
+                    type="button"
+                    className={styles.outline}
+                    onClick={returnToList}
+                  >
+                    重新读取
+                  </button>
+                </>
+              )}
             </div>
           )}
           <div className={styles.controls}>
@@ -202,14 +236,21 @@ function FollowDialog({ close, onChange }: Props & { close: () => void }) {
             <button
               type="button"
               className={styles.primary}
-              disabled={op.busy || !!op.error}
-              onClick={() => confirm(selected)}
+              ref={canRetry ? recover : undefined}
+              disabled={op.busy || (!!op.error && !canRetry)}
+              onClick={() => (checking ? verify(selected) : confirm(selected))}
             >
               {op.busy
-                ? "正在保存…"
-                : selected.following
-                  ? "确认停止跟进"
-                  : "确认跟进"}
+                ? checking
+                  ? "正在选择并核验…"
+                  : "正在保存…"
+                : checking
+                  ? canRetry
+                    ? "重新选择并核验"
+                    : "选择并核验文件夹"
+                  : selected.following
+                    ? "确认停止跟进"
+                    : "确认跟进"}
             </button>
           </div>
         </>

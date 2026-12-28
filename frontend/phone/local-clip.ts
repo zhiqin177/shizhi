@@ -1,15 +1,16 @@
+import {
+  bytes,
+  normalizeWave,
+  rejectClip,
+  seconds,
+  type DecodeClip,
+} from "@/lib/offline-speech-wave";
+export { offlineDecode, type DecodeClip } from "@/lib/offline-speech-wave";
+
 // Only an explicitly selected, short recording. Never play it or give the
 // model a File, its name, container metadata, or a handle to a device.
 export const clipAccept =
   ".wav,.m4a,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a";
-const rate = 16_000;
-const seconds = 20;
-const bytes = 4 * 1024 * 1024;
-
-function rejectClip(): never {
-  throw Error("invalid_clip");
-}
-
 export function clipKind(file: File) {
   if (
     !file.size ||
@@ -120,63 +121,6 @@ function m4a(view: DataView) {
   if (!duration || !scale || duration > seconds * scale) rejectClip();
 }
 
-type Decoded = Pick<
-  AudioBuffer,
-  "length" | "numberOfChannels" | "sampleRate" | "getChannelData"
->;
-export type DecodeClip = (raw: ArrayBuffer) => Promise<Decoded>;
-
-// OfflineAudioContext has no device destination. The browser resamples to
-// 16 kHz. Supply only mono PCM samples in an anonymous WAV blob.
-export const offlineDecode: DecodeClip = (raw) =>
-  new OfflineAudioContext(1, 1, rate).decodeAudioData(raw);
-
-function mono(audio: Decoded, signal: AbortSignal) {
-  const { length, numberOfChannels } = audio;
-  if (
-    !Number.isSafeInteger(length) ||
-    length <= 0 ||
-    length > rate * seconds ||
-    audio.sampleRate !== rate ||
-    (numberOfChannels !== 1 && numberOfChannels !== 2)
-  )
-    rejectClip();
-  const left = audio.getChannelData(0);
-  const right = numberOfChannels === 2 ? audio.getChannelData(1) : left;
-  const wav = new DataView(new ArrayBuffer(44 + 2 * length));
-  wav.setUint32(0, 0x52494646); // RIFF
-  wav.setUint32(4, wav.byteLength - 8, true);
-  wav.setUint32(8, 0x57415645); // WAVE
-  wav.setUint32(12, 0x666d7420); // fmt
-  wav.setUint32(16, 16, true);
-  wav.setUint16(20, 1, true);
-  wav.setUint16(22, 1, true);
-  wav.setUint32(24, rate, true);
-  wav.setUint32(28, 2 * rate, true);
-  wav.setUint16(32, 2, true);
-  wav.setUint16(34, 16, true);
-  wav.setUint32(36, 0x64617461); // data
-  wav.setUint32(40, 2 * length, true);
-  try {
-    let voiced = false;
-    for (let i = 0; i < length; i++) {
-      const sample = (left[i] + right[i]) / 2;
-      if (!Number.isFinite(sample)) rejectClip();
-      if (Math.abs(sample) > 0.0001) voiced = true;
-      wav.setInt16(
-        44 + i * 2,
-        Math.max(-32768, Math.min(32767, sample * 32768)),
-        true,
-      );
-    }
-    if (!voiced) rejectClip();
-    signal.throwIfAborted();
-    return new Blob([wav], { type: "audio/wav" });
-  } finally {
-    new Uint8Array(wav.buffer).fill(0);
-  }
-}
-
 export async function readClip(
   file: File,
   signal: AbortSignal,
@@ -192,14 +136,7 @@ export async function readClip(
     const view = new DataView(raw);
     if (kind === "M4A") m4a(view);
     else wave(view);
-    const audio = await decode(raw);
-    try {
-      signal.throwIfAborted();
-      return mono(audio, signal);
-    } finally {
-      for (let i = 0; i < audio.numberOfChannels; i++)
-        audio.getChannelData(i).fill(0);
-    }
+    return await normalizeWave(raw, signal, decode);
   } finally {
     // A real decoder may have transferred the buffer already.
     if (raw.byteLength) new Uint8Array(raw).fill(0);

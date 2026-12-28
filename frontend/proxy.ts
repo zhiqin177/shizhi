@@ -11,6 +11,7 @@ export function proxy(req: NextRequest) {
       base: process.env.BACKEND_URL,
       port,
       demo: process.env.SHIZHI_DEMO === "1",
+      development: process.env.NODE_ENV !== "production",
     });
   }
   if (req.method !== "GET" && req.method !== "HEAD") {
@@ -34,7 +35,15 @@ export function proxy(req: NextRequest) {
   headers.set("x-nonce", nonce);
   const page = NextResponse.next({ request: { headers } });
   page.headers.set("Content-Security-Policy", policy);
-  page.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  const reading = process.env.NODE_ENV === "production" &&
+    process.env.SHIZHI_DEMO !== "1" && req.method === "GET" &&
+    ["/today", "/read", "/"].includes(req.nextUrl.pathname);
+  page.headers.set(
+    "Permissions-Policy",
+    reading
+      ? "camera=(), microphone=(self), geolocation=(), on-device-speech-recognition=(self)"
+      : "camera=(), microphone=(), geolocation=()",
+  );
   page.headers.set("Referrer-Policy", "no-referrer");
   page.headers.set("X-Content-Type-Options", "nosniff");
   page.headers.set("X-Frame-Options", "DENY");

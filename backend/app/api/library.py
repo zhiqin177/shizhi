@@ -4,6 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
 
+from app.api import project_folder
 from app.api.routes import JobID as Key
 from app.api.routes import Owner, logged_in
 from app.core.errors import AppError
@@ -326,6 +327,12 @@ def list_projects(request: Request, owner: Owner) -> contract.ProjectList:
 def create_project(
     data: contract.ProjectCreate, request: Request, owner: Owner
 ) -> contract.ProjectDetail:
+    if data.verify_folder:
+        projects.check_fields(data.model_dump(mode="json"))
+        observation = project_folder.choose(request, owner)
+        with writing(request.app.state.db) as db:
+            with documents.protect_credentials(project_folder.recheck_owner(request, db, owner)):
+                return projects.create(db, owner, data, observation=observation)
     with writing(request.app.state.db) as db:
         return projects.create(db, owner, data)
 

@@ -101,9 +101,20 @@ class Window(Model):
     today: date
 
 
+class ProjectSignal(Model):
+    """Local evidence of relevance, separate from both the article and the AI note."""
+
+    project_id: Identifier
+    name: str
+    basis: Literal["linked", "name", "stage", "next_step"]
+    term: str
+    saved_version: int = Field(ge=0)
+
+
 class FeedPage(Window):
     items: list[FeedItem]
     next_cursor: Token | None = None
+    project_signals: dict[Key, ProjectSignal] = Field(default_factory=dict)
 
 
 class FeedDetail(Window):

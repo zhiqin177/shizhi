@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { canToggleApi, changeMetered, toggleStoredApi } from "@/lib/billing";
 import { type Account, type Settings, settings, write } from "@/lib/operations";
 import { providers } from "@/lib/model";
 import { stamp } from "@/lib/today";
@@ -20,7 +21,11 @@ function interval(minutes: number) {
   if (minutes % 1440 === 0) return minutes / 1440 + " 天";
   return minutes % 60 === 0 ? minutes / 60 + " 小时" : minutes + " 分钟";
 }
-export function AccountInfo({ account }: { account: Account & { provider: "chatgpt" | "deepseek" } }) {
+export function AccountInfo({
+  account,
+}: {
+  account: Account & { provider: "chatgpt" | "deepseek" };
+}) {
   const { state, windows, wallets, provider } = account;
   const verified = state === "available" || state === "metered";
   return (
@@ -65,7 +70,7 @@ export function AccountInfo({ account }: { account: Account & { provider: "chatg
 }
 
 type SettingsProps = { cfg: Settings; done: (data: Settings, message: string) => void };
-function ApiEdit({ cfg, done, close }: SettingsProps & { close: () => void }) {
+export function ApiEdit({ cfg, done, close }: SettingsProps & { close: () => void }) {
   const [url, address] = useState(cfg.base_url);
   const [model, name] = useState(cfg.model);
   const [provided, set] = useState(false);
@@ -101,11 +106,17 @@ function ApiEdit({ cfg, done, close }: SettingsProps & { close: () => void }) {
           enabled,
           ...(entered && { api_key: entered }),
         }),
-      (s) => done(s, s.enabled ? "已保存并启用接口。尚未发送测试或材料。" : "已保存，接口保持关闭。"),
+      (s) =>
+        done(
+          s,
+          s.enabled
+            ? "已保存并启用接口。尚未发送测试或材料。"
+            : "已保存，接口已关闭。原有按量设置不变。",
+        ),
     );
   }
   return (
-    <Modal title="配置自填 API" onClose={cancel} variant="work-dialog">
+    <Modal title="配置自选 API" onClose={cancel} variant="work-dialog">
       <form
         autoComplete="off"
         className="work-stack"
@@ -137,7 +148,8 @@ function ApiEdit({ cfg, done, close }: SettingsProps & { close: () => void }) {
             </span>
           )}
           <small>
-            填写 OpenAI 兼容服务的公开 HTTPS 地址，拾知会追加 /chat/completions。换址须重新输入密钥。
+            填写 OpenAI 兼容服务的公开 HTTPS 地址，拾知会追加
+            /chat/completions。换址须重新输入密钥。
           </small>
         </label>
         <label className="work-field">
@@ -184,7 +196,11 @@ function ApiEdit({ cfg, done, close }: SettingsProps & { close: () => void }) {
             onChange={(e) => change(e.target.checked)}
           />
           <span>
-            启用此接口<small>保存不会发起连接测试。按量调用需要单独授权。</small>
+            启用此接口
+            <small>
+              取消勾选可停用并保留配置。保存不会发起连接测试。按量调用需要单独授权。
+              保存后需要重新预览待发送内容。
+            </small>
           </span>
         </label>
         <ActionError error={op.error} />
@@ -205,7 +221,13 @@ function ApiEdit({ cfg, done, close }: SettingsProps & { close: () => void }) {
               !model.trim()
             }
           >
-            {op.busy ? "正在保存…" : enabled ? "保存并启用" : "保存配置"}
+            {op.busy
+              ? "正在保存…"
+              : enabled
+                ? "保存并启用"
+                : cfg.enabled
+                  ? "保存并停用"
+                  : "保存配置"}
           </button>
         </div>
       </form>
@@ -213,9 +235,100 @@ function ApiEdit({ cfg, done, close }: SettingsProps & { close: () => void }) {
   );
 }
 
+type SettingDialog = SettingsProps & { close: () => void };
+
+export function MeteredConfirm({ cfg, done, close }: SettingDialog) {
+  const op = useAction();
+  const enabling = !cfg.metered_allowed;
+  return (
+    <Confirm
+      title={enabling ? "允许逐次确认按量调用？" : "撤销按量调用授权？"}
+      action={enabling ? "允许逐次确认" : "确认撤销授权"}
+      {...op}
+      close={close}
+      submit={() =>
+        void op.submit(
+          () => changeMetered(cfg),
+          (next) =>
+            done(
+              next,
+              next.metered_allowed
+                ? "已允许按量调用。每次发送前仍要确认材料与费用。"
+                : "已撤销按量调用授权，接口配置已保留。",
+            ),
+        )
+      }
+    >
+      {enabling ? (
+        <>
+          <p>
+            这项授权适用于本机的 DeepSeek 按量余额和自选 API。服务商可能按用量收费，包括连接测试和
+            Skill 助写。
+          </p>
+          {cfg.enabled ? (
+            <p>
+              当前自选 API · {cfg.base_url} · {cfg.model}
+            </p>
+          ) : (
+            <p>自选 API 尚未启用。这项授权不会替你开启接口。</p>
+          )}
+          <p>
+            本次只保存设置，不发送资料、不扣费、不充值。每次调用仍需核对目标、材料和费用并单独确认。
+          </p>
+        </>
+      ) : (
+        <p>
+          此后不能发送新的按量请求。已发出的请求无法撤回，服务商仍可能计费。不会清除接口配置或取消订阅。
+        </p>
+      )}
+      <p>更改后，待发送预览会失效。如果文本偏好选了自选 API，请在「模型与服务」重新确认。</p>
+    </Confirm>
+  );
+}
+
+function StoredApiConfirm({ cfg, done, close }: SettingDialog) {
+  const op = useAction();
+  return (
+    <Confirm
+      title={cfg.enabled ? "停用自选 API？" : "启用已保存的接口？"}
+      action={cfg.enabled ? "确认停用" : "确认启用"}
+      {...op}
+      close={close}
+      submit={() =>
+        void op.submit(
+          () => toggleStoredApi(cfg),
+          (next) =>
+            done(
+              next,
+              next.enabled ? "接口已启用，尚未发起请求。" : "接口已停用，原配置和密钥已保留。",
+            ),
+        )
+      }
+    >
+      <p>
+        {cfg.base_url} · {cfg.model}
+      </p>
+      <p>
+        {cfg.enabled
+          ? "停用后会保留地址、模型和密钥。已发出的请求无法撤回。"
+          : "将沿用本机保存的密钥，不会连接服务、发送材料或产生费用。"}
+      </p>
+      <p>
+        按量授权保持不变。待发送预览会失效。如果文本偏好选了自选 API，请在「模型与服务」重新确认。
+      </p>
+    </Confirm>
+  );
+}
+
 export function ApiSettings({ cfg, done }: SettingsProps) {
   const { demo } = useWorkspace();
-  const [dialog, show] = useState<"edit" | "clear">();
+  type Action = "edit" | "clear" | "toggle" | "metered";
+  const [review, setReview] = useState<{ action: Action; revision: string }>();
+  // A refreshed snapshot must not silently change what an open dialog confirms.
+  const dialog = !demo && review?.revision === cfg.revision ? review.action : undefined;
+  function show(action?: Action) {
+    setReview(action ? { action, revision: cfg.revision } : undefined);
+  }
   const op = useAction();
   function finish(s: Settings, msg: string) {
     show(undefined);
@@ -256,18 +369,32 @@ export function ApiSettings({ cfg, done }: SettingsProps) {
       </dl>
       {!demo && (
         <div className="work-actions">
-          <button className="outline-action" onClick={() => show("edit")}>
+          <button type="button" className="outline-action" onClick={() => show("edit")}>
             <NotePencil size={17} />
             {cfg.has_key ? "编辑接口" : "配置接口"}
           </button>
+          {canToggleApi(cfg) && (
+            <button type="button" className="outline-action" onClick={() => show("toggle")}>
+              {cfg.enabled ? "停用接口" : "启用接口"}
+            </button>
+          )}
+          <button type="button" className="outline-action" onClick={() => show("metered")}>
+            {cfg.metered_allowed ? "撤销按量授权" : "设置按量调用"}
+          </button>
           {(cfg.has_key || cfg.base_url || cfg.model) && (
-            <button className="text-link danger-link" onClick={() => show("clear")}>
+            <button type="button" className="text-link danger-link" onClick={() => show("clear")}>
               清空配置
             </button>
           )}
         </div>
       )}
       {dialog === "edit" && <ApiEdit cfg={cfg} done={finish} close={() => show(undefined)} />}
+      {dialog === "toggle" && (
+        <StoredApiConfirm cfg={cfg} done={finish} close={() => show(undefined)} />
+      )}
+      {dialog === "metered" && (
+        <MeteredConfirm cfg={cfg} done={finish} close={() => show(undefined)} />
+      )}
       {dialog === "clear" && (
         <Confirm
           title="清空自填 API"
@@ -278,7 +405,10 @@ export function ApiSettings({ cfg, done }: SettingsProps) {
           submit={() =>
             void op.submit(
               () =>
-                write("settings/api", settings, "DELETE", { revision: cfg.revision, confirm: true }),
+                write("settings/api", settings, "DELETE", {
+                  revision: cfg.revision,
+                  confirm: true,
+                }),
               (s) => finish(s, "已清空地址、模型和本机保存的密钥。"),
             )
           }

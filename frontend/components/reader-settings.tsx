@@ -6,7 +6,10 @@ import * as types from "@/lib/read-preferences";
 import { useAction, useRead } from "./use-work";
 import { ReadState } from "./work";
 import { ActionNotice } from "./read-ui";
+import { useLaunchAction } from "./tools";
 
+import { BuiltinSkill } from "./skill-builtin";
+import { supportedBuiltin, type Builtin } from "@/lib/skill-builtin";
 import { SkillEditor, SkillPreview } from "./reading-settings-skill";
 import { ModelSettings } from "./reading-settings-models";
 import s from "./reading-settings.module.css";
@@ -28,7 +31,11 @@ function Skills() {
     get(skillsPath + "?offset=" + offset + "&limit=12", types.catalog, s),
   );
   const [expanded, describe] = useState<string>();
-  const [editor, show] = useState<Stored | null | "new">(null);
+  const assist = useLaunchAction("skill-assist");
+  const [editor, show] = useState<Stored | null | "new" | "assist">(
+    assist ? "assist" : null,
+  );
+  const [activeBuiltin, activate] = useState<Builtin>();
   const [sample, inspect] = useState<Stored>();
   const [message, notify] = useState("");
   const action = useAction();
@@ -37,6 +44,7 @@ function Skills() {
     action.clear();
     show(null);
     inspect(undefined);
+    activate(undefined);
     index.reload();
   }
   if (!d) return <ReadState error={index.error} reload={refresh} />;
@@ -61,13 +69,28 @@ function Skills() {
           {message}
         </p>
       )}
+      {activeBuiltin && (
+        <BuiltinSkill
+          item={activeBuiltin}
+          close={
+            activeBuiltin.skill === "research-recall"
+              ? refresh
+              : () => activate(undefined)
+          }
+          refresh={refresh}
+        />
+      )}
       {sample && (
         <SkillPreview item={sample} close={() => inspect(undefined)} />
       )}
-      {editor && (
+      {editor && !d.builtin.length && (
+        <p className="rd-warn">暂未取得技能类别，无法开始编写。</p>
+      )}
+      {editor && !!d.builtin.length && (
         <SkillEditor
           index={d}
-          item={editor === "new" ? undefined : editor}
+          item={typeof editor === "string" ? undefined : editor}
+          startInAssist={editor === "assist"}
           close={() => show(null)}
           refresh={(message) => {
             if (message) {
@@ -146,6 +169,25 @@ function Skills() {
               <p>{b.scope}</p>
               <p>{b.limits}</p>
               <p>使用 {b.uses} 次。启用后仍需本人核对，不会自动派发。</p>
+              {supportedBuiltin(b.skill) &&
+                (b.enabled ? (
+                  <div className="rd-actions">
+                    <button
+                      type="button"
+                      disabled={action.disabled}
+                      aria-haspopup="dialog"
+                      onClick={() => activate(b)}
+                    >
+                      {b.skill === "research-recall"
+                        ? "在本机查证"
+                        : b.skill === "project-progress"
+                          ? "准备巡查指令"
+                          : "准备公开调研指令"}
+                    </button>
+                  </div>
+                ) : (
+                  <p>请先开启此类别，再使用这项技能。</p>
+                ))}
             </aside>
           )}
         </article>

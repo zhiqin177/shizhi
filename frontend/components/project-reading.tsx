@@ -7,6 +7,10 @@ import type { Change } from "@/lib/operations";
 import {
   decideProject,
   earlierTimeline,
+  folderLabel,
+  folderNotice,
+  needsFolder,
+  verifyFolder,
   getPortfolio,
   getTimeline,
   renameProject,
@@ -160,10 +164,45 @@ function RelatedMaterials({ p }: { p: Summary }) {
   );
 }
 
-function Settings({ p, disabled, open }: Controls & { p: Summary }) {
+function Settings({
+  p,
+  disabled,
+  open,
+  verify,
+}: Controls & { p: Summary; verify: () => void }) {
   const { demo } = useWorkspace();
   return (
     <aside className="work-stack" aria-label="相关资料与跟进设置">
+      {p.folder_check && (
+        <section className="work-panel">
+          <h2>{folderLabel(p)}</h2>
+          {p.folder_check.state === "verified" ? (
+            <p>
+              核验于 {stamp(p.folder_check.verified_at)}
+              。仅记录当次结果，跟进和本人状态需另行确认。
+            </p>
+          ) : (
+            <p>
+              {p.folder_check.state === "legacy"
+                ? "保留原跟进、安排和历史。补核后可恢复跟进或记录在做。"
+                : "核验后仍是候选，由你决定是否跟进。"}
+            </p>
+          )}
+          {!demo && (
+            <>
+              <p>{folderNotice}</p>
+              <button
+                type="button"
+                className={needsFolder(p) ? "work-button" : "outline-action"}
+                disabled={disabled}
+                onClick={verify}
+              >
+                {needsFolder(p) ? "选择并核验文件夹" : "重新选择并核验"}
+              </button>
+            </>
+          )}
+        </section>
+      )}
       <section className="work-panel">
         <div className="project-section">
           <h2>本人状态</h2>
@@ -183,7 +222,11 @@ function Settings({ p, disabled, open }: Controls & { p: Summary }) {
                   key={status}
                   type="button"
                   aria-pressed={p.recorded_status === status}
-                  disabled={disabled || p.recorded_status === status}
+                  disabled={
+                    disabled ||
+                    p.recorded_status === status ||
+                    (needsFolder(p) && status !== "finished")
+                  }
                   onClick={() => open({ kind: "status", status })}
                 >
                   {statusLabels[status]}
@@ -226,7 +269,7 @@ function Settings({ p, disabled, open }: Controls & { p: Summary }) {
         <div className="work-actions">
           <button
             className={p.following ? "outline-action" : "work-button"}
-            disabled={disabled}
+            disabled={disabled || (!p.following && needsFolder(p))}
             onClick={() => open({ kind: "follow", following: !p.following })}
           >
             {p.following
@@ -405,6 +448,18 @@ export function ReadingDetails({
       },
     );
   }
+  function verify() {
+    if (disabled) return;
+    setMessage("");
+    setLoadingHistory(false);
+    void op.submit(
+      () => verifyFolder(p),
+      (next) => {
+        install(next);
+        setMessage("已核验文件夹，跟进和本人状态保持不变。");
+      },
+    );
+  }
   const controls = { disabled, open };
   const pending = page.changes;
   const hasDifferentValues = (
@@ -558,7 +613,7 @@ export function ReadingDetails({
             )}
           </div>
         </div>
-        <Settings p={p} {...controls} />
+        <Settings p={p} {...controls} verify={verify} />
       </div>
       {edit && (
         <ProjectDecision

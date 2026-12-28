@@ -1,4 +1,8 @@
-import { watchArticle, type ArticleCompanion } from "./article-companion";
+import {
+  hasCompanionSource,
+  watchArticle,
+  type ArticleCompanion,
+} from "./article-companion";
 import type { Reader } from "./session";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Modal } from "@/components/dialog";
@@ -173,6 +177,7 @@ export function Article({
   item,
   initialPart,
   companion: CompanionView,
+  startVoice,
   previous,
   next,
   change,
@@ -186,6 +191,7 @@ export function Article({
   reader: Reader;
   initialPart?: number;
   companion?: ArticleCompanion;
+  startVoice?: boolean;
   previous?: Slot;
   next?: Slot;
   change: (by: number) => void;
@@ -384,8 +390,9 @@ export function Article({
           <i className="ri ri-source" aria-hidden />
           出处
         </button>
-        {CompanionView && original ? (
+        {CompanionView && original && hasCompanionSource(item) ? (
           <CompanionView
+            startOpen={startVoice}
             text={original.text}
             parts={parts}
             jump={quote}

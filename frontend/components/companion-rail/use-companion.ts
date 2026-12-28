@@ -11,6 +11,7 @@ import {
   sendQuestion,
 } from "./client";
 import {
+  pinAction,
   pinSchema,
   validQuestion,
   type Cite,
@@ -29,8 +30,14 @@ export type RailOptions = {
   page: "today" | "reading";
   /** Only a confirmed server pin. An article ID or arbitrary selected text is insufficient. */
   pin?: CompanionPin | null;
+  /** Only increments after the reader explicitly asks about a verified quote. */
+  pinRequest?: number;
   /** Makes a separate, user-selected, read-only text search available on Today. */
   allowLibraryLookup?: boolean;
+  /** Enabled by the signed-in product host, never by an exercise fixture. */
+  modelReading?: boolean;
+  voiceInput?: boolean;
+  voiceContext?: string;
   onLocate?: (
     location: CompanionLocation,
     signal: AbortSignal,
@@ -65,6 +72,8 @@ async function restore(signal: AbortSignal): Promise<State> {
 }
 
 function describe(error: ReadError, writing: boolean): Alert {
+  if (error.code === "vectors_unavailable")
+    return { message: error.message, reload: false };
   if (error.unauthorized)
     return {
       message: "登录或权限已失效，请重新打开拾知。",
@@ -130,6 +139,7 @@ export function useCompanion(options: RailOptions) {
     question: string;
     answer: Lookup;
   } | null>(null);
+  const [lookupRun, setLookupRun] = useState(0);
   const [source, setSource] = useState<CompanionLocation | null>(null);
   const [problem, setProblem] = useState<Alert>();
   const [busy, setBusy] = useState(true);
@@ -139,7 +149,10 @@ export function useCompanion(options: RailOptions) {
   const current = state?.current;
   // A reload may restore a different conversation. A pending lookup or an
   // explicitly new question must never silently change its destination.
-  const focus = draft?.focus ?? view;
+  const [handled, consumePin] = useState(0);
+  const intent = pinAction(options.pinRequest, handled, pin, draft?.target);
+  const reviewPin = intent === "review";
+  const focus = draft?.focus ?? (intent === "select" ? "new" : view);
   const dialogue = focus === "current" ? current?.dialogue : null;
   const target = draft?.target ?? (state ? choose(focus, current, pin) : null);
   const saved = dialogue?.has_draft ? dialogue.draft : "";
@@ -161,12 +174,14 @@ export function useCompanion(options: RailOptions) {
   const libraryAvailable =
     options.page === "today" && options.allowLibraryLookup === true;
   const lookupPaused = focus === "library" && !libraryAvailable;
-  const canType = ready && !!target && !expired && !lookupPaused && !saved;
+  const canType =
+    ready && !!target && !expired && !lookupPaused && !saved && !reviewPin;
   const canSend =
     ready &&
     !!target &&
     !expired &&
     !lookupPaused &&
+    !reviewPin &&
     validQuestion(question) &&
     (!transcript || approved);
   const canSwitch = ready && !draft;
@@ -262,7 +277,9 @@ export function useCompanion(options: RailOptions) {
       !target ||
       !state ||
       !canType ||
-      (mode === "transcript" && target.kind === "library")
+      (mode === "transcript" &&
+        target.kind === "library" &&
+        !options.voiceInput)
     )
       return;
     setDraft(
@@ -278,6 +295,27 @@ export function useCompanion(options: RailOptions) {
           },
     );
   }
+  function acceptVoice(text: string) {
+    if (!options.voiceInput || !ready || !state || expired || saved || !text)
+      return;
+    if (target) {
+      if (canType)
+        edit([question.trim(), text].filter(Boolean).join(" "), "transcript");
+      return;
+    }
+    // With no excerpt, Today offers an explicitly labelled local lookup only.
+    // No lookup runs until the user approves and separately submits the draft.
+    if (!libraryAvailable || options.pin != null || draft) return;
+    setFocus("library");
+    setDraft({
+      target: { kind: "library" },
+      focus: "library",
+      version: state.version,
+      question: text,
+      mode: "transcript",
+      approved: null,
+    });
+  }
   function clear() {
     if (!busy) setDraft(null);
   }
@@ -291,6 +329,7 @@ export function useCompanion(options: RailOptions) {
   }
   function change(next: Focus) {
     if (!canSwitch || (next === "library" && !libraryAvailable)) return;
+    consumePin(options.pinRequest ?? 0);
     setHistory(null);
     setPage(undefined);
     setResult(null);
@@ -299,12 +338,18 @@ export function useCompanion(options: RailOptions) {
   }
   function send() {
     if (!state || !canSend || !target) return;
+    consumePin(options.pinRequest ?? 0);
     if (target.kind === "library") {
-      if (transcript || !options.allowLibraryLookup) return;
+      if (
+        !options.allowLibraryLookup ||
+        (transcript && (!options.voiceInput || !approved))
+      )
+        return;
       run(
         (s) => lookup(s, question),
         (answer) => {
           setResult({ question, answer });
+          setLookupRun((n) => n + 1);
           setDraft(null);
         },
       );
@@ -345,6 +390,7 @@ export function useCompanion(options: RailOptions) {
   }
   function open(item: Topic) {
     if (!history || !canSwitch || !item.available) return;
+    consumePin(options.pinRequest ?? 0);
     if (
       item.current &&
       current?.dialogue?.id === item.id &&
@@ -401,8 +447,14 @@ export function useCompanion(options: RailOptions) {
     busy,
     problem,
     reload,
-    dialogue: page?.dialogue ?? dialogue,
-    offset: page?.offset ?? 0,
+    dialogue: intent === "select" ? null : (page?.dialogue ?? dialogue),
+    offset: intent === "select" ? 0 : (page?.offset ?? 0),
+    reviewPin,
+    keepDraft: () => {
+      if (!reviewPin || busy) return;
+      consumePin(options.pinRequest ?? 0);
+      setDraft((d) => d && { ...d, approved: null });
+    },
     readPage,
     focus,
     target,
@@ -423,11 +475,29 @@ export function useCompanion(options: RailOptions) {
     canSwitch,
     change,
     libraryAvailable,
-    result,
+    result: intent === "select" ? null : result,
     locate,
     source,
     closeSource: () => setSource(null),
     hasCurrent: !!current?.dialogue,
+    modelReading:
+      options.modelReading === true && !reviewPin && !lookupPaused && !problem,
+    sessionVersion: state?.version,
+    lookupRun,
+    onModelAccessLost: (error: ReadError) => fail(error),
+    voiceInput: options.voiceInput === true,
+    voiceKey: JSON.stringify([
+      options.pinRequest,
+      options.voiceContext,
+      options.page,
+      state?.version,
+      pin?.id,
+      pin?.version,
+      focus,
+      target?.kind,
+      target?.kind === "dialogue" ? [target.id, target.version] : null,
+    ]),
+    acceptVoice,
     hasDraft: !!draft,
     expired,
     protectedDraft: !!saved,

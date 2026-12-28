@@ -775,6 +775,25 @@ html:has(.reading-room[data-paper="dark"]) {
   font-size: 13px;
 }
 
+.room-voice-pick {
+  display: grid;
+  margin-bottom: 14px;
+  max-height: 35vh;
+  overflow-y: auto;
+}
+.room-voice-pick button {
+  color: var(--link);
+  min-height: 46px;
+  padding: 10px 6px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  border-bottom: 1px solid var(--rule);
+}
+.room-voice-pick strong {
+  font-variant-numeric: tabular-nums;
+  margin-right: 4px;
+}
 .room-companion .modal-bar h2::before {
   content: "";
   display: block;

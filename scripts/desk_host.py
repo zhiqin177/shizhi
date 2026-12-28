@@ -9,7 +9,7 @@ import subprocess
 import sys
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 import httpx
@@ -196,6 +196,7 @@ def open_desktop(entry, config):
 
 def run(config, app, *, demo=False, reopen=None, auto_port=False, open_browser=True):
     from app.services.desktop_entry import DesktopEntry
+    from app.services.skill_receiver_host import receiver_host
 
     def stop(*_):
         raise KeyboardInterrupt
@@ -207,11 +208,14 @@ def run(config, app, *, demo=False, reopen=None, auto_port=False, open_browser=T
         with (
             api_server(app, 0 if demo or auto_port else 8421) as api,
             web_server(api, demo=demo, port=0 if demo or auto_port else PORT) as (address, child),
+            ExitStack() as optional,
         ):
             entry = DesktopEntry(api, address, demo=demo)
             app.state.desktop_entry = entry
             managed = os.environ.get("SHIZHI_MAC_MENU") == "1"
             try:
+                if not demo:
+                    optional.enter_context(receiver_host(app.state))
                 print("拾知 · " + ("虚构体验" if demo else "本机个人库") + "  " + address, flush=True)
                 print(
                     "按回车重新打开。需要在其他浏览器手动登录时输入 C 并回车，按 Control+C 停止。",

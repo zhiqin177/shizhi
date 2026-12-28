@@ -14,6 +14,7 @@ from app.repositories.owned import all_for, owned
 from app.schemas.library import (
     Change,
     Evidence,
+    FolderCheck,
     History,
     Progress,
     ProjectCard,
@@ -25,6 +26,7 @@ from app.services.research import SHANGHAI, digest, normalized
 from app.services.sources import stop_runs
 from app.tools.documents import ReadIssue, private_text, text_bytes
 from app.tools.progress_text import UPDATE_KEYS, declared_time, progress_rows
+from app.tools.project_folder import Observation
 
 FIELDS = ("stage", "next_step", "due", "risk")
 HORIZON = preferences.DEFAULT_DAYS
@@ -181,8 +183,50 @@ def inventory_candidates(db, source, folders):
         event(db, project, "candidate", None, [evidence.model_dump()])
 
 
-def create(db, owner, data):
-    fields = data.model_dump(mode="json", exclude={"name", "confirm", "follow"}, exclude_unset=True)
+def folder_required(db):
+    return db.info.get("project_folder_required", False)
+
+
+def _observations(owner):
+    # The event is owner- and project-scoped. Never infer local evidence from
+    # labels, a reported file list, a past follow or the latest timeline page.
+    return (
+        select(ProjectEvent.project_id, func.max(ProjectEvent.created_at))
+        .where(ProjectEvent.owner_id == owner, ProjectEvent.action == "folder_verified")
+        .group_by(ProjectEvent.project_id)
+    )
+
+
+def require_folder(db, owner, key=None):
+    if not folder_required(db):
+        return
+    if key and db.scalar(_observations(owner).where(ProjectEvent.project_id == key)):
+        return
+    raise AppError("project_unverified", "请先选择项目自己的文件夹并核验非空源文件。", 409)
+
+
+def _record_folder(db, row, observation: Observation):
+    evidence = Evidence(
+        kind="manual",
+        label="本人选择了项目文件夹，已核对非空源文件的元数据。未读取代码或保存路径。",
+        observed_at=observation.observed_at,
+    )
+    event(db, row, "folder_verified", snapshot(row), [evidence.model_dump()])
+
+
+def verify_folder(db, owner, key, version, observation: Observation):
+    row = owned(db, Project, owner, key, version)
+    row.touch()
+    _record_folder(db, row, observation)
+    db.flush()
+
+
+def create(db, owner, data, *, observation: Observation | None = None):
+    if data.follow and observation is None:
+        require_folder(db, owner)
+    fields = data.model_dump(
+        mode="json", exclude={"name", "confirm", "follow", "verify_folder"}, exclude_unset=True
+    )
     check_fields({"name": data.name, **fields})
     row = Project(owner_id=owner, name=data.name, state="active" if data.follow else "candidate")
     db.add(row)
@@ -190,6 +234,8 @@ def create(db, owner, data):
     sources = manual_evidence()
     change_fields(row, fields, sources)
     event(db, row, "follow" if data.follow else "candidate", None, sources)
+    if observation is not None:
+        _record_folder(db, row, observation)
     db.flush()
     return detail(db, owner, row.id)
 
@@ -349,6 +395,8 @@ def edit(db, owner, key, data):
     if data.state:
         if row.state == "candidate" and data.state != "active":
             raise AppError("not_followed", "请先选择跟进项目。", 409)
+        if data.state == "active" or (row.state == "paused" and data.state == "completed"):
+            require_folder(db, owner, key)
         row.state = data.state
     if row.state == "candidate" and fields:
         raise AppError("not_followed", "候选项目不能更新日程，请先选择跟进。", 409)
@@ -582,6 +630,16 @@ def cards(db, owner, rows, today, horizon=None):
 
     pending = counts(Proposal, func.count(Proposal.digest.distinct()), Proposal.state == "pending")
     linked = counts(ProjectLink, func.count())
+    strict = folder_required(db)
+    verified = dict(db.execute(_observations(owner)).all()) if strict else {}
+
+    def folder_check(row):
+        if not strict:
+            return None
+        checked = verified.get(row.id)
+        state = "verified" if checked else "candidate" if row.state == "candidate" else "legacy"
+        return FolderCheck(state=state, verified_at=checked)
+
     return [
         ProjectCard(
             **snapshot(r),
@@ -593,6 +651,7 @@ def cards(db, owner, rows, today, horizon=None):
             pending=pending.get(r.id, 0),
             linked=linked.get(r.id, 0),
             provenance=r.provenance,
+            folder_check=folder_check(r),
         )
         for r in rows
     ]

@@ -5,10 +5,10 @@ from dataclasses import dataclass
 from hashlib import sha256
 
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import literal_column, select
 
 from app.core.errors import AppError, conflict
-from app.models.library import now_ms
+from app.models.library import Project, now_ms
 from app.models.skill_receiving import LocalDelivery, LocalFragment
 from app.models.skill_tasks import SkillTask
 from app.models.task_receipts import TaskReceipt
@@ -25,25 +25,71 @@ class Receiver:
 
     box: tasks.Mailbox
     generation: str
+    after_row: int = 0
 
 
 def digest(*parts):
     return sha256(json.dumps(parts, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
 
 
-def _receiver(state, task):
-    box = tasks.Mailbox(task.owner_id, task.role, task.target, task.project_id)
+def _installed(state, box):
     matches = [
         r for r in getattr(state, "skill_receivers", ()) if isinstance(r, Receiver) and r.box == box
     ]
     if (
-        task.target
+        box.target
+        and not spec.default_target(box.target)
         and len(matches) == 1
         and isinstance(matches[0].generation, str)
         and matches[0].generation.strip()
     ):
         return matches[0]
     return None
+
+
+def _receiver(db, state, task):
+    box = tasks.Mailbox(task.owner_id, task.role, task.target, task.project_id)
+    receiver = _installed(state, box)
+    if receiver and receiver.after_row:
+        # A new installation must not give an older, never-queued draft a new destination.
+        number = db.scalar(
+            select(literal_column("skill_tasks.rowid"))
+            .select_from(SkillTask)
+            .where(SkillTask.owner_id == task.owner_id, SkillTask.id == task.id)
+        )
+        if number is None or number <= receiver.after_row:
+            return None
+    return receiver
+
+
+def recipients(db, state, owner):
+    result = []
+    for r in getattr(state, "skill_receivers", ()):
+        if not isinstance(r, Receiver) or r.box.owner != owner or _installed(state, r.box) is not r:
+            continue
+        box = r.box
+        if box.project_id and not db.scalar(
+            select(Project.id).filter_by(owner_id=owner, id=box.project_id, state="active")
+        ):
+            continue
+        try:
+            tasks.check_text(box.target)
+            result.append(spec.Recipient(role=box.role, target=box.target, project_id=box.project_id))
+        except (ValidationError, AppError):
+            continue
+    return result
+
+
+def draft(db, state, owner, data):
+    box = tasks.Mailbox(owner, data.role, data.target, data.project_id)
+    receiver = _installed(state, box)
+    if not receiver:
+        raise AppError("receiver_disabled", "本机没有已授权的指定收件端。", 403)
+    task = tasks.prepare(db, owner, data)
+    result = preview(db, state, owner, task.id)
+    if not result.binding or _installed(state, box) is not receiver:
+        raise conflict()
+    return result
 
 
 def _binding(task, receiver):
@@ -73,7 +119,7 @@ def require_manual(db, owner, key):
 
 def _bound(db, state, owner, key, receiver=None):
     task = tasks.current(db, owner, key)
-    installed = _receiver(state, task)
+    installed = _receiver(db, state, task)
     row = delivery(db, owner, key)
     if (
         not installed
@@ -90,7 +136,7 @@ def _bound(db, state, owner, key, receiver=None):
 def preview(db, state, owner, key):
     task = tasks.current(db, owner, key)
     tasks.check_text(task.instruction)
-    receiver = _receiver(state, task)
+    receiver = _receiver(db, state, task)
     binding = _binding(task, receiver) if receiver else None
     status = "draft"
     notice = (
@@ -119,7 +165,7 @@ def preview(db, state, owner, key):
 
 def confirm(db, state, owner, key, data):
     task = tasks.current(db, owner, key, data.version)
-    receiver = _receiver(state, task)
+    receiver = _receiver(db, state, task)
     if not receiver:
         raise AppError("receiver_disabled", "未安装匹配的本机收件端，未代发。", 403)
     if task.state != "draft" or data.binding != _binding(task, receiver) or delivery(db, owner, key):
@@ -153,6 +199,7 @@ def waiting(state, receiver):
             SkillTask.target == box.target,
             SkillTask.project_id == box.project_id,
             SkillTask.state == "queued",
+            literal_column("skill_tasks.rowid") > receiver.after_row,
         )
         .add_columns(LocalDelivery.binding)
         .order_by(LocalDelivery.created_at, LocalDelivery.id)
@@ -160,7 +207,7 @@ def waiting(state, receiver):
     with state.db() as db:
         keys = []
         for task, binding in db.execute(query.execution_options(yield_per=50)):
-            if _receiver(state, task) is receiver and _binding(task, receiver) == binding:
+            if _installed(state, box) is receiver and _binding(task, receiver) == binding:
                 keys.append(task.id)
                 if len(keys) == 50:
                     break

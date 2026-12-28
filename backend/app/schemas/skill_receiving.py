@@ -1,6 +1,8 @@
 """Only the owner confirms a delivery or an incoming fragment. A browser cannot sign."""
 
-from typing import Literal
+from typing import Literal, Self
+
+from pydantic import model_validator
 
 from app.schemas.contracts import Model
 from app.schemas.library import Consent, Decision, Identifier, Version
@@ -13,6 +15,43 @@ from app.schemas.skill_tasks import (
     TaskText,
 )
 from app.schemas.topic_review import Digest
+
+
+class Recipient(Model):
+    role: SkillRole
+    target: TaskTarget
+    project_id: Identifier | None
+
+    @model_validator(mode="after")
+    def designated(self) -> Self:
+        if (self.role == "orca") != bool(self.project_id):
+            raise ValueError("Orca requires exactly one project")
+        if default_target(self.target):
+            raise ValueError("a dedicated local recipient is required")
+        return self
+
+
+def default_target(target: str) -> bool:
+    key = target.casefold().replace("-", "").replace("_", "")
+    return key in {
+        "main",
+        "default",
+        "primary",
+        "chat",
+        "bot",
+        "self",
+        "grok",
+        "grokbot",
+        "mainbot",
+        "defaultbot",
+        "primarybot",
+        "chatbot",
+        "grokmain",
+        "maingrokbot",
+        "grokmainbot",
+        "grokbotmain",
+        "dailybot",
+    }
 
 
 class Dispatch(Decision):

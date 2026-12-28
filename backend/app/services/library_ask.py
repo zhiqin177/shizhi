@@ -157,16 +157,29 @@ def ask(factory, owner, data):
         db.connection().exec_driver_sql("BEGIN")
         prior = model_choices.choice_stamp(db, owner, "retrieval", "rerank")
         answer = _answer(db, owner, data)
-        if (
-            model_choices.local_selected(db, owner, "retrieval")
-            and answer.status in ("partial", "empty")
-            and len(answer.items) < ask_candidates.LIMIT
+        supplement = answer.status in ("partial", "empty") and len(answer.items) < ask_candidates.LIMIT
+        choices = {task: key for task, _, key, _ in prior}
+        tasks = set()
+        if supplement:
+            tasks.add("retrieval")
+        if len(answer.items) > 1 or (supplement and choices.get("retrieval") in ("local", "embedding")):
+            tasks.add("rerank")
+        vectors = model_choices.checked_vectors(prior, tasks)
+        if supplement and (
+            choices.get("retrieval") == "embedding"
+            or model_choices.local_selected(db, owner, "retrieval")
         ):
-            expanded = ask_candidates.expand(db, owner, data, answer)
+            if choices.get("retrieval") == "embedding":
+                expanded = ask_candidates.expand(db, owner, data, answer, vectors=vectors)
+            else:
+                expanded = ask_candidates.expand(db, owner, data, answer)
             if len(expanded.items) > len(answer.items):
                 answer = expanded
-        if model_choices.local_selected(db, owner, "rerank") and len(answer.items) > 1:
-            answer = ask_candidates.rank_locally(data, answer)
+        if len(answer.items) > 1:
+            if choices.get("rerank") == "embedding":
+                answer = ask_candidates.rank_semantically(data, answer, vectors)
+            elif model_choices.local_selected(db, owner, "rerank"):
+                answer = ask_candidates.rank_locally(data, answer)
     with factory() as db:
         db.connection().exec_driver_sql("BEGIN")
         if model_choices.choice_stamp(db, owner, "retrieval", "rerank") != prior:

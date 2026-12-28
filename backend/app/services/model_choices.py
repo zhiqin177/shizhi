@@ -6,6 +6,7 @@ from app.core.config import ALLOWED_MODEL
 from app.core.errors import AppError, conflict
 from app.models.model_choices import ModelChoice
 from app.schemas import model_choices as spec
+from app.tools import sentence_vectors
 from app.tools.documents import private_text
 
 TASKS = {
@@ -26,7 +27,12 @@ def ocr_available():
         return False
 
 
-def options(state, cfg, task, vision):
+def vector_available(state):
+    # Capability checks run before opening a SQLite writer. A demo cannot opt in.
+    return None if state.demonstration else sentence_vectors.available()
+
+
+def options(state, cfg, task, vision, vectors=None):
     _, name, note = TASKS[task]
     values = []
 
@@ -66,9 +72,21 @@ def options(state, cfg, task, vision):
             ("api", "自填兼容接口"),
         ]:
             add(key, label, "未接入", False, "未验证图像输入，不能发送图片")
-    elif task == "retrieval":
-        add("embedding", "向量检索", "未接入", False, "未部署向量索引和对应模型")
-    elif task == "rerank":
+    if task in ("retrieval", "rerank"):
+        add(
+            "embedding",
+            "本机语义补查" if task == "retrieval" else "本机语义重排",
+            vectors.label if vectors else "未检测到可用的本机中文句向量",
+            vectors is not None,
+            (
+                "按中文语义从相关候选段落中补查可能的依据，不替换已有引文。"
+                if task == "retrieval"
+                else "仅重排已有原句，不改变内容，也不移除相互矛盾的依据。"
+            )
+            if vectors
+            else "需要本机已有的中文句向量和编译工具，不会联网下载。",
+        )
+    if task == "rerank":
         ready = bool(state.ask_selector is not None and state.ask_allowlist)
         add(
             "deepseek",
@@ -86,8 +104,8 @@ def stamp(task, option, cfg):
     return sha256("\0".join((task, option.key, option.model, revision)).encode()).hexdigest()
 
 
-def view(db, owner, state, cfg, task, vision):
-    options_list = options(state, cfg, task, vision)
+def view(db, owner, state, cfg, task, vision, vectors=None):
+    options_list = options(state, cfg, task, vision, vectors)
     choices = {item.key: item for item in options_list}
     row = db.get(ModelChoice, (owner, task))
     choice = row.choice if row else "off"
@@ -139,8 +157,24 @@ def local_selected(db, owner, task):
     return expected == row.binding
 
 
-def save(db, owner, state, cfg, task, data, vision):
-    prior = view(db, owner, state, cfg, task, vision)
+def checked_vectors(choices, tasks):
+    requested = {
+        name: binding for name, _, key, binding in choices if key == "embedding" and name in tasks
+    }
+    if not requested:
+        return None
+    current = sentence_vectors.available()
+    if current is None:
+        raise sentence_vectors.unavailable()
+    for task, binding in requested.items():
+        expected = sha256("\0".join((task, "embedding", current.label, "")).encode()).hexdigest()
+        if binding != expected:
+            raise sentence_vectors.unavailable()
+    return current
+
+
+def save(db, owner, state, cfg, task, data, vision, vectors=None):
+    prior = view(db, owner, state, cfg, task, vision, vectors)
     if data.version != prior.version:
         raise conflict()
     target = next((o for o in prior.options if o.key == data.choice and o.selectable), None)
@@ -156,4 +190,4 @@ def save(db, owner, state, cfg, task, data, vision):
         row.version += 1
         db.add(row)
         db.flush()
-    return view(db, owner, state, cfg, task, vision)
+    return view(db, owner, state, cfg, task, vision, vectors)

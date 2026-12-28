@@ -38,7 +38,7 @@ def inspect_chatgpt(exe: str, emit):
         pipe.rpc(
             1,
             "initialize",
-            {"clientInfo": {"name": "shizhi", "title": "Shizhi", "version": "2.0.0+rc10"}},
+            {"clientInfo": {"name": "shizhi", "title": "Shizhi", "version": "2.0.0+rc12"}},
         )
         pipe.send({"method": "initialized", "params": {}})
         account = pipe.rpc(2, "account/read", {"refreshToken": False}).get("account")

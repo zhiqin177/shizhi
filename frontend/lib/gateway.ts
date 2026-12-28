@@ -67,7 +67,7 @@ export function allowed(path: string, method: string, search: URLSearchParams) {
   return true;
 }
 
-type Destination = { base?: string; port?: string; demo: boolean };
+type Destination = { base?: string; port?: string; demo: boolean; development?: boolean };
 
 // Preserve the verified browser authority, rather than constructing a trusted origin
 // from an untrusted forwarding header. The upstream socket is always IPv4 loopback.
@@ -91,6 +91,12 @@ export async function gateway(
     return errorResponse(404, "not_found", "本页没有这个操作。");
   }
   const name = pathname.slice(API.length).replace(/^(desk|journal)\//, "");
+  if (
+    (destination.demo || destination.development) &&
+    /^(?:discovery\/locations|settings\/(?:voice(?:\/qwen)?|metered)|reading\/voice\/(?:check|transcribe|qwen\/[^/]+)|home\/organizer\/.*|reading\/companion\/model\/.*|settings\/skills\/(?:receivers(?:\/draft)?|[0-9a-f]{32}\/delivery-draft)|skill-tasks(?:\/.*)?|settings\/skills\/builtin\/(?:recall|preview))$/.test(name)
+  ) {
+    return errorResponse(403, "restricted_mode", "请在本机正式版中操作。");
+  }
   const target = /^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})$/.exec(
     destination.base || "",
   );
@@ -163,7 +169,7 @@ export async function gateway(
         path: API + name + search,
         method: req.method,
         headers,
-        signal: AbortSignal.timeout(deadline(name)),
+        signal: AbortSignal.timeout(deadline(name,req.method)),
         agent: false,
       },
       (res) => {

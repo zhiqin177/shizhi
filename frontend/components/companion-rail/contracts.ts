@@ -202,6 +202,25 @@ export type Target =
     }
   | { kind: "library" };
 
+// The action "ask about this excerpt" must override a previous library
+// lookup or conversation. A pending draft never silently changes source.
+export function pinAction(
+  requested: number | undefined,
+  handled: number,
+  pin: CompanionPin | null,
+  draftTarget?: Target,
+) {
+  if (!pin || !requested || requested <= handled) return "keep";
+  if (!draftTarget) return "select";
+  if (
+    draftTarget.kind === "pin" &&
+    draftTarget.pin.id === pin.id &&
+    draftTarget.pin.version === pin.version
+  )
+    return "select";
+  return "review";
+}
+
 export type CompanionLocation = {
   entryId: string;
   version: number;

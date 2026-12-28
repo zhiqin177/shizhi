@@ -18,6 +18,7 @@ from app.api.insights import router as insights_router
 from app.api.library import router as library_router
 from app.api.model_choices import router as model_choices_router
 from app.api.phone_scope import router as phone_scope_router
+from app.api.qwen_voice import router as qwen_router
 from app.api.reading import router as reading_router
 from app.api.reading_feed import router as reading_feed_router
 from app.api.reading_index import router as reading_index_router
@@ -29,6 +30,7 @@ from app.api.skill_drafts import router as skill_drafts_router
 from app.api.skill_receiving import router as skill_receiving_router
 from app.api.skill_tasks import router as skill_router
 from app.api.topic_review import router as topic_review_router
+from app.api.voice import router as voice_router
 from app.core.config import BACKEND, OWNER, Config, Paths
 from app.core.errors import AppError
 from app.core.web import HEADERS, error, handle_errors
@@ -38,10 +40,12 @@ from app.services import discovery, skill_authoring
 from app.services.agent import Agent
 from app.services.desktop_entry import ENTRY_PATH
 from app.services.organizer import InformationOrganizer
+from app.services.qwen_voice import Turns
 from app.services.scheduler import Scheduler
 from app.tools.accounts import AccountMonitor
 from app.tools.documents import MESSAGES, ReadIssue
 from app.tools.installed import installed_applications
+from app.tools.voice import MacSpeech
 
 
 def _sample_operation(method: str, path: str) -> bool:
@@ -87,7 +91,12 @@ class LocalOnly(BaseHTTPMiddleware):
                 return error(415, "json_only", "仅支持 JSON 请求。")
             # Require a bounded body; reject unbounded streaming requests to local settings.
             cap = 8192
-            if request.method == "POST" and request.url.path in {
+            if request.method == "POST" and request.url.path in (
+                "/api/v1/reading/voice/transcribe",
+                "/api/v1/reading/voice/qwen/preview",
+            ):
+                cap = 854000
+            elif request.method == "POST" and request.url.path in {
                 "/api/v1/discovery/connect",
                 "/api/v1/collection/preview",
             }:
@@ -188,6 +197,15 @@ def create_app(
             state = instance.state
             state.config, state.db = config, db
             state.demonstration = demonstration
+            state.project_picker = threading.Lock()
+            db.configure(
+                info={
+                    "project_folder_required": not legacy_ui
+                    or config.paths.data.resolve() == (BACKEND.parent / "data").resolve()
+                }
+            )
+            state.mac_speech = MacSpeech()
+            state.qwen_turns = Turns()
             # Explicit, isolated development instances only. No client may enable dispatch.
             isolated = (
                 paths is not None
@@ -240,11 +258,13 @@ def create_app(
                 state.topic_workers.shutdown(wait=True, cancel_futures=True)
                 state.translation_selector = None
                 state.translation_workers.shutdown(wait=True, cancel_futures=True)
+                state.qwen_turns.close()
+                state.mac_speech.close()
                 state.agent.close()
 
     instance = FastAPI(
         title="拾知",
-        version="2.0.0+rc10",
+        version="2.0.0+rc12",
         lifespan=lifespan,
         docs_url=None,
         redoc_url=None,
@@ -276,6 +296,8 @@ def create_app(
     instance.include_router(reading_feed_router)
     instance.include_router(reading_index_router)
     instance.include_router(reading_space_router)
+    instance.include_router(voice_router)
+    instance.include_router(qwen_router)
     instance.include_router(reading_notes_router)
     instance.include_router(companion_router)
     instance.include_router(home_router)

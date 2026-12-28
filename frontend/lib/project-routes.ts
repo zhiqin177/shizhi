@@ -7,7 +7,7 @@ export function projectAllowed(
   if (query.size) return false;
   if (method === "GET") return name === "reading/projects";
   if (method === "POST")
-    return /^reading\/projects\/[0-9a-f]{32}\/(?:timeline|decision)$/.test(
+    return /^reading\/projects\/[0-9a-f]{32}\/(?:timeline|decision|verify)$/.test(
       name,
     );
   return (

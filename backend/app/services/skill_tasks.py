@@ -9,6 +9,7 @@ from app.models.library import Project, uid
 from app.models.skill_receiving import LocalDelivery
 from app.models.skill_tasks import SkillSetting, SkillTask
 from app.repositories.owned import all_for, owned
+from app.schemas.skill_receiving import default_target
 from app.schemas.skill_tasks import SkillView, TaskCard, TaskPreview
 from app.services import task_receipts
 from app.tools.documents import private_text
@@ -106,22 +107,32 @@ def wrong_target():
     return AppError("wrong_target", "任务、接收者或范围不符，未投递或接收。", 409)
 
 
+def project_instruction(project, focus=None):
+    check_text(project.name)
+    return (
+        f"只巡查指定项目「{project.name}」的{FOCUS[focus or 'progress']}。"
+        "只读已授权的项目状态、流程记录与证据。分开说明已验收、自检、阻塞、风险与下一步。"
+        "不得改动项目、访问其他项目、调研外部资料或代发。"
+    )
+
+
+def specialist_instruction(skill, subject):
+    question = CATALOG[skill][2]
+    check_text(subject)
+    return (
+        f"只用公开来源核对「{subject}」。{question}？"
+        "区分首发、转载、独立验证与未证实线索。给出版本、日期、条件、局限和原文链接。"
+        "不读取个人资料或工作区，不转交日常主 Bot。"
+    )
+
+
 def prepare(db, owner, data):
     key = data.skill
     row = active(db, owner, key, data.version)
-    title, route, question = CATALOG[key]
+    title, route, _ = CATALOG[key]
     if data.target:
         check_text(data.target)
-        if data.target.casefold() in {
-            "main",
-            "default",
-            "primary",
-            "main_bot",
-            "main-bot",
-            "chat",
-            "bot",
-            "self",
-        }:
+        if default_target(data.target):
             raise wrong_target()
     if route == "orca":
         if (
@@ -133,12 +144,7 @@ def prepare(db, owner, data):
         ):
             raise wrong_target()
         project = valid_project(db, owner, data.project_id, data.project_version)
-        check_text(project.name)
-        body = (
-            f"只巡查指定项目「{project.name}」的{FOCUS[data.focus or 'progress']}。"
-            "只读已授权的项目状态、流程记录与证据。分开说明已验收、自检、阻塞、风险与下一步。"
-            "不得改动项目、访问其他项目、调研外部资料或代发。"
-        )
+        body = project_instruction(project, data.focus)
     elif route == "specialist":
         if (
             data.role not in {"specialist", "coordinator"}
@@ -148,13 +154,7 @@ def prepare(db, owner, data):
             or not data.public_only
         ):
             raise wrong_target()
-        subject = data.subject or title
-        check_text(subject)
-        body = (
-            f"只用公开来源核对「{subject}」。{question}？"
-            "区分首发、转载、独立验证与未证实线索。给出版本、日期、条件、局限和原文链接。"
-            "不读取个人资料或工作区，不转交日常主 Bot。"
-        )
+        body = specialist_instruction(key, data.subject or title)
     else:
         raise AppError("local_only", "个人研究只能在本机回查。", 403)
     key_id = uid()

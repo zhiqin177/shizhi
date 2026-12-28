@@ -282,6 +282,9 @@ class Agent:
                     if not self._is_current(owner, cfg.public, view, revision):
                         raise providers.ProviderError("changed")
 
+                # A queued request can outlive the permission or API configuration
+                # it was confirmed against. Check even before preparing a provider.
+                guard()
                 with guard_dispatch(guard):
                     reply = self.generate(view, cfg, view.usage)
                 if revision.startswith("p:"):

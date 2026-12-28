@@ -6,6 +6,9 @@ import * as api from "@/lib/reader-data";
 import { publicationLabel, sourceLabel } from "../read-ui";
 import { useRead } from "../use-work";
 import { ReadState } from "../work";
+import { dailyFeed, type ProjectSignal } from "./organizer-data";
+import { DailyChoice, DailyOrganizer, ProjectHint } from "./organizer";
+import styles from "./organizer.module.css";
 
 export const all: api.Scope = { section: "all", q: "" };
 export type Open = (
@@ -180,10 +183,14 @@ export function Row({
   item,
   target,
   open,
+  hint,
+  reset,
 }: {
   item: api.Story;
   target: api.Target;
   open: Open;
+  hint?: ProjectSignal;
+  reset?: () => void;
 }) {
   const title = storyTitle(item);
   const daily = item.key.startsWith("article:");
@@ -199,6 +206,7 @@ export function Row({
       : excerpt.replace(/([。！？])；/gu, "$1");
   return (
     <article className="reading-row" data-daily={daily || undefined}>
+      {daily && <DailyChoice item={item} />}
       <button type="button" className="story-open" onClick={() => open(target)}>
         <h2>{title}</h2>
         {!daily && summary && summary !== title && <p>{summary}</p>}
@@ -222,6 +230,15 @@ export function Row({
           </div>
         ) : null)}
       <Source item={item} open={() => open(target, true)} />
+      {daily &&
+        original?.state === "available" &&
+        item.summary_kind === "ai" && (
+          <details className={styles.summary}>
+            <summary>AI 整理 · 查看摘要</summary>
+            <p>{item.summary}</p>
+          </details>
+        )}
+      {hint && reset && <ProjectHint item={item} hint={hint} reset={reset} />}
     </article>
   );
 }
@@ -235,7 +252,18 @@ type Slice = {
   onDay?: (day: string) => void;
   ancestors?: Set<string>;
 };
-export function Feed({
+export function Feed(props: Slice) {
+  const list = <FeedPage {...props} />;
+  return props.scope.daily_only && !props.cursor ? (
+    <DailyOrganizer open={props.open} reset={props.reset}>
+      {list}
+    </DailyOrganizer>
+  ) : (
+    list
+  );
+}
+
+function FeedPage({
   scope,
   cursor,
   snapshot,
@@ -252,7 +280,7 @@ export function Feed({
     async (signal) => {
       const result = await api.post(
         "reading/feed",
-        api.feed,
+        dailyFeed,
         { ...scope, limit: 20, cursor, snapshot },
         signal,
       );
@@ -344,7 +372,15 @@ export function Feed({
                 )}
               </h3>
             )}
-            <Row item={item} target={target} open={open} />
+            <Row
+              item={item}
+              target={target}
+              open={open}
+              reset={reset}
+              hint={
+                scope.daily_only ? data.project_signals?.[item.key] : undefined
+              }
+            />
             {item.today_end && (
               <p className="reading-end">已读到今天最后一篇</p>
             )}

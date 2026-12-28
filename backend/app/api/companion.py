@@ -1,9 +1,10 @@
-"""Local reading with a separate, explicitly authorized evidence endpoint."""
+"""Local reading with separate, explicitly authorized model and evidence endpoints."""
 
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
 
+from app.api.companion_model import router as model_router
 from app.api.library import FreshReader, protect
 from app.api.reading import Context, Offset, Version, reader_write
 from app.api.routes import JobID, Owner
@@ -25,6 +26,7 @@ router = APIRouter(
         n: {"model": ErrorBody} for n in (400, 401, 403, 404, 409, 413, 415, 422, 429, 500, 503)
     },
 )
+router.include_router(model_router)
 Limit = Annotated[int, Query(ge=1, le=50)]
 
 

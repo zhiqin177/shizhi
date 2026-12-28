@@ -16,6 +16,18 @@ const pageSize = 20;
 const scopeVersion = z.string().regex(/^[a-f0-9]{64}$/);
 const summary = projects.shape.projects.element
   .extend({
+    folder_check: z
+      .discriminatedUnion("state", [
+        z.object({
+          state: z.literal("verified"),
+          verified_at: z.int().positive().max(253402300799999),
+        }),
+        z.object({
+          state: z.enum(["candidate", "legacy"]),
+          verified_at: z.null(),
+        }),
+      ])
+      .optional(),
     following: z.boolean(),
     recorded_status: z.enum(["working", "settled", "finished"]).nullable(),
     intro: z.string(),
@@ -66,6 +78,48 @@ export const statusLabels: Record<Status, string> = {
   settled: "暂时完成",
   finished: "完成",
 };
+
+export const folderNotice =
+  "请选择这个项目自己的根文件夹。只检查文件夹及非空源文件的元数据，不读取代码、不保存路径和文件名，也不持续扫描。无需 PRD。";
+
+export function needsFolder(p: Summary) {
+  return !!p.folder_check && p.folder_check.state !== "verified";
+}
+
+export function folderLabel(p: Summary) {
+  switch (p.folder_check?.state) {
+    case "verified":
+      return "文件夹已核验";
+    case "candidate":
+      return "文件夹待核验";
+    case "legacy":
+      return "旧记录 · 文件夹待补核";
+  }
+}
+
+export async function verifyFolder(p: Summary) {
+  const next = await call(
+    root + "/" + p.id + "/verify",
+    timeline,
+    undefined,
+    "POST",
+    decision(p),
+  );
+  const saved = sameId(p.id, next.project);
+  if (
+    saved.folder_check?.state !== "verified" ||
+    saved.version <= p.version ||
+    saved.state !== p.state ||
+    saved.recorded_status !== p.recorded_status ||
+    saved.name !== p.name ||
+    saved.stage !== p.stage ||
+    saved.due !== p.due ||
+    saved.next_step !== p.next_step ||
+    saved.risk !== p.risk
+  )
+    throw new ReadError("stale");
+  return next;
+}
 
 export function getPortfolio(signal?: AbortSignal) {
   return call(root, portfolio, signal);

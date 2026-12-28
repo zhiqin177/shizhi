@@ -1,6 +1,21 @@
 # 版本记录 · Changelog
 
-## main · RC10 · 2026-12-28
+## main · RC12 · 2026-12-28
+
+### 中文
+
+- 本次源码包含 RC11 与 RC12。电脑端可用本机语音，或单独启用千问转写与分段朗读。转写先生成可编辑草稿，语音外发和正式提问分别确认。
+- 公开资讯可在今日阅读选取后整理。伴读解读可核对问题、选文和引用。新增项目目录核验和可选的本机 Skill 收件端。
+- 权限管理可配置语音、接口、扫描位置和按量授权。原有设备授权不会随更新扩大。请先[备份](docs/guide.md#升级与回退)，再核对[语音设置](docs/guide.md#电脑语音)。
+- 主分支提供源码。离线测试使用虚构资料和模拟服务，实际设备、音色、模型及收费需另行确认。
+
+### English
+
+- This source update includes RC11 and RC12. Desktop speech now supports local input and optional Qwen transcription and read-aloud. Review transcripts before submitting a question.
+- Select public items for a digest, check cited passages, verify a project's source folder and review handoffs to an optional local Skill receiver.
+- Review service, microphone, scan and billing settings separately. Offline tests use synthetic data and simulated providers. Live audio, devices and billing require separate verification.
+
+## RC10 · 2026-12-28
 
 ### 中文
 

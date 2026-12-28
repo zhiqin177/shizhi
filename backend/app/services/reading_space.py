@@ -182,15 +182,22 @@ def ask(db, owner, data):
     return _activate(db, owner, row, card.id)
 
 
-def permissions(db, owner, settings, endpoint):
+def permissions(db, owner, settings, endpoint, *, recording=False):
     result = spec.Permissions(allowed=[], blocked=[])
 
     def add(ok, key, label, scope):
         target = result.allowed if ok else result.blocked
         target.append(spec.Permission(key=key, label=label, scope=scope))
 
+    from app.services.discovery import selected
+
     scan = db.get(AppDiscovery, owner)
-    add(bool(scan and scan.scan_enabled), "discovery", "查找本机应用", "仅发现应用，读取内容须单独授权")
+    add(
+        bool(scan and scan.scan_enabled and selected(scan)),
+        "discovery",
+        "查找本机应用",
+        "仅发现应用，读取内容须单独授权",
+    )
     grants = set()
     for profile in db.scalars(
         select(AppProfile)
@@ -259,7 +266,14 @@ def permissions(db, owner, settings, endpoint):
             "遵循所属技能的权限，不新增读取或发送许可",
         )
     add(settings.metered_allowed, "metered", "按量调用", "每次另行确认，不能自动充值")
-    add(False, "recording", "录制声音", "仅接受本人确认的转写文字")
+    add(
+        recording,
+        "recording",
+        "录制声音",
+        "已开启本机语音。开始前仍需浏览器允许，转写由本人核对。"
+        if recording
+        else "可在电脑上按次录音，转写后先核对，声音不离开本机。",
+    )
     add(False, "upload", "自动外发伴读内容", "本机伴读不对外发送问题、选文或历史")
     add(False, "phone_write", "手机修改资料和设置", "已配对设备只读")
     at = now_ms()

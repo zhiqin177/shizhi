@@ -326,6 +326,7 @@ class Progress(Model):
 class ProjectCreate(Consent, Progress):
     name: Label
     follow: StrictBool = False
+    verify_folder: StrictBool = False
 
 
 class ProjectEdit(Decision):
@@ -379,7 +380,13 @@ class Review(Decision):
         return self
 
 
+class FolderCheck(Model):
+    state: Literal["verified", "candidate", "legacy"]
+    verified_at: int | None
+
+
 class ProjectCard(Snapshot):
+    folder_check: FolderCheck | None = Field(default=None, exclude_if=lambda value: value is None)
     id: Identifier
     version: Version
     created_at: int

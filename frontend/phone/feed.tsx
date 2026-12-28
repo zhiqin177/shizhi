@@ -1,4 +1,4 @@
-import type { ArticleCompanion } from "./article-companion";
+import { hasCompanionSource, type ArticleCompanion } from "./article-companion";
 import {
   useEffect,
   useLayoutEffect,
@@ -438,6 +438,7 @@ export function Stream({
     index: number;
     item: Slot;
     part?: number;
+    voice?: boolean;
   } | null>(null);
   const active =
     selection && rows[selection.index] === selection.item ? selection : null;
@@ -490,12 +491,12 @@ export function Stream({
       window.removeEventListener("keydown", escape);
     };
   }, [active, positionRef]);
-  function open(index: number, part?: number) {
+  function open(index: number, part?: number, voice = false) {
     if (!active) {
       origin.current = index;
       history.pushState(null, "", "#article");
     }
-    select({ index, item: rows[index], part });
+    select({ index, item: rows[index], part, voice });
   }
   function lookup(term: string) {
     origin.current = undefined;
@@ -526,6 +527,7 @@ export function Stream({
         initialPart={active.part}
         reader={reader}
         companion={companion}
+        startVoice={active.voice}
         item={item}
         lookup={lookup}
         previous={rows[index - 1]}
@@ -584,7 +586,24 @@ export function Stream({
             简报
           </a>
         )}
-        <VoiceLookup lookup={lookup} />
+        <VoiceLookup
+          lookup={lookup}
+          choices={
+            companion && pages[0]?.schema_version === "phone.news.v1"
+              ? rows.flatMap((item, index) =>
+                  hasCompanionSource(item)
+                    ? [
+                        {
+                          title: titleOf(item),
+                          index,
+                          open: () => open(index, undefined, true),
+                        },
+                      ]
+                    : [],
+                )
+              : undefined
+          }
+        />
         <NightMode dark={dark} toggle={toggleNight} />
         <button type="button" onClick={() => settings(rows[0])}>
           <i aria-hidden className="ri ri-sliders" />

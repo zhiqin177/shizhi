@@ -1,3 +1,5 @@
+import { companionAllowed } from "./companion-routes";
+import { deliveryAllowed } from "./skill-delivery-routes";
 // Same-origin desktop operations only. No client-supplied tools or generic dispatch.
 const paged = new Set([
   "reading/space/sessions/current",
@@ -9,6 +11,8 @@ const simple = new Set([
   "reading/space/settings",
   "reading/space/permissions",
   "settings/models",
+  "settings/voice",
+  "settings/voice/qwen",
   "discovery/profiles",
 ]);
 const posts = new Set([
@@ -31,6 +35,13 @@ const posts = new Set([
   "library/ask/reference",
   "settings/skills",
   "settings/skills/assist",
+  "settings/skills/builtin/recall",
+  "settings/skills/builtin/preview",
+  "reading/voice/check",
+  "reading/voice/qwen/preview",
+  "reading/voice/qwen/confirm",
+  "reading/voice/qwen/cancel",
+  "reading/voice/transcribe",
   "settings/skills/model/preview",
   "settings/skills/model/confirm",
   "settings/skills/model/result",
@@ -54,6 +65,7 @@ export function readingAllowed(
   method: string,
   query: URLSearchParams,
 ): boolean {
+  if (companionAllowed(name,method,query) || deliveryAllowed(name,method,query)) return true;
   if (method === "GET") {
     if (/^reading\/pins\/[a-f0-9]{32}\/figures\/[a-f0-9]{32}$/.test(name))
       return (
@@ -79,6 +91,9 @@ export function readingAllowed(
   if (method === "PUT")
     return (
       name === "reading/history" ||
+      name === "settings/voice" ||
+      name === "settings/voice/qwen" ||
+      name === "settings/metered" ||
       name === "reading/space/settings" ||
       /^reading\/(?:notes|places\/by-entry)\/[0-9a-f]{32}$/.test(name) ||
       /^settings\/skills\/[0-9a-f]{32}(?:\/enabled)?$/.test(name) ||

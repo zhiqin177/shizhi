@@ -5,7 +5,14 @@ import {
   useRef,
   useState,
 } from "react";
+import {
+  offlineSpeechMessage,
+  offlineSpeechUnavailable,
+} from "@/lib/offline-speech";
+import { localSupport, voiceDraft, type LocalSupport } from "./local-voice";
 import { Modal } from "@/components/dialog";
+import { LocalReadout } from "@/components/local-readout";
+import { stopReadout } from "@/lib/local-readout";
 import type { ArticleInputs } from "./article-companion";
 import { clipAccept, clipKind, offlineDecode } from "./local-clip";
 import {
@@ -13,15 +20,16 @@ import {
   browserModel,
   LocalFailure,
   questionSchema,
-  ready,
   transcribe,
   type Reply,
 } from "./local-model";
 import { paragraphOf, QuoteButton } from "./original";
 import { LookupSheet } from "./room-settings";
 
-export function LocalCompanion({ watch, ...inputs }: ArticleInputs) {
-  const [scope, open] = useState<AbortController>();
+export function LocalCompanion({ watch, startOpen, ...inputs }: ArticleInputs) {
+  const [scope, open] = useState<AbortController | undefined>(() =>
+    startOpen ? new AbortController() : undefined,
+  );
   const close = useCallback(() => {
     scope?.abort();
     open(undefined);
@@ -29,11 +37,20 @@ export function LocalCompanion({ watch, ...inputs }: ArticleInputs) {
   useLayoutEffect(() => {
     if (!scope) return;
     const unsubscribe = watch(close);
+    const hide = () => {
+      if (document.hidden) close();
+    };
+    window.addEventListener("pagehide", close);
+    window.addEventListener("offline", close);
+    document.addEventListener("visibilitychange", hide);
     window.addEventListener("popstate", close);
     window.addEventListener("hashchange", close);
     return () => {
       unsubscribe();
       scope.abort();
+      window.removeEventListener("pagehide", close);
+      window.removeEventListener("offline", close);
+      document.removeEventListener("visibilitychange", hide);
       window.removeEventListener("popstate", close);
       window.removeEventListener("hashchange", close);
     };
@@ -73,7 +90,8 @@ function Conversation({
   signal,
   close,
 }: Omit<ArticleInputs, "watch"> & { signal: AbortSignal; close: () => void }) {
-  const [support, capabilities] = useState<{ audio: boolean; text: boolean }>();
+  const [support, capabilities] = useState<LocalSupport>();
+  const [finish, setFinish] = useState<() => void>();
   const [step, edit] = useState<Step>("start");
   const [file, select] = useState<File>();
   const [draft, change] = useState("");
@@ -86,15 +104,15 @@ function Conversation({
   // Opening the sheet checks availability only. Reading a file, creating a
   // session and submitting text each require a separate user action.
   useEffect(() => {
-    const model = browserModel();
     let mounted = true;
-    void Promise.all([
-      ready(model, "text", signal),
-      typeof OfflineAudioContext === "function" &&
-        ready(model, "audio", signal),
-    ]).then(([text, audio]) => {
-      if (mounted && !signal.aborted) capabilities({ text, audio });
-    });
+    void localSupport(signal)
+      .then((value) => {
+        if (mounted && !signal.aborted) capabilities(value);
+      })
+      .catch(() => {
+        if (mounted && !signal.aborted)
+          capabilities({ text: false, audio: false });
+      });
     return () => {
       mounted = false;
     };
@@ -106,6 +124,50 @@ function Conversation({
     show(undefined);
     change(value);
     edit(next);
+  }
+
+  async function speak() {
+    if (!support?.live || signal.aborted || active.current) return;
+    stopReadout();
+    active.current = true;
+    report("");
+    wait("正在准备麦克风，请等到提示后再说话。");
+    function processing() {
+      if (signal.aborted) return;
+      setFinish(undefined);
+      wait("正在本机转写…");
+    }
+    try {
+      const recognized = await voiceDraft(
+        support.live,
+        signal,
+        (stop) => {
+          if (signal.aborted) return;
+          wait("请说话，最长 20 秒。");
+          setFinish(() => () => {
+            processing();
+            stop();
+          });
+        },
+        processing,
+      );
+      if (!signal.aborted) reset("voice", recognized);
+    } catch (error) {
+      if (signal.aborted) return;
+      if (error instanceof LocalFailure && error.reason === "unavailable")
+        capabilities({ ...support, audio: false, live: undefined });
+      report(
+        error instanceof LocalFailure
+          ? failures[error.reason]
+          : offlineSpeechMessage(error),
+      );
+    } finally {
+      active.current = false;
+      if (!signal.aborted) {
+        setFinish(undefined);
+        wait("");
+      }
+    }
   }
 
   async function run(intent: "transcribe" | "ask" | "summary") {
@@ -148,6 +210,10 @@ function Conversation({
             previous && {
               ...previous,
               [intent === "transcribe" ? "audio" : "text"]: false,
+              live:
+                intent === "transcribe" && previous.live === "audio"
+                  ? undefined
+                  : previous.live,
             },
         );
       }
@@ -216,6 +282,11 @@ function Conversation({
               <p className="room-reply" data-private="true">
                 {result.reply.answer}
               </p>
+              <LocalReadout
+                signal={signal}
+                className="room-alternate"
+                text={result.reply.answer}
+              />
               {result.reply.citations.map((citation) => (
                 <QuoteButton
                   key={citation.start}
@@ -295,6 +366,30 @@ function Conversation({
             </>
           ) : !busy ? (
             <>
+              {support?.live && (
+                <>
+                  <button
+                    className="room-voice-action"
+                    type="button"
+                    onClick={() => void speak()}
+                  >
+                    <span>
+                      <i className="ri ri-voice" aria-hidden />
+                    </span>
+                    <strong>开始说话</strong>
+                  </button>
+                  <p className="room-hint">
+                    点「开始说话」才会申请使用麦克风。只在本机转写前 20
+                    秒，先核对文字再提问。
+                  </p>
+                </>
+              )}
+              <LocalReadout
+                signal={signal}
+                className="room-alternate"
+                title="朗读本文"
+                text={text}
+              />
               {support?.audio && (
                 <>
                   <input
@@ -313,14 +408,12 @@ function Conversation({
                     }}
                   />
                   <button
-                    className="room-voice-action"
+                    className="room-alternate"
                     type="button"
                     onClick={() => picker.current?.click()}
                   >
-                    <span>
-                      <i className="ri ri-voice" aria-hidden />
-                    </span>
-                    <strong>选择一段语音</strong>
+                    <i className="ri ri-voice" aria-hidden />
+                    选择一段语音
                   </button>
                 </>
               )}
@@ -329,17 +422,22 @@ function Conversation({
                   "正在检查本机能力…"
                 ) : (
                   <>
-                    {support.audio
-                      ? "支持 WAV 或 M4A 文件，20 秒、4 MB 以内。"
-                      : "本机语音转写未就绪。"}
+                    {!support.live &&
+                      (support.audio
+                        ? "当前页面无法直接录音，可选择已有语音。"
+                        : offlineSpeechUnavailable)}
+                    {support.audio &&
+                      "支持 WAV 或 M4A 文件，20 秒、4 MB 以内。"}
                     {support.text
                       ? "提问或总结时，本机模型只读取当前文章和你确认的问题。"
-                      : "本机中文伴读未就绪，可用文字查找。"}
+                      : support.live || support.audio
+                        ? "本机问答未就绪，可核对转写并查找原话。"
+                        : "可用文字查找。"}
                   </>
                 )}
               </p>
               <p className="room-hint">
-                拾知不开麦，不上传录音或问题，不下载模型。关闭即清空。
+                录音和问题不上传，关闭或离开页面即清空。
               </p>
               {support && (
                 <div className="room-shortcuts">
@@ -372,6 +470,11 @@ function Conversation({
             >
               {busy ? "停止并关闭" : file || editing ? "返回" : "取消"}
             </button>
+            {finish && (
+              <button type="button" onClick={finish}>
+                说完了
+              </button>
+            )}
             {!busy &&
               (file ? (
                 <button type="button" onClick={() => void run("transcribe")}>

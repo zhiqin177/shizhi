@@ -7,6 +7,7 @@ import { type Project, projects, read } from "@/lib/operations";
 import { dueText, iso, shortDay } from "@/lib/today";
 import {
   getPortfolio,
+  folderLabel,
   statusLabels,
   type Summary,
 } from "@/lib/project-reading";
@@ -102,6 +103,9 @@ function List({ reading = false }: { reading?: boolean }) {
                   <div className="row-text">
                     <div className="work-line">
                       <strong>{p.name}</strong>
+                      {"intro" in p && p.folder_check && (
+                        <span className="work-badge plain">{folderLabel(p)}</span>
+                      )}
                       {!!p.pending && (
                         <span className="work-badge warm">
                           {p.pending} 项待核对
@@ -215,7 +219,7 @@ function List({ reading = false }: { reading?: boolean }) {
           <div className="work-aside">
             {reading && (
               <p>
-                在项目详情里可以选择跟进、记录本人状态，以及分别核对进度和期限。暂时完成仍按原安排提醒。
+                名称和导出清单只作候选。核验项目文件夹后可选择跟进，再由你记录是否在做。暂时完成仍按原安排提醒。
               </p>
             )}
             <p>
@@ -226,6 +230,7 @@ function List({ reading = false }: { reading?: boolean }) {
       </div>
       {creating && (
         <ProjectForm
+          verifyOnFollow={reading}
           close={() => create(false)}
           save={(p) => {
             create(false);

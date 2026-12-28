@@ -4,6 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
 
+from app.api import project_folder
 from app.api.library import FreshReader, _check_reader, protect
 from app.api.reading import reader_write
 from app.api.routes import JobID, Owner
@@ -13,6 +14,7 @@ from app.repositories.owned import owned
 from app.schemas import reading_index as spec
 from app.schemas.contracts import ErrorBody
 from app.schemas.library import Decision, Deleted
+from app.services import projects as project_service
 from app.services import reading_index as service
 from app.services.phones import snapshot
 from app.tools.documents import protect_credentials
@@ -48,6 +50,14 @@ def _timeline(request: Request, owner: Owner, key: JobID, data: spec.ReadingPage
 def timeline(view: Annotated[tuple, Depends(_timeline)], reader: FreshReader) -> spec.ReadingTimeline:
     _check_reader(view[0], reader)
     return view[1]
+
+
+@router.post("/projects/{key}/verify")
+def verify(request: Request, owner: Owner, key: JobID, data: Decision) -> spec.ReadingTimeline:
+    observation = project_folder.choose(request, owner, key, data.version)
+    with reader_write(request) as db:
+        project_service.verify_folder(db, owner, key, data.version, observation)
+        return service.timeline(db, owner, key, spec.ReadingPage(), request.app.state.scheduler.clock())
 
 
 @router.post("/projects/{key}/decision")

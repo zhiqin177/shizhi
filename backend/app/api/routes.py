@@ -19,6 +19,7 @@ from app.schemas.contracts import (
     NewJob,
     SaveAPI,
     SessionInfo,
+    SetMetered,
     SettingsView,
 )
 from app.tools.accounts import AccountMonitor
@@ -98,6 +99,17 @@ def end_session(request: Request, response: Response, owner: Owner) -> SessionIn
 @router.get("/settings")
 def read_settings(request: Request, owner: Owner) -> SettingsView:
     return request.app.state.config.read().public
+
+
+@router.put("/settings/metered")
+def update_metered(data: SetMetered, request: Request, owner: Owner) -> SettingsView:
+    if request.url.query:
+        raise AppError("invalid_input", "按量授权不能附带其他参数。", 422)
+    state = request.app.state
+    result = state.config.set_metered(data)
+    with state.db.begin() as db:
+        log(db, owner, "metered_policy", "enabled" if result.metered_allowed else "disabled")
+    return result
 
 
 @router.put("/settings/api")

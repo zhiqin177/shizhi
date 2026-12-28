@@ -2,14 +2,19 @@
 import { useState } from "react";
 import type { z } from "zod";
 import { ReadError } from "@/lib/client";
-import { projects, read } from "@/lib/operations";
+import { DeskLink } from "./desk-navigation";
+import {
+  PreparedInstruction,
+  ProjectSelector,
+  useSkillProjects,
+} from "./skill-builtin";
 import { post, send } from "@/lib/reader-data";
 import * as types from "@/lib/read-preferences";
+import { Handoff } from "./skill-delivery";
 import { Modal } from "./dialog";
 import { LocalSkillLookup } from "./skill-local-lookup";
 import { SkillModelReview } from "./skill-model-review";
-import { useAction, useDirty, useRead } from "./use-work";
-import { ReadState } from "./work";
+import { useAction, useDirty, useWorkspace } from "./use-work";
 import { ActionNotice } from "./read-ui";
 import s from "./reading-settings.module.css";
 
@@ -57,15 +62,19 @@ function Limits({
 export function SkillEditor({
   index,
   item,
+  startInAssist = false,
   close,
   refresh,
 }: {
   index: Catalog;
   item?: Stored;
+  startInAssist?: boolean;
   close: () => void;
   refresh: (message?: string) => void;
 }) {
-  const [step, go] = useState<Screen>(item ? "edit" : "choose");
+  const [step, go] = useState<Screen>(
+    item ? "edit" : startInAssist ? "assist" : "choose",
+  );
   const [draft, edit] = useState<Draft>(() =>
     item
       ? types.draft.parse(item)
@@ -87,6 +96,7 @@ export function SkillEditor({
   );
   const [brief, write] = useState("");
   const [writing, lockWriting] = useState(false);
+  const { demo } = useWorkspace();
   const remote = index.model_authoring?.state === "ready";
   const [suggestion, setSuggestion] = useState<
     Pick<Proposal, "source" | "notice"> & { requested: Proposal["source"] }
@@ -257,9 +267,35 @@ export function SkillEditor({
                   : (index.model_authoring?.message ??
                     "只使用本机模板。不会调用模型、保存草稿或发送任务。")}
               </p>
+              {index.model_authoring &&
+                ["off", "stale", "check"].includes(
+                  index.model_authoring.state,
+                ) &&
+                (index.model_authoring.state === "check" ? (
+                  <DeskLink href="/models?tab=accounts">
+                    检查本机账号和服务 ›
+                  </DeskLink>
+                ) : (
+                  <DeskLink href="/today?view=settings&panel=models">
+                    设置助写用的文本模型 ›
+                  </DeskLink>
+                ))}
+              {!demo && index.model_authoring?.state === "blocked" && (
+                <aside className={s.note}>
+                  <DeskLink href="/today?view=settings&panel=permissions">
+                    核对按量调用权限 ›
+                  </DeskLink>
+                  <p>
+                    如果你使用自选
+                    API，调整按量许可后请到「模型偏好」重新确认文本模型。发送前仍会单独预览。
+                  </p>
+                </aside>
+              )}
               {!current?.enabled && (
                 <p className="rd-warn">
-                  这个类别已暂停。请选择已启用的类别，或改用手写。
+                  {index.builtin.some((b) => b.enabled)
+                    ? "这个类别已暂停。请选择已启用的类别，或改用手写。"
+                    : "内置类别都已暂停。请先回到 Skill 库，启用一个需要的类别，再添加 Skill。"}
                 </p>
               )}
               {unsafe(brief) && (
@@ -439,15 +475,7 @@ export function SkillPreview({
   const [projectId, choose] = useState("");
   const [sample, show] = useState<z.infer<typeof types.sample>>();
   const action = useAction();
-  const list = useRead("preview:projects:" + item.id, (signal) =>
-    needsProject
-      ? read("projects", projects, signal).then((response) =>
-          response.projects
-            .filter((p) => p.state === "active")
-            .map(({ id, name, version }) => ({ id, name, version })),
-        )
-      : Promise.resolve([]),
-  );
+  const list = useSkillProjects(item.id, needsProject);
   const project = list.data?.find((p) => p.id === projectId);
   function request() {
     if (
@@ -488,35 +516,33 @@ export function SkillPreview({
           <p>{item[key]}</p>
         </div>
       ))}
-      {needsProject &&
-        (!list.data ? (
-          <ReadState error={list.error} reload={list.reload} />
-        ) : !list.data.length ? (
-          <p className="rd-help">暂无在研项目，请先在项目中选择跟进。</p>
-        ) : (
-          <label className="rd-form">
-            指定在研项目
-            <select
-              value={projectId}
-              disabled={action.disabled}
-              onChange={(e) => {
-                show(undefined);
-                choose(e.target.value);
-              }}
-            >
-              <option value="">请选择在研项目</option>
-              {list.data.map((p) => (
-                <option value={p.id} key={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        ))}
+      {needsProject && (
+        <ProjectSelector
+          list={list}
+          disabled={action.disabled}
+          projectId={projectId}
+          choose={(value) => {
+            show(undefined);
+            choose(value);
+          }}
+        />
+      )}
       {sample && (
         <aside className={s.note}>
           <strong>指令预览 · 未发送</strong>
-          <p className={s.body}>{sample.instruction}</p>
+          <PreparedInstruction text={sample.instruction} />
+          {item.enabled &&
+            item.skill_enabled &&
+            item.skill !== "research-recall" && (
+              <Handoff
+                scope={{
+                  skill: item.skill,
+                  version: item.skill_version,
+                  custom: { id: item.id, version: item.version },
+                  project,
+                }}
+              />
+            )}
           {item.skill === "research-recall" &&
             item.enabled &&
             item.skill_enabled && (

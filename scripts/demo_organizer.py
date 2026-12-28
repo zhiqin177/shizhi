@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 from demo_insights import REPORTS
 from desk_host import api_server
 from example_data import invoke
+from project_fixture import fictional_observation
 
 from app.api.routes import browser_cookie
 from app.core.config import BACKEND, OWNER, Config, Paths
@@ -95,6 +96,7 @@ def populate(db):
             db,
             OWNER,
             ProjectCreate(confirm=True, name=name, stage=stage, next_step=step, follow=True, due=due),
+            observation=fictional_observation(db),
         )
     for project in db.scalars(select(Project)):
         project.created_at = project.updated_at = NOON - 32 * HOUR

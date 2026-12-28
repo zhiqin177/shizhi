@@ -102,8 +102,20 @@ describe("desktop profile operations", () => {
       }
     },
   );
+  it("keeps location selection separate from profiles, scanning and device access", () => {
+    const name = "discovery/locations";
+    const empty = new URLSearchParams();
+    for (const verb of ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"]) {
+      expect(profileAllowed(name, verb, empty)).toBe(false);
+      for (const prefix of ["desk/", "journal/", "phone/", ""]) {
+        const path = "/api/v1/" + prefix + name;
+        expect(allowed(path, verb, empty)).toBe(prefix === "desk/" && verb === "PUT");
+        expect(allowed(path, verb, new URLSearchParams("scan=1"))).toBe(false);
+        expect(allowed(path + "/enable", verb, empty)).toBe(false);
+      }
+    }
+  });
   it.each([
-    ["PUT", "discovery/locations"],
     ["POST", "collection/preview"],
     ...["permission", "schedule", "collection"].map((field) => [
       "PUT",

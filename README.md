@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="#快速开始"><img src="docs/showcase/mac.png" width="90" alt="macOS · 本机运行"></a>
-  <a href="CHANGELOG.md"><img src="docs/showcase/version.png" width="92" alt="RC10 源码"></a>
+  <a href="CHANGELOG.md"><img src="docs/showcase/source-version.svg" width="92" alt="RC12 源码"></a>
   <a href="LICENSE"><img src="docs/showcase/mit.png" width="84" alt="MIT 许可证"></a>
 </p>
 
@@ -61,7 +61,7 @@ backend/.venv/bin/python scripts/demo_today.py
 <details>
 <summary><strong>下载了 ZIP，或看到 Releases 里的旧版？</strong></summary>
 
-[下载 main 分支源码](https://github.com/zhiqin177/shizhi/archive/refs/heads/main.zip)并解压到空目录。在终端进入含有 `frontend`、`backend` 和 `scripts` 的目录，从 `uv sync` 那一行开始运行。当前首页展示 RC10 源码，[v2.0.0 发布包](https://github.com/zhiqin177/shizhi/releases/tag/v2.0.0)保留旧版界面。
+[下载 main 分支源码](https://github.com/zhiqin177/shizhi/archive/refs/heads/main.zip)并解压到空目录。在终端进入含有 `frontend`、`backend` 和 `scripts` 的目录，从 `uv sync` 那一行开始运行。当前首页展示 RC12 源码，[v2.0.0 发布包](https://github.com/zhiqin177/shizhi/releases/tag/v2.0.0)保留旧版界面。
 
 </details>
 
@@ -84,6 +84,12 @@ backend/.venv/bin/python scripts/demo_today.py
 
 「未提供」只表示手机没有收到这个字段。电脑上可能已经有期限。可在电脑撤下某一条内容或撤销整台设备的访问。[查看授权范围与撤下说明](docs/guide.md#手机授权)
 
+## 从原文问到项目
+
+想知道评测里的数字对自己的产品有没有用？在「今日阅读」勾选公开资讯，先核对「智能整理」要处理的摘录。进入文章后，选中原句，让伴读查找依据。需要模型解读时，再确认要发出的原句、问题和服务。
+
+跟进新项目时，选它自己的代码文件夹。核验只查看源文件的名称、类型和大小，项目不需要 PRD。要把问题交给协作者，可从 Skill 预览生成交接草稿，指定已授权的本机收件端，回报逐条核对。
+
 ## 使用自己的资料
 
 **已有资料要先[备份并核对升级步骤](docs/guide.md#升级与回退)。** 启动时可能升级数据库。完成上面的安装后，退出体验库，在项目根目录运行以下命令。
@@ -94,7 +100,8 @@ backend/.venv/bin/python scripts/launch.py --auto-port
 
 - **收资料。** 在「设置 → 资料来源」选定文件或专用文件夹。资料默认保存在 `data/`，本机配置在 `backend/.env`。请保护好系统账户、配置和备份。
 - **查资料。** 从知识库查报告和研究问答，从收藏或阅读历史接着读。本机阅读、搜索和 Skill 模板无需模型密钥。
-- **核对权限。** 读取来源和发送材料分别确认。使用外部模型前请核对服务、材料和费用。桌面「语音示例」只演练提问，不会录音。[哪些设置可以操作？](docs/guide.md#权限页能改什么)
+- **开口提问。** 在伴读栏录一段最多 20 秒的语音，先检查转写，再决定是否提问。电脑端支持本机语音，也可选用千问转写和分段朗读。[设置语音与费用](docs/guide.md#电脑语音)
+- **核对权限。** 读取资料、发送内容、按量调用分别确认。收藏或摘记不会自动把原文交给模型。[权限和数据范围](docs/guide.md#权限页能改什么)
 
 <details>
 <summary><strong>开发与验证</strong></summary>
@@ -105,6 +112,8 @@ backend/.venv/bin/python scripts/launch.py --auto-port
 (cd backend && .venv/bin/python -B -m pytest -q)
 (cd frontend && npm run typecheck && npm run lint)
 backend/.venv/bin/python -IB scripts/check_device_integration_api.py
+backend/.venv/bin/python -IB scripts/check_voice_settings_api.py
+node --test scripts/test_qwen_voice.mjs
 ```
 
 检查使用临时库和虚构资料。真实模型、音频输入和跨网真机配对还需单独验证。[完整检查命令与范围](docs/guide.md#开发验证)

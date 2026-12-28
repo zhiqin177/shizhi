@@ -19,6 +19,7 @@ SNAPSHOT = "shizhi-runtime.json"
 # Require assets for the modules actually shipped. A prior release or
 # frontend-only extraction does not acquire new backend features by accident.
 APP_ASSETS = {
+    "tools/qwen_voice.py": ("tools/qwen_voice.mjs",),
     "tools/accounts.py": ("tools/harness.mjs", "tools/harness.yml"),
     "services/skill_authoring.py": ("services/prompts/skill_author.v1.txt",),
     "tools/providers.py": ("services/prompts/summary.v1.txt",),
@@ -32,6 +33,8 @@ APP_ASSETS = {
     "services/workspace_proof.py": ("services/prompts/workspace.v1.txt",),
     "tools/companion_flash.py": ("tools/companion_flash.yml", "tools/companion_flash.mjs"),
     "tools/figure_text.py": ("tools/figure_text.m",),
+    "tools/voice.py": ("tools/voice.swift",),
+    "tools/sentence_vectors.py": ("tools/sentence_vectors.m",),
 }
 # Match only direct children of Next's generated media directory, as in prepare-local.mjs.
 MEDIA_SVG = re.compile(r"\.next/static/media/[A-Za-z0-9_~-][A-Za-z0-9_.~-]*\.svg")

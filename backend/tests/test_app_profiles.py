@@ -12,6 +12,7 @@ from app.core.config import OWNER
 from app.core.errors import AppError
 from app.models.app_profiles import AppProfile
 from app.services import app_profiles
+from app.tools import project_folder
 
 ROOT = "discovery/profiles"
 PLAN = {"mode": "fixed", "days": [2, 5], "times": ["09:15", "18:30"]}
@@ -21,6 +22,16 @@ PLAN = {"mode": "fixed", "days": [2, 5], "times": ["09:15", "18:30"]}
 def client(paths):
     with signed(sandbox(paths, Mock(return_value=({"fake": "云谷笔记"}, False)))) as t:
         yield t
+
+
+def verified_progress_project(t, tmp_path):
+    folder = tmp_path / "项目甲"
+    folder.mkdir()
+    (folder / "main.py").write_text("print('fictional-project')\n", encoding="utf-8")
+    with patch.object(project_folder, "select_folder", return_value=str(folder.resolve())):
+        p = project(t, verify_folder=True)
+    assert p["folder_check"]["state"] == "verified"
+    return p
 
 
 def preview(t, **changes):
@@ -160,7 +171,7 @@ def test_stop_on_reclassification_and_legacy_editor(client, tmp_path):
 @pytest.mark.parametrize("finish", [False, True])
 def test_project_pause_removes_authority_even_before_first_collection(client, tmp_path, start, finish):
     t = client
-    p = project(t)
+    p = verified_progress_project(t, tmp_path)
     path = tmp_path / "进度.md"
     path.write_text("项目名称：项目甲\n阶段：内部校对\n截止日期：2027-01-31")
     row = add(t, purpose="progress")

@@ -8,7 +8,7 @@ import pytest
 from conftest import open_client
 from library_support import call, consent, launch, project, sync, write_export
 from test_app_discovery import allow, sandbox, signed, turns
-from test_app_profiles import ROOT, add, update
+from test_app_profiles import ROOT, add, update, verified_progress_project
 
 from app.core.config import OWNER
 from app.core.errors import AppError
@@ -203,7 +203,7 @@ def test_report_schedule_is_a_separate_decision(client, tmp_path):
 
 
 def test_progress_needs_the_exact_followed_project(client, tmp_path):
-    p = project(client)
+    p = verified_progress_project(client, tmp_path)
     candidate = project(client, name="未跟进", follow=False)
     path = tmp_path / "虚构进度.md"
     path.write_text("项目名称：项目甲\n阶段：内部校对\n截止日期：2027-01-31")

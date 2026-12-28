@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from app.core.config import PrivateSettings, normalize_url, public_ip, secret_in
+from app.schemas.companion_model import CompanionInput
 from app.schemas.contracts import JobView, Material, Model, Provider, Usage
 from app.tools.accounts import check_dispatch, harness_request, probe
 from app.tools.process import client, executable
@@ -66,7 +67,20 @@ class AuthorBatch(Model):
     output_schema: dict
 
 
-def messages(job: JobView | SubscriptionBatch | AuthorBatch, instruction: str = PROMPT) -> list[dict]:
+class CompanionBatch(Model):
+    """A fixed interpretation task. Its materials contain only one question and quotes."""
+
+    provider: Provider
+    model: str
+    materials: list[CompanionInput]
+    instruction: str
+    output_schema: dict
+
+
+Batch = JobView | SubscriptionBatch | AuthorBatch | CompanionBatch
+
+
+def messages(job: Batch, instruction: str = PROMPT) -> list[dict]:
     return [
         {"role": "system", "content": instruction},
         {
@@ -102,7 +116,7 @@ async def api_address(base: str) -> tuple[str, str, str]:
 
 
 async def compatible(
-    job: JobView | SubscriptionBatch | AuthorBatch,
+    job: Batch,
     cfg: PrivateSettings,
     stats: Usage,
     *,
@@ -126,7 +140,9 @@ async def compatible(
             follow_redirects=False,
             timeout=httpx.Timeout(cfg.timeout, connect=min(8, cfg.timeout)),
         ) as http:
-            for attempt in range(2):
+            # A companion approval covers only one transport attempt, even on connect failure.
+            attempts = 1 if isinstance(job, CompanionBatch) else 2
+            for attempt in range(attempts):
                 try:
                     check_dispatch()
                     stats.retries = attempt
@@ -156,7 +172,7 @@ async def compatible(
                 except (httpx.ConnectTimeout, httpx.ConnectError) as exc:
                     # Connection setup failed before a request could be delivered. Never
                     # repeat a read timeout, an HTTP status response or a partial result.
-                    if attempt:
+                    if attempt + 1 == attempts:
                         raise ProviderError("unreachable") from exc
                     await asyncio.sleep(0.25)
     result = json.loads(body)
@@ -173,7 +189,7 @@ async def compatible(
 
 
 def chatgpt(
-    job: JobView | SubscriptionBatch | AuthorBatch,
+    job: Batch,
     cfg: PrivateSettings,
     stats: Usage,
     *,
@@ -292,7 +308,7 @@ def read_codex(pipe, stats: Usage) -> Reply:
 
 
 def deepseek(
-    job: JobView | SubscriptionBatch | AuthorBatch,
+    job: Batch,
     cfg: PrivateSettings,
     stats: Usage,
     *,
@@ -329,8 +345,8 @@ def deepseek(
     return Reply(result["text"], Usage.model_validate(stats.model_dump()))
 
 
-def generate(job: JobView | AuthorBatch, cfg: PrivateSettings, stats: Usage) -> Reply:
-    if isinstance(job, AuthorBatch):
+def generate(job: JobView | AuthorBatch | CompanionBatch, cfg: PrivateSettings, stats: Usage) -> Reply:
+    if isinstance(job, (AuthorBatch, CompanionBatch)):
         if job.provider == Provider.CHATGPT:
             return chatgpt(
                 job, cfg, stats, instruction=job.instruction, output_schema=job.output_schema

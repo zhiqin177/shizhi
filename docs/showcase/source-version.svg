@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="102" height="24" viewBox="0 0 102 24" role="img" aria-label="source RC12">
+  <title>source RC12</title>
+  <clipPath id="corners"><rect width="102" height="24" rx="5"/></clipPath>
+  <g clip-path="url(#corners)">
+    <path fill="#34443f" d="M0 0h54v24H0z"/>
+    <path fill="#385e79" d="M54 0h48v24H54z"/>
+  </g>
+  <g font-family="Verdana,DejaVu Sans,sans-serif" font-size="11" text-anchor="middle" fill="#fff">
+    <text x="27" y="16">source</text>
+    <text x="78" y="16" font-weight="bold">RC12</text>
+  </g>
+</svg>

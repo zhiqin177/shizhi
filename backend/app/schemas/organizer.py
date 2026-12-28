@@ -59,6 +59,30 @@ class RunView(Model):
     can_confirm: bool
 
 
+class DailySelection(Selection):
+    source: Literal["article"]
+
+
+class DailyPreview(Preview):
+    items: list[DailySelection] = Field(min_length=1, max_length=10)
+
+
+class DailySource(DailySelection):
+    ref: Reference
+    title: str
+
+
+class DailyRun(RunView):
+    """Original identities are local navigation data, never model input."""
+
+    schema_version: Literal["home.organizer.v1"] = "home.organizer.v1"
+    sources: list[DailySource] = Field(max_length=10)
+
+
+class Latest(Model):
+    latest: DailyRun | None
+
+
 class Trial(Model):
     question: str = Field(min_length=1, max_length=500)
     answers: list[Annotated[str, StringConstraints(max_length=800)]] = Field(

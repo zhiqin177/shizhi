@@ -13,6 +13,7 @@ from app.models.library import Entry, Origin, Project, ProjectLink
 from app.repositories.owned import owned
 from app.schemas import reading_feed as spec
 from app.services import daily_original, library, news, organizer, provenance
+from app.services.home import project_signals
 from app.services.reading_time import reading_time
 from app.services.research import SHANGHAI
 from app.services.research_visibility import eligible
@@ -396,7 +397,8 @@ def page(db, owner, data, now):
     if len(window) > data.limit:
         last = visible[-1]
         after = f"{meta['snapshot']}:{last.at}.{last.key}"
-    return spec.FeedPage(**meta, items=items, next_cursor=after)
+    signals = project_signals(db, owner, items, loaded[0], loaded[-1]) if data.daily_only else {}
+    return spec.FeedPage(**meta, items=items, next_cursor=after, project_signals=signals)
 
 
 def _link(rows):

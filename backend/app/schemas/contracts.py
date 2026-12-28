@@ -96,6 +96,12 @@ class ClearAPI(Confirmation):
     pass
 
 
+class SetMetered(Confirmation):
+    """Controls eligibility only. No task can spend under this consent."""
+
+    enabled: bool = Field(strict=True)
+
+
 class SettingsView(Model):
     revision: str
     base_url: str

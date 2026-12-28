@@ -259,6 +259,7 @@ function Reader({ start }: { start: string | null }) {
   const [origin, source] = useState<ReadingTarget>();
   const [target, setTarget] = useState<ReadingTarget>();
   const [pin, setPin] = useState<CompanionPin>();
+  const [pinRequest, askAboutPin] = useState(0);
   const [opened, toggle] = useState(false);
   const [night, dark] = useState(() => loadAppearance().paper === "dark");
   const [revision, update] = useState(0);
@@ -581,6 +582,7 @@ function Reader({ start }: { start: string | null }) {
             night={night}
             onPin={(p) => {
               setPin(p);
+              askAboutPin((v) => v + 1);
               toggle(true);
             }}
             historyWritten={() => refreshHistory((v) => v + 1)}
@@ -624,7 +626,16 @@ function Reader({ start }: { start: string | null }) {
           sessionKey={demo ? "sample" : "workspace"}
           page={target || record || location.project ? "reading" : "today"}
           pin={record ? null : pin}
+          pinRequest={pinRequest}
           allowLibraryLookup={!demo}
+          voiceInput={!demo}
+          modelReading={!demo}
+          voiceContext={JSON.stringify([
+            location.view,
+            location.project,
+            target?.link.key,
+            record?.id,
+          ])}
           onLocate={locate}
           onAccessLost={(problem: ReadError) => deny(problem)}
         />
@@ -704,7 +715,8 @@ export function DailyHome() {
     (typeof window !== "undefined" &&
       window.location.pathname === "/today" &&
       window.location.hash.startsWith("#view=") &&
-      new URLSearchParams(window.location.hash.slice(1)).get("view") !== "brief")
+      new URLSearchParams(window.location.hash.slice(1)).get("view") !==
+        "brief")
   )
     return <Today />;
   return (

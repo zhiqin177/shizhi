@@ -3,13 +3,16 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { ReadError } from "@/lib/client";
+import { authorSkill } from "@/lib/model-task-targets";
 import { readAccess, readDiscovery, type Access } from "@/lib/reading-access";
 import { Modal } from "./dialog";
 import { ToolAccess } from "./tool-access";
+import { BillingControls } from "./billing-controls";
+import { VoiceSettings } from "./voice-settings";
 import { useRead, useWorkspace } from "./use-work";
 import s from "./reading-access.module.css";
 
-// Snapshot indicators stay read-only. Tool actions have their own scope review.
+// Status text has no switch affordance. Actions next to it are real controls.
 export function GrantMark({
   value,
   label,
@@ -26,7 +29,6 @@ export function GrantMark({
         {label ??
           (value === undefined ? "未核对" : value ? "已允许" : "未允许")}
       </span>
-      {value !== undefined && <i aria-hidden />}
     </span>
   );
 }
@@ -184,7 +186,7 @@ const groups = {
   research: ["读取对话记录", "仅已授权的会话来源或导出文件"],
 } as const;
 type Group = keyof typeof groups;
-type View = Group | "discovery" | "all";
+type View = Group | "discovery" | "all" | "voice" | "sending";
 
 function Snapshot({
   data,
@@ -229,6 +231,15 @@ function Snapshot({
               : description + " · 暂无来源"}
           </p>
         </div>
+        {!entries.length && !demo && (
+          <Link
+            className={s.link}
+            href="/today?view=settings&panel=sources"
+            prefetch={false}
+          >
+            选择来源 <i className={s.detail} aria-hidden />
+          </Link>
+        )}
         {!!entries.length && (
           <button
             type="button"
@@ -253,7 +264,11 @@ function Snapshot({
       </div>
     );
   };
-  const rule = (title: string, key: string, fallback: string) => {
+  const rule = (
+    title: string,
+    key: "recording" | "upload" | "api" | "metered",
+    fallback: string,
+  ) => {
     const entry = right(key);
     return (
       <div className={s.row}>
@@ -261,7 +276,39 @@ function Snapshot({
           <strong>{title}</strong>
           <p>{entry?.scope ?? fallback}</p>
         </div>
-        <GrantMark value={entry?.allowed} />
+        <GrantMark
+          value={entry?.allowed}
+          label={
+            key === "upload" && !entry?.allowed
+              ? "不会自动发送"
+              : key === "recording" && entry?.allowed
+                ? "拾知已允许"
+                : undefined
+          }
+        />
+        {key === "upload" ? (
+          <button
+            type="button"
+            className={s.link}
+            aria-haspopup="dialog"
+            onClick={() => show("sending")}
+          >
+            查看发送范围 <i className={s.detail} aria-hidden />
+          </button>
+        ) : demo ? (
+          <small>体验版只读</small>
+        ) : key === "recording" ? (
+          <button
+            type="button"
+            className={s.link}
+            aria-haspopup="dialog"
+            onClick={() => show("voice")}
+          >
+            语音输入与千问朗读 <i className={s.detail} aria-hidden />
+          </button>
+        ) : (
+          <BillingControls kind={key} changed={changed} />
+        )}
       </div>
     );
   };
@@ -287,8 +334,8 @@ function Snapshot({
         <GrantMark value={discoveryRight?.allowed} />
       </div>
       {group("research")}
-      <h2>需要再次确认的操作</h2>
-      {rule("麦克风", "recording", "此页不访问麦克风或录音。")}
+      <h2>语音、发送与费用</h2>
+      {rule("麦克风", "recording", "先核对电脑的语音输入权限。")}
       {rule("自动外发伴读内容", "upload", "未提供自动外发状态。")}
       {rule("自选 API", "api", "未提供接口状态，发送资料前仍须单独确认。")}
       {rule("按量调用", "metered", "未提供按量调用状态。")}
@@ -298,6 +345,9 @@ function Snapshot({
           <p>本人逐项核对后才能采纳。进度与截止日分开确认。</p>
         </div>
         <GrantMark label="逐项确认" />
+        <Link className={s.link} href="/today?view=projects" prefetch={false}>
+          查看在研项目 <i className={s.detail} aria-hidden />
+        </Link>
       </div>
       <p className={s.help}>
         <i className={s.gear} aria-hidden />
@@ -318,8 +368,54 @@ function Snapshot({
           刷新权限
         </button>
       </div>
+      {view === "voice" && !demo && (
+        <VoiceSettings changed={changed} close={close} />
+      )}
+      {view === "sending" && (
+        <InspectionModal
+          title="哪些内容会发送"
+          close={close}
+          action={
+            !demo && (
+              <>
+                <Link className={s.action} href="/models" prefetch={false}>
+                  选择示例材料
+                </Link>
+                <Link className={s.action} href={authorSkill} prefetch={false}>
+                  用公开需求助写 Skill
+                </Link>
+              </>
+            )
+          }
+        >
+          <strong>本机伴读只在本机查证</strong>
+          <p>
+            问题、选文、历史和录音都不会自动发给外部服务。开启接口或允许按量调用也不会改变这一点。
+          </p>
+          <strong>需要外部服务时</strong>
+          <p>
+            在「模型与授权」可手动选择虚构示例，核对发送对象、范围和费用。打开选择页不会发送材料，也不会自动读取私人资料。
+          </p>
+          <p>Skill 模型助写有独立的预览和确认，不会附加伴读记录。</p>
+        </InspectionModal>
+      )}
       {view === "discovery" && (
-        <InspectionModal title="应用发现范围" close={close}>
+        <InspectionModal
+          title="应用发现范围"
+          close={close}
+          action={
+            discovery &&
+            !demo && (
+              <Link
+                className={s.action}
+                href="/today?view=settings&panel=sources#scan-locations"
+                prefetch={false}
+              >
+                管理扫描位置
+              </Link>
+            )
+          }
+        >
           {discovery && !demo ? (
             <DiscoveryLocations allowed={discoveryRight?.allowed} />
           ) : (
@@ -346,8 +442,22 @@ function Snapshot({
           )}
         </InspectionModal>
       )}
-      {view && view !== "all" && view !== "discovery" && (
-        <InspectionModal title={groups[view][0]} close={close}>
+      {(view === "reports" || view === "progress" || view === "research") && (
+        <InspectionModal
+          title={groups[view][0]}
+          close={close}
+          action={
+            !demo && (
+              <Link
+                className={s.action}
+                href="/today?view=settings&panel=sources"
+                prefetch={false}
+              >
+                管理资料来源
+              </Link>
+            )
+          }
+        >
           <p>{groups[view][1]}。归类、允许读取和开始收件是三个独立状态。</p>
           {data.sources
             .filter((p) => p.purpose === view)

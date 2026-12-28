@@ -184,6 +184,16 @@ def seed(client, root):
     if set(candidates) != {A, B}:
         raise RuntimeError("候选项目不符合预期")
     a = candidates[A]
+    if "folder_check" in a:
+        from project_fixture import fictional_picker
+
+        for name in (A, B):
+            row = candidates[name]
+            with fictional_picker(client):
+                candidates[name] = save(
+                    f"reading/projects/{row['id']}/verify", version=row["version"]
+                )["project"]
+        a = candidates[A]
     first = save(
         "projects/" + a["id"],
         "PATCH",
@@ -191,7 +201,11 @@ def seed(client, root):
         state="active",
         progress=FIRST,
     )
-    second = save("projects", name=C, follow=True, **SECOND)
+    if "folder_check" in a:
+        with fictional_picker(client):
+            second = save("projects", name=C, follow=True, verify_folder=True, **SECOND)
+    else:
+        second = save("projects", name=C, follow=True, **SECOND)
     for kind in ("progress_file", "progress_drop"):
         load(kind, first["id"])
     items = call("GET", "library")["items"]

@@ -7,6 +7,7 @@ from itertools import zip_longest
 from app.schemas import library_ask as spec
 from app.schemas.retrieval import Retrieve
 from app.services import ask_passages, library_ask, retrieval
+from app.tools import sentence_vectors
 
 LIMIT = 6
 _WORDS = re.compile(r"[a-z0-9]+|[\u3400-\u9fff]+")
@@ -78,7 +79,39 @@ def rank_locally(ask: spec.Ask, answer: spec.Answer) -> spec.Answer:
     return answer.model_copy(update={"items": sorted(answer.items, key=relevance, reverse=True)})
 
 
-def expand(db, owner, ask: spec.Ask, answer: spec.Answer) -> spec.Answer:
+def _semantic_leads(db, owner, options, leads, capability):
+    # At most six leads per clause, for at most six clauses. Resolve the
+    # current owner and edition again before reading each exact source span.
+    rows = []
+    texts = []
+    seen = set()
+    for hit in leads:
+        _, _, key, version, start, end = hit
+        identity = (key, version, start, end)
+        if identity in seen:
+            continue
+        seen.add(identity)
+        found = library_ask._original(db, owner, key, version, options.project_id)
+        if found is None:
+            continue
+        text = found[0].body[start:end]
+        if not text.strip():
+            continue
+        rows.append(hit)
+        texts.append(text)
+    if not rows:
+        return []
+    distances = sentence_vectors.distances(capability, options.q, texts)
+    return [rows[i] for i in sorted(range(len(rows)), key=distances.__getitem__)]
+
+
+def rank_semantically(ask, answer, capability):
+    distances = sentence_vectors.distances(capability, ask.q, [item.quote for item in answer.items])
+    items = [answer.items[i] for i in sorted(range(len(answer.items)), key=distances.__getitem__)]
+    return answer.model_copy(update={"items": items})
+
+
+def expand(db, owner, ask: spec.Ask, answer: spec.Answer, *, vectors=None) -> spec.Answer:
     """Build a review slate from _answer in its original read snapshot."""
     options = Retrieve(q=ask.q, project_id=ask.project_id, limit=16)
     if answer.status == "clarify" and retrieval.retrieve(db, owner, options).choices:
@@ -87,7 +120,10 @@ def expand(db, owner, ask: spec.Ask, answer: spec.Answer) -> spec.Answer:
 
     items = list(answer.items)
     if len(items) < LIMIT:
-        for _, _, key, version, start, end in _leads(db, owner, options, items):
+        leads = _leads(db, owner, options, items)
+        if vectors is not None:
+            leads = _semantic_leads(db, owner, options, leads, vectors)
+        for _, _, key, version, start, end in leads:
             if _overlaps(items, key, start, end):
                 continue
             found = library_ask._original(db, owner, key, version, ask.project_id)

@@ -180,6 +180,7 @@ def decide(db, owner, key, data, now):
         # A stopped project retains its owner decision. Following it again never
         # restarts any source or reopens a finished project.
         if data.following:
+            projects.require_folder(db, owner, key)
             row.state = "completed" if flags["recorded_status"] == "finished" else "active"
         else:
             row.state = "paused"
@@ -189,6 +190,8 @@ def decide(db, owner, key, data, now):
     elif data.action == "status":
         if data.status == flags["recorded_status"]:
             raise conflict()
+        if data.status != "finished":
+            projects.require_folder(db, owner, key)
         row.state = "completed" if data.status == "finished" else "active"
         _save_decision(db, row, previous, "status_" + data.status)
     else:

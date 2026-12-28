@@ -149,7 +149,14 @@ export function NightMode({
 
 // Lookup is always available without a model. It has its own empty input,
 // so a question or transcript cannot silently become a feed filter.
-export function VoiceLookup({ lookup }: { lookup: (term: string) => void }) {
+type Choices = { index: number; title: string; open: () => void }[];
+export function VoiceLookup({
+  lookup,
+  choices,
+}: {
+  lookup: (term: string) => void;
+  choices?: Choices;
+}) {
   const [open, show] = useState(false);
   return (
     <>
@@ -161,7 +168,13 @@ export function VoiceLookup({ lookup }: { lookup: (term: string) => void }) {
       >
         <i aria-hidden className="ri ri-voice" />
       </button>
-      {open && <LookupSheet lookup={lookup} close={() => show(false)} />}
+      {open && (
+        <LookupSheet
+          choices={choices}
+          lookup={lookup}
+          close={() => show(false)}
+        />
+      )}
     </>
   );
 }
@@ -169,15 +182,45 @@ export function VoiceLookup({ lookup }: { lookup: (term: string) => void }) {
 export function LookupSheet({
   lookup,
   close,
+  choices,
 }: {
+  choices?: Choices;
   lookup: (term: string) => void;
   close: () => void;
 }) {
   const [term, set] = useState("");
   return (
     <Modal title="语音助手" onClose={close} variant="room-sheet">
+      {!!choices?.length && (
+        <>
+          <p className="room-hint">
+            选择当前列表中的一条已授权原文开始伴读。选中后不会自动录音。
+          </p>
+          <div className="room-voice-pick">
+            {choices.map((choice) => (
+              <button
+                key={choice.index}
+                type="button"
+                onClick={() => {
+                  close();
+                  choice.open();
+                }}
+              >
+                <strong>{choice.index + 1}.</strong> {choice.title}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       <p className="room-hint">
-        这里仅作只读查找。不会录音、调用模型或发送你的输入。
+        {choices?.length ? (
+          "也可以在已加载内容中直接查找，查找词不会发送。"
+        ) : (
+          <>
+            {choices && "当前列表没有已授权原文。"}
+            这里仅作只读查找。不会录音、调用模型或发送你的输入。
+          </>
+        )}
       </p>
       <label className="room-prompt">
         查找已加载的内容

@@ -12,6 +12,7 @@ from app.models.insights import Article, ArticleOrigin, Bookmark
 from app.models.library import Entry, Origin, Project
 from app.schemas.home import Agenda, Assessment, Factor, Finding, Home, Story
 from app.schemas.organizer import Verdict
+from app.schemas.reading_feed import ProjectSignal
 from app.services import briefs, library, news, preferences, quality, research_visibility
 from app.services.organizer import current_notes
 from app.services.research import (
@@ -140,6 +141,71 @@ def project_match(projects, saved, text, topic):
         if terms:
             return project.name, "「" + project.name + "」正在关注“" + terms[0] + "”"
     return "", "没有匹配到已跟进项目的主题或本人关联"
+
+
+def project_signals(db, owner, items, articles, bookmarks):
+    """One local lookup per visible daily page, without model text or pending project changes."""
+    if not items:
+        return {}
+    fields = ("name", "next_step", "stage")
+    active = {
+        p.id: (p.name, [normalized(getattr(p, k)) for k in fields])
+        for p in db.execute(
+            select(Project.id, Project.name, Project.stage, Project.next_step)
+            .where(Project.owner_id == owner, Project.state == "active")
+            .order_by(Project.name, Project.id)
+        )
+    }
+    if not active:
+        return {}
+    result = {}
+    for item in items:
+        mark = bookmarks.get(item.id)
+        saved_version = mark.version if mark else 0
+        if mark and mark.project_id:
+            # Never offer to replace an existing link, including a paused project.
+            if mark.project_id in active:
+                result[item.key] = ProjectSignal(
+                    project_id=mark.project_id,
+                    name=active[mark.project_id][0],
+                    basis="linked",
+                    term="",
+                    saved_version=saved_version,
+                )
+            continue
+        article = articles[item.key]
+        original = item.daily_original
+        text = normalized(" ".join((article.title, article.excerpt, original.text if original else "")))
+        # Show only words actually shared with the public source. A stored
+        # topic, a private correction or an AI inference cannot create a hit.
+        terms = [
+            term
+            for term in (item.topic, *TOPIC_WORDS, "语音", "无障碍", "竞品分析", "可用性")
+            if len(term) >= 2 and normalized(term) in text
+        ]
+        best = None
+        for pid, (name, values) in active.items():
+            title = values[0]
+            if (
+                len(title) >= 2
+                and not title.isdecimal()
+                and title in text
+                and re.search(r"(?<![a-z0-9])" + re.escape(title) + r"(?![a-z0-9])", text)
+            ):
+                best = (pid, name, "name", name)
+                break
+            for term in terms:
+                hit = next(
+                    (k for k, v in zip(fields, values, strict=True) if normalized(term) in v), None
+                )
+                if hit and (best is None or len(term) > len(best[3])):
+                    best = (pid, name, hit, term)
+        if best:
+            pid, name, basis, term = best
+            result[item.key] = ProjectSignal(
+                project_id=pid, name=name, basis=basis, term=term, saved_version=saved_version
+            )
+    return result
 
 
 def evaluate(story, projects, options, now, note, policy=POLICY):

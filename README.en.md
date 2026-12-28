@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="#quick-start"><img src="docs/showcase/mac.png" width="90" alt="Local on macOS"></a>
-  <a href="CHANGELOG.md"><img src="docs/showcase/version.png" width="92" alt="RC10 source"></a>
+  <a href="CHANGELOG.md"><img src="docs/showcase/source-version.svg" width="92" alt="RC12 source"></a>
   <a href="LICENSE"><img src="docs/showcase/mit.png" width="84" alt="MIT license"></a>
 </p>
 
@@ -61,7 +61,7 @@ In 今日阅读 (Today), open **弦音 2.0 · 转写延迟**. Scroll down to 原
 <details>
 <summary><strong>Using a ZIP file or an older release?</strong></summary>
 
-Extract the [main branch ZIP](https://github.com/zhiqin177/shizhi/archive/refs/heads/main.zip) into an empty directory. Open a terminal in the folder containing `frontend`, `backend` and `scripts`, then begin at the `uv sync` line. This page shows the RC10 source. The [v2.0.0 release](https://github.com/zhiqin177/shizhi/releases/tag/v2.0.0) retains the earlier interface.
+Extract the [main branch ZIP](https://github.com/zhiqin177/shizhi/archive/refs/heads/main.zip) into an empty directory. Open a terminal in the folder containing `frontend`, `backend` and `scripts`, then begin at the `uv sync` line. This page shows the RC12 source. The [v2.0.0 release](https://github.com/zhiqin177/shizhi/releases/tag/v2.0.0) retains the earlier interface.
 
 </details>
 
@@ -84,6 +84,12 @@ In 设置 → 手机与设备 (Settings → Phones and devices), choose what eac
 
 未提供 (not provided) means the phone did not receive that field. A deadline may still exist on the Mac. You can withdraw an item or revoke a device. [Access and withdrawal guide in Chinese](docs/guide.md#手机授权)
 
+## From a quote to a project
+
+Select public items in Today and review the excerpts before requesting a digest. In the reader, select a passage to check the evidence locally. You can then review the exact question, quotations and service before requesting a model explanation.
+
+Choose the project's own source folder when you start tracking it. Shizhi checks file names, types and sizes without reading source code. A PRD is optional. To hand off a Skill, review a draft, choose an authorized local receiver and review each returned item.
+
 ## Use your own library
 
 **[Back up existing data and check the upgrade steps](docs/guide.md#升级与回退) first.** Startup may migrate the database. After setup, quit the demo and run this command from the project root.
@@ -94,7 +100,8 @@ backend/.venv/bin/python scripts/launch.py --auto-port
 
 - **Collect.** Choose a file or dedicated folder in Settings → Sources. Protect your system account, backups, local data in `data/` and configuration in `backend/.env`.
 - **Read.** Search the library for reports and research questions. Continue from saved items or history. Local reading, search and Skill templates work without a model key.
-- **Review access.** Reading a source and sending material to a service require separate decisions. Check the destination, text and potential charges first. The desktop voice demo uses example text and does not record audio. [Settings explained in Chinese](docs/guide.md#权限页能改什么)
+- **Ask by voice.** Record up to 20 seconds, review the transcript and decide whether to ask. The desktop supports local speech and optional Qwen transcription and read-aloud. [Voice setup in Chinese](docs/guide.md#电脑语音)
+- **Review access.** Approve reading, sending and metered usage separately. Saving a quote or note does not send it to a model. [Settings explained in Chinese](docs/guide.md#权限页能改什么)
 
 <details>
 <summary><strong>Development and verification</strong></summary>
@@ -105,6 +112,8 @@ The desktop uses Next.js and React. Vite builds the separate phone reader. FastA
 (cd backend && .venv/bin/python -B -m pytest -q)
 (cd frontend && npm run typecheck && npm run lint)
 backend/.venv/bin/python -IB scripts/check_device_integration_api.py
+backend/.venv/bin/python -IB scripts/check_voice_settings_api.py
+node --test scripts/test_qwen_voice.mjs
 ```
 
 These checks use temporary databases and fictional content. Live providers, audio input and pairing a physical phone across networks require separate verification. [Full checks and scope](docs/guide.md#开发验证)

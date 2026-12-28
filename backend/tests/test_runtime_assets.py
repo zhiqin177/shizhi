@@ -21,6 +21,9 @@ ASSETS = {
     "tools/providers.py": ("services/prompts/summary.v1.txt",),
     "tools/companion_flash.py": ("tools/companion_flash.yml", "tools/companion_flash.mjs"),
     "tools/figure_text.py": ("tools/figure_text.m",),
+    "tools/voice.py": ("tools/voice.swift",),
+    "tools/qwen_voice.py": ("tools/qwen_voice.mjs",),
+    "tools/sentence_vectors.py": ("tools/sentence_vectors.m",),
 }
 ROOT = Path(__file__).resolve().parents[2]
 

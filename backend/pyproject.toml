@@ -1,6 +1,6 @@
 [project]
 name = "shizhi-local"
-version = "2.0.0+rc10"
+version = "2.0.0+rc12"
 description = "拾知 · 本机个人助手"
 requires-python = ">=3.12,<3.13"
 dependencies = [

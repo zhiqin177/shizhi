@@ -1,0 +1,126 @@
+.toolbar,
+.hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  color: var(--caption);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.toolbar {
+  padding: 9px var(--reader-inset);
+  background: var(--surface);
+  border-bottom: 1px solid var(--rule);
+}
+.toolbar[data-choosing="true"] {
+  position: sticky;
+  top: 44px;
+  z-index: 1;
+}
+.toolbar small {
+  width: 100%;
+  font-size: 13px;
+}
+.toolbar > span {
+  flex: 1 1 12em;
+}
+.toolbar[data-choosing="true"] > span {
+  flex-basis: auto;
+}
+.toolbar button,
+.hint button,
+.link,
+.review a {
+  font-size: 14px;
+  font-weight: 600;
+  padding: 5px 0;
+  color: var(--pine);
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.toolbar .main {
+  background: var(--leaf);
+  padding: 6px 12px;
+  border-radius: 9px;
+}
+.toolbar .main:hover {
+  color: var(--page);
+  background: var(--pine);
+}
+.toolbar button:disabled,
+.hint button:disabled {
+  opacity: 0.55;
+}
+.checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  color: var(--deep);
+  font-size: 14px;
+  cursor: pointer;
+}
+.checkbox input {
+  margin: 0;
+  flex: 0 0 17px;
+  height: 17px;
+  accent-color: var(--pine);
+}
+.review {
+  overflow-wrap: anywhere;
+}
+.review section {
+  border-top: 1px solid var(--rule);
+  margin: 12px 0;
+  padding-block: 12px 4px;
+}
+.review section h3,
+.review section h4,
+.review section p,
+.summary p {
+  margin: 4px 0 7px;
+}
+.review section blockquote {
+  margin: 8px 0;
+  padding: 8px 12px;
+  background: var(--soft);
+  border-inline-start: 3px solid var(--pine);
+  color: var(--ink);
+}
+.hint {
+  padding: 5px 12px;
+  background: var(--soft);
+  border-radius: 8px;
+}
+.hint span {
+  flex: 1 1 16em;
+  color: var(--muted);
+}
+.hint button {
+  max-width: 100%;
+}
+.review [role="alert"],
+.toolbar [role="alert"],
+.hint [role="alert"] {
+  color: var(--warning);
+}
+.review summary,
+.summary summary {
+  color: var(--pine);
+  font-weight: 500;
+  font-size: 14px;
+  cursor: pointer;
+}
+@media (max-width: 560px) {
+  .toolbar {
+    gap: 4px 12px;
+  }
+  .toolbar[data-choosing="false"] > span {
+    order: 1;
+    flex-basis: 100%;
+  }
+  .toolbar[data-choosing="false"] > button:last-of-type {
+    margin-inline-start: auto;
+  }
+}

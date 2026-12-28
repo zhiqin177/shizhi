@@ -2,12 +2,13 @@
 
 from typing import Annotated, Literal
 
-from pydantic import StrictBool, StringConstraints
+from pydantic import Field, StrictBool, StringConstraints, field_validator
 
 from app.schemas.contracts import Model
 from app.schemas.library import Consent, Decision, Identifier, Version
 from app.schemas.library_ask import Answer, Question
-from app.schemas.skill_tasks import SkillView
+from app.schemas.skill_receiving import Delivery as Delivery
+from app.schemas.skill_tasks import SkillView, TaskTarget
 
 Key = Annotated[str, StringConstraints(min_length=1, max_length=40, pattern="^[a-z-]+$")]
 PLAIN = r"^[^\x00-\x1f\x7f<>\u2028\u2029]+$"
@@ -90,6 +91,48 @@ class SkillDraftCatalog(Model):
     model_authoring: AuthoringOption | None = None
 
 
+class BuiltinRecall(Decision):
+    skill: Literal["research-recall"]
+    question: Question
+
+
+class BuiltinAnswer(Model):
+    schema_version: Literal["skill.builtin.recall.v1"] = "skill.builtin.recall.v1"
+    skill: Literal["research-recall"]
+    version: Version
+    sent: Literal[False] = False
+    answer: Answer
+
+
+PublicSkill = Literal["model-evaluation", "ai-products", "pm-practice", "open-technology"]
+
+
+class PublicPreview(Decision):
+    skill: PublicSkill
+    subject: Annotated[str, StringConstraints(min_length=1, max_length=140, pattern=PLAIN)]
+    public_only: StrictBool
+
+
+class ProjectPreview(Decision):
+    skill: Literal["project-progress"]
+    project_id: Identifier
+    project_version: Version
+
+
+BuiltinPreviewRequest = Annotated[PublicPreview | ProjectPreview, Field(discriminator="skill")]
+
+
+class BuiltinPreview(Scope):
+    schema_version: Literal["skill.builtin.preview.v1"] = "skill.builtin.preview.v1"
+    skill: PublicSkill | Literal["project-progress"]
+    version: Version
+    subject: str | None = None
+    project_id: Identifier | None = None
+    project_version: Version | None = None
+    instruction: str
+    sent: Literal[False] = False
+
+
 class SkillLocalRecall(Decision):
     skill_version: Version
     question: Question
@@ -114,3 +157,21 @@ class SkillDraftPreview(Scope):
     version: Version
     instruction: str
     sent: Literal[False] = False
+
+
+class DeliveryDraft(Decision):
+    """The browser selects an installed route. All prose comes from the saved row."""
+
+    skill_version: Version
+    role: Literal["specialist", "orca"]
+    target: TaskTarget
+    public_only: StrictBool
+    project_id: Identifier | None = None
+    project_version: Version | None = None
+
+    @field_validator("role", "target", "project_id", mode="before")
+    @classmethod
+    def exact_address(cls, value):
+        if isinstance(value, str) and value != value.strip():
+            raise ValueError("exact recipient required")
+        return value

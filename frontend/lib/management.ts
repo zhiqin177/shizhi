@@ -1,5 +1,6 @@
 import { projectAllowed } from "./project-routes";
 import { readingAllowed } from "./reading-routes";
+import { homeAllowed } from "./organize-routes";
 
 const key = /^[0-9a-f]{32}$/;
 const searchFields: Record<string, (s: string) => boolean> = {
@@ -33,6 +34,7 @@ const routes: Record<string, RegExp[]> = {
   ],
   PUT: [
     /^discovery\/scan$/,
+    /^discovery\/locations$/,
     /^settings\/api$/,
     /^library\/[a-f0-9]{32}\/(?:group|project)$/,
   ],
@@ -47,6 +49,7 @@ export function managementAllowed(
 ) {
   if (
     readingAllowed(name, method, search) ||
+    homeAllowed(name, method, search) ||
     projectAllowed(name, method, search)
   )
     return true;
@@ -80,16 +83,40 @@ export function bodyLimit(name: string, method: string) {
   if (method === "PATCH" && /^library\/[a-f0-9]{32}$/.test(name))
     return 1_500_000;
   if (method === "PUT" && /^bookmarks\/[a-f0-9]{32}$/.test(name)) return 24_576;
+  if (
+    method === "POST" &&
+    (name === "reading/voice/transcribe" ||
+      name === "reading/voice/qwen/preview")
+  )
+    return 854_000;
   return 8192;
 }
 
-export function deadline(name: string) {
+export function deadline(name: string, method = "GET") {
+  if (
+    (method === "POST" && name === "projects") ||
+    /^reading\/projects\/[0-9a-f]{32}\/verify$/.test(name)
+  )
+    return 125_000;
+  if (name === "reading/voice/qwen/confirm") return 55_000;
   if (name === "sources/pick") return 125_000;
+  // Compiling the bundled local Speech helper can take 40 seconds on a cold Mac.
+  if (name === "reading/voice/check") return 52_000;
+  if (name === "reading/voice/transcribe") return 67_000;
   // Optional 13s capability check plus a 22s local recognition budget.
   if (/^reading\/pins\/[a-f0-9]{32}\/figures\/[a-f0-9]{32}\/text$/.test(name))
     return 40_000;
-  if (name === "settings/models" || name === "settings/models/vision")
-    return 16_000;
+  // Capabilities are checked before the writer lock. Reading may include
+  // both a semantic supplement and a separate ranking of the final evidence.
+  if (name === "settings/models") return 27_000;
+  if (/^settings\/models\/(?:retrieval|rerank)$/.test(name)) return 13_000;
+  if (
+    name === "library/ask" ||
+    name === "reading/companion/model/preview" ||
+    /^settings\/skills\/(?:builtin|[0-9a-f]{32})\/recall$/.test(name)
+  )
+    return 56_000;
+  if (name === "settings/models/vision") return 16_000;
   if (name === "providers/check" || name === "library/import") return 45_000;
   return 9_000;
 }
