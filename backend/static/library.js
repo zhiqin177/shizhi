@@ -3,8 +3,8 @@
 const Workspace = (() => {
   const titles = {news:"资讯与方法",methods:"产品方法",saved:"知识库收藏",preferences:"阅读偏好",briefs:"每日简报",library:"资料库", projects:"项目跟进", sources:"来源管理", models:"模型接入"};
   const formats = {question:"研究问答", competitor:"竞品分析", investigation:"项目调研", report:"其他报告"};
-  const origins = {grok_daily:"Grok Bot 日报",orca:"Orca", grok:"Grok Bot", reports:"报告收件箱", manual:"手动导入"};
-  const sourceNames = {grok_file:"Grok Bot 日报文件",grok_folder:"Grok Bot 日报文件夹",grok_daily:"Grok Bot 本机日报缓存",orca:"Orca 本机历史", grok:"Grok Bot 本机缓存", orca_export:"Orca 导出文件",
+  const origins = {grok_daily:"每日资讯",orca:"Orca", grok:"Grok Bot", reports:"报告收件箱", manual:"手动导入"};
+  const sourceNames = {grok_file:"日报文件",grok_folder:"日报文件夹",grok_daily:"Grok Bot 本机日报缓存",orca:"Orca 本机历史", grok:"Grok Bot 本机缓存", orca_export:"Orca 导出文件",
     grok_export:"Grok Bot 导出文件", reports:"报告收件箱", progress_file:"指定进度文件", progress_drop:"进度投递目录"};
   const fieldNames = {stage:"当前阶段", next_step:"下一步", due:"截止日", risk:"风险"};
   const phases = {active:"跟进中", candidate:"候选", paused:"已暂停", completed:"已完成"};
@@ -593,9 +593,9 @@ const Workspace = (() => {
 
   const dailySource=kind=>["grok_daily","grok_file","grok_folder"].includes(kind);
   const descriptions={
-    grok_file:"只查看选中的 Grok Bot 本地日报文件。支持 Markdown、TXT、JSON 和 JSONL。可用固定文件名每天覆盖。",
-    grok_folder:"只检查专用文件夹第一层的 Markdown、TXT 和 JSON 类文件。请让 Grok Bot 在日报标题写明日期和「每日资讯」。",
-    grok_daily:"检查 Grok Bot 本地对话缓存中可识别的完整日报。会在本机筛选缓存中的消息，只收日报。若只想读取一个文件，请选「Grok Bot 日报文件」。",
+    grok_file:"只查看选中的本地日报文件。支持 Markdown、TXT、JSON 和 JSONL。可用固定文件名每天覆盖。",
+    grok_folder:"只检查专用文件夹第一层的 Markdown、TXT 和 JSON 类文件。请在日报标题写明日期和「每日资讯」。",
+    grok_daily:"检查 Grok Bot 本地对话缓存中可识别的完整日报。会在本机筛选缓存中的消息，只收日报。若只想读取一个文件，请选「日报文件」。",
     orca:"读取这台 Mac 上已建立索引的历史会话，筛选研究问答。未建索引、截断和无法配对的记录可能缺失。",
     grok:"读取这台 Mac 上可识别的对话缓存，按请求编号配对。云端历史和未缓存内容不在读取范围内。",
     orca_export:"只读你选择的 JSON 或 JSONL 文件。每条消息应有会话、角色、时间、正文，建议提供请求编号。",
@@ -752,7 +752,7 @@ const Workspace = (() => {
     for (const row of [...rows].sort((a,b)=>Number(dailySource(b.kind))-Number(dailySource(a.kind)))) main.append(sourceCard(row));
     const add=group("panel source-options",element("h2","添加来源"));
     if(demonstration) add.append(text("体验期间只使用示例，不能增加真实来源。","hint"));
-    for(const [title,choices] of [["每日 09:00 · Grok Bot",["grok_file","grok_folder","grok_daily"]],["本机研究",["orca","grok"]],["手动导出",["orca_export","grok_export"]],
+    for(const [title,choices] of [["每日 09:00 · 本地日报",["grok_file","grok_folder","grok_daily"]],["本机研究",["orca","grok"]],["手动导出",["orca_export","grok_export"]],
         ["Orca 项目与报告",["progress_file","progress_drop","reports"]]]){
       add.append(section(title));
       for (const kind of choices) {

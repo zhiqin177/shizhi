@@ -1,94 +1,74 @@
 <h1 align="center">
-  <img src="frontend/public/icon.svg" width="60" alt=""><br>
+  <img src="frontend/components/daily-reading/art/brand.svg" width="52" alt=""><br>
   Shizhi · 拾知
 </h1>
 
+<p align="center"><strong>A local reading and research workspace for product managers</strong></p>
+<p align="center">Read the news one item at a time, check a claim against its source and decide what changes in your project.</p>
 <p align="center">
-  <strong>A local research workspace for product managers</strong><br>
-  Read a report, trace a claim to the sentence behind it, and decide what changes in your project.
-</p>
-
-<p align="center">
-  <a href="#quick-start"><strong>Install &amp; try</strong></a> ·
-  <a href="#preview-the-phone-reader">Phone preview</a> ·
+  <a href="#quick-start"><strong>Try the demo</strong></a> ·
   <a href="docs/guide.md">Guide in Chinese</a> ·
-  <a href="https://github.com/zhiqin177/shizhi/releases/tag/v2.0.0">V2.0 release</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
   <a href="README.md">中文</a>
 </p>
 
-![The desktop shows today's deadlines, proposed changes, a noon briefing and a reading list](docs/images/desktop.png)
+![The desktop feed shows individual stories with sources, test conditions and a reading companion](docs/images/daily-reading.png)
 
-**V2.0** connects continuous reading, evidence lookup and project review. The Mac keeps the originals and edit history. Each paired phone gets a read-only view of what you approve for that device. The interface and sample materials are in Chinese. All screenshots use fictional data.
+**A review reports a first-character latency of 220 ms. Would that hold on a train?** The fictional review above covers twelve recordings made in a quiet room. Shizhi keeps those conditions alongside the result and lets you trace the item back to the full bulletin.
+
+| Task | Where to look |
+| --- | --- |
+| Catch up | **Today** presents each item separately. Filter by topic, search and move between articles in the same set. Missing originals and summaries are labeled. |
+| Check a claim | **Library** keeps the report, source and surrounding text. A research question can remain useful even when its answer is missing. |
+| Save evidence | **Notes** keeps a quote with your own comment. Jump back to the passage, or resume from saved items and history. |
+| Review a project | **Projects** shows stage, next step, deadline and last update. Review the evidence behind a suggestion before accepting it. |
+| Read on a phone | **Devices** controls access per device. New devices start with public headlines, excerpts and available source details. Full news text, research summaries, project progress and deadlines require additional approval. |
+
+<details>
+<summary><strong>See the project list</strong></summary>
+
+![Three fictional projects showing stages, next steps, dates and pending reviews](docs/images/projects.png)
+
+All stories, projects and measurements shown here are fictional.
+
+</details>
 
 ## Quick start
 
-For one user on macOS. Install Git, [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Node.js 26](https://nodejs.org/en/download) with npm. uv can install Python 3.12. The first dependency install requires internet access. No model account or API key is needed for the demos.
+The `main` branch contains the **RC10 source**. The interface is in Chinese. Use a single-user Mac with Git, [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Node.js 26 or later](https://nodejs.org/en/download) with npm. Initial dependency setup needs an internet connection. The demo requires no model key.
 
 ```sh
-git clone --branch v2.0.0 --depth 1 https://github.com/zhiqin177/shizhi.git shizhi-2.0.0
-cd shizhi-2.0.0
+git clone --depth 1 --branch main https://github.com/zhiqin177/shizhi.git shizhi
+cd shizhi
 uv sync --directory backend --locked --python 3.12
 (cd frontend && npm ci --no-audit --no-fund && NEXT_TELEMETRY_DISABLED=1 npm run build)
 backend/.venv/bin/python scripts/demo_today.py
 ```
 
-For the [V2.0 source ZIP](https://github.com/zhiqin177/shizhi/archive/refs/tags/v2.0.0.zip), unzip it, open a terminal in the extracted directory and start at `uv sync`. Keep the terminal open. Press Enter to reopen the desktop or `Ctrl+C` to stop. A normal exit removes the temporary demo library.
+Alternatively, [download the current branch](https://github.com/zhiqin177/shizhi/archive/refs/heads/main.zip), extract it to an empty folder and start with `uv sync`. The [v2.0.0 release](https://github.com/zhiqin177/shizhi/releases/tag/v2.0.0) still contains the older interface.
 
-**Prefer a lighter trial?** After `uv sync`, run `backend/.venv/bin/python scripts/demo_organizer.py --port 0`. This standalone briefing shows source excerpts and simulated collection schedules without Node.js.
-
-## Check a claim against its source
-
-Does a 220 ms latency figure tell us how well a speech model works on a subway? Open **连续阅读** (Reading), enter `首字延迟` under **跨资料查证** (Search sources), and choose **查找原句**. Open the independent test of 弦音 2.0. The figure comes from twelve recordings in a quiet room. A report of missed names on the subway is a separate observation.
-
-In a personal workspace, highlight a sentence to bookmark it, add a note or ask a question about the passage. Follow-up questions and saved citations lead back to the source. You can paste a reviewed transcript. This page does not open the microphone.
-
-![Highlighted source sentence with saved notes and a follow-up question in the reading panel](docs/images/reading.png)
-
-## Review a deadline on its own
-
-In **今日** (Today), open **复核 12 段录音的说话人标签** and select **核对进度与历史**. Compare the current deadline of December 25 with the proposed date of December 27. **采纳期限** accepts the deadline and keeps the existing next step. **稍后处理** leaves the decision open.
-
-![Project status and a proposal to move a deadline from December 25 to December 27](docs/images/plan.png)
-
-## Preview the phone reader
-
-Stop the previous demo and run `backend/.venv/bin/python scripts/demo_journal.py`. Open **手机访问** (Phone access), generate a pairing QR code, and choose **打开手机预览**. Enter the six digits shown in the second window on the desktop and confirm pairing. Both windows run locally.
-
-| Continuous reading | Approved projects | Evening briefing |
-| :---: | :---: | :---: |
-| ![Read by category on a phone](docs/images/phone-feed.png) | ![Project updates with separately approved due dates](docs/images/phone-projects.png) | ![Evening edition with links to past issues](docs/images/phone-brief.png) |
-
-New devices start with public news only. **项目进度** (Projects) starts empty. To share research or project updates, enable the category under **可见内容** for that device, then review each summary. Due dates need separate approval. Phone search covers loaded items. Load earlier items to expand the search.
+Look for **弦音 2.0 · 转写延迟** in the feed and check the last line for the limits of the test. Open **在研项目** to see the next step for **语音笔记**. Keep the terminal open. Press Enter to reopen the desktop or Ctrl+C to stop. The fictional library is temporary. Some writes and external services are disabled.
 
 ## Use your own library
 
-```sh
-backend/.venv/bin/python scripts/launch.py --auto-port
-```
+**Upgrading an existing installation?** Stop the old instance and back up the entire library, configuration and matching program together before opening it. A new version may migrate the database. Restore a compatible backup for rollback and keep phone access disabled while checking for revoked permissions or sessions. See the [upgrade guide](docs/guide.md#升级与回退).
 
-A fresh installation opens an empty library. In **知识库** (Library), choose **导入报告** to import a Markdown test document. Search for a phrase and open the cited passage. Under **资料来源** (Sources), classifying an app, granting read access and enabling collection are separate decisions.
+Start a personal workspace from the repository root with `backend/.venv/bin/python scripts/launch.py --auto-port`.
 
-<details>
-<summary>Sources and library screenshots</summary>
+- The default locations are `data/` and `backend/.env`. Protect your OS account and backups. Never commit private content or credentials.
+- Reading a local source and sending text to a provider require separate decisions. Skill drafting supports a local template. Optional model requests may incur charges.
+- A real phone needs a secure reader endpoint and pairing. On supported browsers, an available on-device model can answer questions about an approved item or transcribe a selected short recording. Check the transcript before submitting it. Text search remains available without a model.
 
-![Source controls for app classification, locations and scanning](docs/images/sources.png)
+## Development and verification
 
-![Filter the local library by query, source and category](docs/images/library.png)
-
-</details>
-
-- Protect `data/` and `backend/.env`. They contain local data, the invitation and optional model settings, stored as ordinary files. **Upgrading from V1?** Stop V1, back up both paths and try V2 in a separate checkout. Copy your backups into the matching paths before the first personal launch. Keep the originals offline. Never share a used working directory.
-- Reading and local source lookup work without a paid model. External account checks and sending approved material may contact a provider and incur charges. Review the destination and contents first.
-- This is a source release. Remote phone access requires a trusted HTTPS reader endpoint. Keep the management service on loopback. The release checks used local browsers. A physical phone on a separate network was outside their scope.
-
-## Development and tests
-
-The desktop uses FastAPI, SQLite, Next.js and React. Vite builds the independent phone reader. Run from the repository root after installation and build.
+The desktop uses Next.js and React. Vite builds the separate phone reader. FastAPI and SQLite handle local data and permissions. Run these checks after setup.
 
 ```sh
-(cd backend && .venv/bin/ruff check app alembic reading_trial workspace_trial tests && .venv/bin/python -m pytest -q)
+(cd backend && .venv/bin/python -B -m pytest -q)
 (cd frontend && npm run typecheck && npm run lint)
-backend/.venv/bin/python -B scripts/check_page_contracts.py --full
+backend/.venv/bin/python -IB scripts/check_device_integration_api.py
 ```
 
-[Full test procedure in Chinese](docs/guide.md#开发验证) · [Changelog](CHANGELOG.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [MIT license](LICENSE)
+The offline checks use temporary data and substitutes for external services. They do not establish live provider or physical device compatibility.
+
+[Third-party notices](THIRD_PARTY_NOTICES.md) · [MIT license](LICENSE)

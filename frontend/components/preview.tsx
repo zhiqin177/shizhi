@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { ArrowLeft, CaretLeft, CaretRight } from "./icons";
+import { adjacent } from "./desktop-reader/sequence";
 import { EntryInfo } from "./reading";
 import { useWorkspace } from "./use-work";
 
@@ -7,6 +8,9 @@ import { useWorkspace } from "./use-work";
 // the bodies of its neighbours. A keyed reader also clears stale text at once.
 export function Preview({
   ids,
+  titles,
+  offset = 0,
+  total = ids.length,
   id,
   term = "",
   select,
@@ -14,6 +18,9 @@ export function Preview({
   label = "返回结果",
 }: {
   ids: string[];
+  titles?: string[];
+  offset?: number;
+  total?: number;
   term?: string;
   id: string;
   select: (id: string) => void;
@@ -45,7 +52,7 @@ export function Preview({
         {ids.length > 1 && position >= 0 && (
           <>
             <span role="status">
-              第 {position + 1} / {ids.length} 条
+              第 {offset + position + 1} / {total} 条
             </span>
             <button
               type="button"
@@ -70,7 +77,14 @@ export function Preview({
           </>
         )}
       </div>
-      <EntryInfo term={term} key={id} id={id} authLost={deny} />
+      <EntryInfo
+        term={term}
+        key={id}
+        id={id}
+        authLost={deny}
+        back={back}
+        sequence={titles && adjacent(titles, position, (i) => select(ids[i]), back)}
+      />
     </>
   );
 }

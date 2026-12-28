@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { NewsReceipt } from "./news-receipt";
+import { RecordReader } from "./desktop-reader/catalogue";
 import Link from "next/link";
 import {
   type Entry,
@@ -17,9 +19,24 @@ import {
 import { ReadError } from "@/lib/client";
 import { labels, originNames, stamp } from "@/lib/today";
 import { answerGap } from "@/lib/library";
-import { ActionError, Confirm, Heading, ReadState, Result, Workspace } from "./work";
+import { readableTitle, readingTags } from "@/lib/readable";
+import { CollectedTitle, ReportMarkdown } from "./report-markdown";
+import {
+  ActionError,
+  Confirm,
+  Heading,
+  ReadState,
+  Result,
+  Workspace,
+} from "./work";
 import { useAction, useRead } from "./use-work";
-import { EditEntry, GroupEntry, patchEntry, reasons, Revision } from "./entry-forms";
+import {
+  EditEntry,
+  GroupEntry,
+  patchEntry,
+  reasons,
+  Revision,
+} from "./entry-forms";
 import {
   BookmarkSimple,
   CaretRight,
@@ -32,11 +49,13 @@ import {
 
 type Operation = "edit" | "group" | "detach" | "delete" | "link" | "unlink";
 function Related({ id }: { id: string }) {
-  const { data, error, reload } = useRead(id, (s) => byId("library", id, entry, s));
+  const { data, error, reload } = useRead(id, (s) =>
+    byId("library", id, entry, s),
+  );
   if (!data) return <ReadState error={error} reload={reload} />;
   return (
     <Link prefetch={false} className="desk-cta" href={"/library/" + id}>
-      {data.title} <CaretRight />
+      {readableTitle(data.title, data.excerpt)} <CaretRight />
     </Link>
   );
 }
@@ -94,27 +113,38 @@ function VersionHistory({
       {(before || page?.has_earlier) && (
         <div className="work-actions">
           {before && (
-            <button className="text-link" onClick={() => set(boundaries.slice(0, -1))}>
+            <button
+              className="text-link"
+              onClick={() => set(boundaries.slice(0, -1))}
+            >
               较新记录
             </button>
           )}
           {page && <span className="quiet">第 {boundaries.length + 1} 批</span>}
           {page?.has_earlier && last && (
-            <button className="text-link" onClick={() => set([...boundaries, last.id])}>
+            <button
+              className="text-link"
+              onClick={() => set([...boundaries, last.id])}
+            >
               更早记录
             </button>
           )}
         </div>
       )}
       {!page ? (
-        <ReadState error={error} reload={error?.code === "stale" || error?.status === 404 ? refresh : reload} />
+        <ReadState
+          error={error}
+          reload={
+            error?.code === "stale" || error?.status === 404 ? refresh : reload
+          }
+        />
       ) : page.versions.length ? (
         <div className="editions">
           {page.versions.map((v) => (
             <button key={v.id} onClick={() => view(v.id)}>
               <span>
                 <strong>{reasons[v.reason] ?? "历史版本"}</strong>
-                <small>{v.title}</small>
+                <small>{readableTitle(v.title)}</small>
               </span>
               <span>{stamp(v.created_at)}</span>
               <CaretRight aria-hidden size={15} />
@@ -128,7 +158,8 @@ function VersionHistory({
   );
 }
 
-function RecordView({ id }: { id: string }) {
+export function RecordView({ id }: { id: string }) {
+  const source = useRef<HTMLElement>(null);
   const { data, error, install, reload } = useRead(id, (s) =>
     Promise.all([byId("library", id, entry, s), read("projects", projects, s)]),
   );
@@ -150,6 +181,7 @@ function RecordView({ id }: { id: string }) {
     );
   if (!data) return <ReadState error={error} reload={reload} back="library" />;
   const [item, team] = data;
+  const daily = item.sources.some((s) => s.source === "grok_daily");
   const selected = team.projects.find((p) => p.id === project);
   const linked = team.projects.filter((p) => item.project_ids.includes(p.id));
   const other = team.projects.filter(
@@ -168,22 +200,28 @@ function RecordView({ id }: { id: string }) {
   function modify(target: "group" | "project", patch: object, msg: string) {
     void op.submit(
       () =>
-        write(path + "/" + target, entry, "PUT", { ...decision(item), ...patch }).then((r) =>
-          sameId(id, r),
-        ),
+        write(path + "/" + target, entry, "PUT", {
+          ...decision(item),
+          ...patch,
+        }).then((r) => sameId(id, r)),
       (r) => finish(r, msg),
     );
   }
   const question = item.category === "question";
+  const tags = readingTags(item.tags);
   const gap = item.missing && answerGap(item.missing);
   return (
     <>
       <Heading
-        title={item.title}
+        title={readableTitle(item.title, item.excerpt)}
         overline={
           <>
-            <span className="work-badge">{labels[item.category]}</span>
-            {item.corrected && <span className="work-badge blue">本人修订</span>}
+            <span className="work-badge">
+              {daily ? "资讯 · 日报" : labels[item.category]}
+            </span>
+            {item.corrected && (
+              <span className="work-badge blue">本人修订</span>
+            )}
             <span>更新于 {stamp(item.updated_at)}</span>
           </>
         }
@@ -199,31 +237,53 @@ function RecordView({ id }: { id: string }) {
             )
           }
         >
-          <BookmarkSimple size={18} weight={item.favorite ? "fill" : "regular"} />
+          <BookmarkSimple
+            size={18}
+            weight={item.favorite ? "fill" : "regular"}
+          />
           {item.favorite ? "已收藏" : "收藏"}
         </button>
-        <button className="work-button" disabled={op.disabled} onClick={() => show("edit")}>
+        <button
+          className="work-button"
+          disabled={op.disabled}
+          onClick={() => show("edit")}
+        >
           <NotePencil size={17} />
           修订资料
         </button>
       </Heading>
+      <CollectedTitle key={item.title} title={item.title} question={question} />
       <Result>{message}</Result>
       {!dialog && <ActionError error={op.error} />}
       <div className="work-cols entry-cols">
         <div className="work-stack roomy">
+          {daily && <NewsReceipt item={item} />}
           <section className="work-panel entry-copy">
             <h2>
               <Quotes weight="fill" size={19} />
-              {item.corrected ? "当前内容" : question ? "同轮回答" : "报告原文"}
+              {item.corrected
+                ? "当前内容"
+                : question
+                  ? "同轮回答"
+                  : daily
+                    ? "整份日报"
+                    : "报告原文"}
             </h2>
             {gap ? (
-              <p className="missing-copy">{gap.label} · {gap.note}</p>
+              <p className="missing-copy">
+                {gap.label} · {gap.note}
+              </p>
             ) : (
-              <div className="original">{item.body || "暂无可读的原文。"}</div>
+              <RecordReader key={item.id} id={item.id} source={source}>
+                <ReportMarkdown
+                  key={item.version}
+                  text={item.body || "暂无可读的原文。"}
+                />
+              </RecordReader>
             )}
-            {!!item.tags.length && (
+            {!!tags.length && (
               <div className="work-meta">
-                {item.tags.map((t) => (
+                {tags.map((t) => (
                   <span className="work-badge plain" key={t}>
                     {t}
                   </span>
@@ -231,7 +291,12 @@ function RecordView({ id }: { id: string }) {
               </div>
             )}
           </section>
-          <VersionHistory key={item.version} item={item} view={view} refresh={reload} />
+          <VersionHistory
+            key={item.version}
+            item={item}
+            view={view}
+            refresh={reload}
+          />
           <div>
             <button
               className="text-link danger-link"
@@ -244,7 +309,7 @@ function RecordView({ id }: { id: string }) {
           </div>
         </div>
         <aside className="work-stack" aria-label="出处与关联">
-          <section className="work-panel">
+          <section className="work-panel" ref={source}>
             <h2>出处</h2>
             {item.sources.length ? (
               item.sources.map((trace, i) => (
@@ -263,7 +328,11 @@ function RecordView({ id }: { id: string }) {
             {linked.length ? (
               linked.map((p) => (
                 <div className="entry-project" key={p.id}>
-                  <Link prefetch={false} className="desk-cta" href={"/projects/" + p.id}>
+                  <Link
+                    prefetch={false}
+                    className="desk-cta"
+                    href={"/projects/" + p.id}
+                  >
                     {p.name} <CaretRight />
                   </Link>
                   <button
@@ -307,11 +376,19 @@ function RecordView({ id }: { id: string }) {
               <p>把重复或不同版本的资料归入同组。每份原文独立保留。</p>
             )}
             <div className="work-actions">
-              <button className="outline-action" disabled={op.disabled} onClick={() => show("group")}>
+              <button
+                className="outline-action"
+                disabled={op.disabled}
+                onClick={() => show("group")}
+              >
                 归入同组
               </button>
               {item.group_id && (
-                <button className="text-link" disabled={op.disabled} onClick={() => show("detach")}>
+                <button
+                  className="text-link"
+                  disabled={op.disabled}
+                  onClick={() => show("detach")}
+                >
                   从组中拆出
                 </button>
               )}
@@ -328,7 +405,11 @@ function RecordView({ id }: { id: string }) {
         />
       )}
       {dialog === "group" && (
-        <GroupEntry item={item} close={close} save={(v) => finish(v, "已归组，每份原文分别保留。")} />
+        <GroupEntry
+          item={item}
+          close={close}
+          save={(v) => finish(v, "已归组，每份原文分别保留。")}
+        />
       )}
       {dialog === "link" && (
         <Confirm
@@ -346,10 +427,16 @@ function RecordView({ id }: { id: string }) {
               );
           }}
         >
-          <p>将「{item.title}」关联至所选项目。不会修改项目进度或读取新资料。</p>
+          <p>
+            将「{item.title}」关联至所选项目。不会修改项目进度或读取新资料。
+          </p>
           <label className="work-field">
             选择项目
-            <select data-initial value={project} onChange={(e) => choose(e.target.value)}>
+            <select
+              data-initial
+              value={project}
+              onChange={(e) => choose(e.target.value)}
+            >
               <option value="">请选择</option>
               {other.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -410,7 +497,9 @@ function RecordView({ id }: { id: string }) {
           <p>
             在拾知中永久移除正文、历史版本和关联，已有简报中的相关引用将失效。以后同步会跳过相同资料。
           </p>
-          <p className="quiet">原工具、原文件和同组的其他资料不受影响。此操作无法撤销。</p>
+          <p className="quiet">
+            原工具、原文件和同组的其他资料不受影响。此操作无法撤销。
+          </p>
         </Confirm>
       )}
     </>

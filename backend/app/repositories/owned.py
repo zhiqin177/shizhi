@@ -6,6 +6,14 @@ from app.core.errors import AppError
 
 
 @contextmanager
+def snapshot(factory):
+    # pysqlite in legacy mode needs explicit BEGIN for consistent multi-query reads.
+    with factory() as db:
+        db.connection().exec_driver_sql("BEGIN")
+        yield db
+
+
+@contextmanager
 def writing(factory):
     # Reserve SQLite's single writer before reading any versions to prevent lost updates.
     with factory.begin() as db:

@@ -13,7 +13,7 @@ from app.repositories import sessions
 from app.repositories.owned import owned, writing
 from app.schemas import ask_review as spec
 from app.schemas.library_ask import Answer, Ask
-from app.services import ask_candidates, ask_signal, library_ask
+from app.services import ask_candidates, ask_signal, library_ask, model_choices
 from app.tools import accounts
 from app.tools.documents import protect_credentials
 
@@ -48,6 +48,9 @@ def _anchor(db, owner, ask, answer):
                 .order_by(ProjectLink.id)
             ),
         ]
+    prefs = model_choices.choice_stamp(db, owner, "retrieval", "rerank")
+    if prefs:
+        scope = [*scope, prefs]
     return digest(
         "ask.review.v1",
         owner,
@@ -62,6 +65,13 @@ def _anchor(db, owner, ask, answer):
 
 def eligible(state, binding):
     return bool(binding and state.ask_selector is not None and binding in state.ask_allowlist)
+
+
+def permits_review(db, owner, state):
+    # An existing allowlist is still mandatory. A "local" choice bars a remote review,
+    # and changing the preference invalidates every still-pending preview.
+    current = model_choices.view(db, owner, state, state.config.read().public, "rerank", False)
+    return not current.needs_confirmation and current.selected in ("off", "deepseek")
 
 
 def validate(db, owner, preview):
@@ -107,6 +117,8 @@ def preview(state, owner, ask: Ask):
     with state.db() as db:
         db.connection().exec_driver_sql("BEGIN")
         validate(db, owner, result)
+        if not permits_review(db, owner, state):
+            result.eligible = False
         if result.eligible and db.scalar(
             select(AskReview.id).filter_by(owner_id=owner, binding=binding)
         ):
@@ -214,6 +226,7 @@ def run(state, task, token, selector):
             or row.instance != state.ask_instance
             or row.anchor != task.plan.anchor
             or not eligible(state, task.plan.binding)
+            or not permits_review(db, task.owner, state)
             or state.ask_selector is not selector
         ):
             raise conflict()

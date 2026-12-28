@@ -36,7 +36,9 @@ def check_dispatch():
 def inspect_chatgpt(exe: str, emit):
     with client([exe, "app-server", "--stdio"], 16) as pipe:
         pipe.rpc(
-            1, "initialize", {"clientInfo": {"name": "shizhi", "title": "Shizhi", "version": "2.0.0"}}
+            1,
+            "initialize",
+            {"clientInfo": {"name": "shizhi", "title": "Shizhi", "version": "2.0.0+rc10"}},
         )
         pipe.send({"method": "initialized", "params": {}})
         account = pipe.rpc(2, "account/read", {"refreshToken": False}).get("account")

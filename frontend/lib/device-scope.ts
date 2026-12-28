@@ -153,19 +153,27 @@ function decision(scope: DeviceScope) {
 
 export async function saveOptions(scope: DeviceScope, choice: Options) {
   const selected = options.parse(choice);
+  const keys = ["public_news", "research", "projects"] as const;
+  const changed = keys.filter((key) => selected[key] !== scope[key]);
+  // Switching off legacy access must never grant a new category in the same request.
+  check(
+    scope.legacy ? keys.every((key) => !selected[key]) : changed.length === 1,
+  );
+  const setting = scope.legacy ? "upgrade" : changed[0];
   const result = await call(
-    base(scope.deviceId),
+    base(scope.deviceId) + "/setting",
     scopeSchema,
     undefined,
     "PUT",
     {
       ...decision(scope),
-      ...selected,
+      setting,
+      enabled: setting === "upgrade" ? false : selected[setting],
     },
   );
   check(
     !result.legacy &&
-      result.version > scope.version &&
+      result.version === scope.version + 1 &&
       result.public_news === selected.public_news &&
       result.research === selected.research &&
       result.projects === selected.projects,
@@ -282,7 +290,7 @@ export async function confirmCard(
     const { body, proof } = review;
     check(scope[body.kind] && body.summary === proof.summary);
     const next = await call(
-      root + "/summaries",
+      root + "/summaries/confirm",
       scopeSchema,
       undefined,
       "POST",

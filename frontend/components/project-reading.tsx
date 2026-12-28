@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { ReadError } from "@/lib/client";
 import type { Change } from "@/lib/operations";
 import {
@@ -37,10 +37,16 @@ type Controls = { disabled: boolean; open: (edit: Editor) => void };
 function Review({
   p,
   change,
+  returnToList,
   scope,
   disabled,
   open,
-}: Controls & { p: Summary; change: Change; scope: Scope }) {
+}: Controls & {
+  p: Summary;
+  change: Change;
+  scope: Scope;
+  returnToList?: () => void;
+}) {
   const keys = scopedFields(scope, change);
   if (!keys.length) return null;
   const label = scope === "due" ? "期限" : "进度";
@@ -79,11 +85,78 @@ function Review({
             ? "只处理截止日，项目进度不变。"
             : "只处理进度，截止日需单独核对。"}
         </span>
-        <Link prefetch={false} className="text-link" href="/projects">
-          稍后处理
-        </Link>
+        {returnToList ? (
+          <button className="text-link" onClick={returnToList}>
+            稍后处理
+          </button>
+        ) : (
+          <Link prefetch={false} className="text-link" href="/projects">
+            稍后处理
+          </Link>
+        )}
       </div>
     </section>
+  );
+}
+
+function atProject(id: string) {
+  return (
+    (location.pathname === "/today" &&
+      location.hash === "#reading-projects/" + id) ||
+    location.pathname === "/projects/" + id
+  );
+}
+
+// The timeline arrives after native history restoration. Remember the
+// offset on this history entry only, separately from the portfolio position.
+function RelatedMaterials({ p }: { p: Summary }) {
+  const link = useRef<HTMLAnchorElement>(null);
+  useLayoutEffect(() => {
+    const node = link.current;
+    const top = history.state?.szProjectDetailTop;
+    if (!node || !atProject(p.id) || !Number.isFinite(top) || top < 0) return;
+    node.focus({ preventScroll: true });
+    window.scrollTo({ top, behavior: "instant" });
+    const reached = window.scrollY;
+    const frame = requestAnimationFrame(() => {
+      if (
+        !node.isConnected ||
+        !atProject(p.id) ||
+        history.state?.szProjectDetailTop !== top
+      )
+        return;
+      if (reached === window.scrollY && Math.abs(reached - top) > 1)
+        window.scrollTo({ top, behavior: "instant" });
+      const state = { ...history.state };
+      delete state.szProjectDetailTop;
+      history.replaceState(state, "");
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [p.id]);
+  return (
+    <a
+      ref={link}
+      className="desk-cta"
+      href={"/library?project=" + p.id}
+      onClick={(e) => {
+        if (
+          e.defaultPrevented ||
+          e.button !== 0 ||
+          e.metaKey ||
+          e.ctrlKey ||
+          e.shiftKey ||
+          e.altKey ||
+          !atProject(p.id)
+        )
+          return;
+        history.replaceState(
+          { ...history.state, szProjectDetailTop: Math.max(0, window.scrollY) },
+          "",
+        );
+      }}
+    >
+      查看 {p.linked} 条关联资料 <CaretRight />
+    </a>
   );
 }
 
@@ -174,9 +247,7 @@ function Settings({ p, disabled, open }: Controls & { p: Summary }) {
       <section className="work-panel">
         <h2>相关资料</h2>
         {p.linked ? (
-          <a className="desk-cta" href={"/library?project=" + p.id}>
-            查看 {p.linked} 条关联资料 <CaretRight />
-          </a>
+          <RelatedMaterials p={p} />
         ) : (
           <>
             <p>
@@ -194,21 +265,33 @@ function Settings({ p, disabled, open }: Controls & { p: Summary }) {
   );
 }
 
-function NextReview({ id }: { id: string }) {
+function NextReview({
+  id,
+  nextProject,
+}: {
+  id: string;
+  nextProject?: (id: string) => void;
+}) {
   const { data, error, reload } = useRead("portfolio:" + id, getPortfolio);
   if (!data) return <ReadState error={error} reload={reload} />;
   const next = data.projects.find((p) => p.following && p.pending);
   return (
     <div className="review-next">
       <p>{next ? "还有建议待核对。" : "已跟进项目的建议已全部核对。"}</p>
-      <Link
-        prefetch={false}
-        className="work-button"
-        href={next ? "/projects/" + next.id : "/today"}
-      >
-        {next ? "继续核对「" + next.name + "」" : "回到今日"}{" "}
-        <ArrowRight size={16} />
-      </Link>
+      {next && nextProject ? (
+        <button className="work-button" onClick={() => nextProject(next.id)}>
+          继续核对「{next.name}」<ArrowRight size={16} />
+        </button>
+      ) : (
+        <Link
+          prefetch={false}
+          className="work-button"
+          href={next ? "/projects/" + next.id : "/today"}
+        >
+          {next ? "继续核对「" + next.name + "」" : "回到今日"}{" "}
+          <ArrowRight size={16} />
+        </Link>
+      )}
     </div>
   );
 }
@@ -239,7 +322,15 @@ function resultFor(choice: Choice, p: Summary) {
   );
 }
 
-function ReadingDetails({ id }: { id: string }) {
+export function ReadingDetails({
+  id,
+  returnToList,
+  nextProject,
+}: {
+  id: string;
+  returnToList?: () => void;
+  nextProject?: (id: string) => void;
+}) {
   const {
     data: page,
     error,
@@ -251,7 +342,14 @@ function ReadingDetails({ id }: { id: string }) {
   const [reviewed, mark] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const op = useAction();
-  if (!page) return <ReadState error={error} back="projects" reload={reload} />;
+  if (!page)
+    return (
+      <ReadState
+        error={error}
+        back={returnToList ? undefined : "projects"}
+        reload={reload}
+      />
+    );
 
   const p = page.project;
   const fault =
@@ -348,7 +446,7 @@ function ReadingDetails({ id }: { id: string }) {
       {!edit && !loadingHistory && (
         <ActionError error={fault} recheck={recheck} />
       )}
-      {reviewed && <NextReview id={id} />}
+      {reviewed && <NextReview id={id} nextProject={nextProject} />}
       <div className="work-cols">
         <div className="work-stack roomy">
           <section className="progress-summary" aria-label="项目安排">
@@ -387,7 +485,16 @@ function ReadingDetails({ id }: { id: string }) {
                     {key === "due" && !p.due
                       ? "期限待定"
                       : progressText(key, p[key])}
-                    <Evidence items={p.provenance[key]} />
+                    {returnToList ? (
+                      <details className="reading-project-proof">
+                        <summary>
+                          {p.provenance[key]?.length ? "查看依据" : "暂无依据"}
+                        </summary>
+                        <Evidence items={p.provenance[key]} />
+                      </details>
+                    ) : (
+                      <Evidence items={p.provenance[key]} />
+                    )}
                   </dd>
                 </div>
               ))}
@@ -411,6 +518,7 @@ function ReadingDetails({ id }: { id: string }) {
                       key={scope + c.id}
                       p={p}
                       change={c}
+                      returnToList={returnToList}
                       scope={scope}
                       {...controls}
                     />
@@ -419,7 +527,11 @@ function ReadingDetails({ id }: { id: string }) {
               </>
             ))}
           <div className="project-log">
-            <ProjectHistory events={page.events} title="项目时间线" />
+            <ProjectHistory
+              events={page.events}
+              title={returnToList ? "开发历程" : "项目时间线"}
+              expanded={!!returnToList}
+            />
             {!edit && loadingHistory && fault && (
               <div className="project-history-error">
                 <ActionError error={fault} recheck={recheck} />

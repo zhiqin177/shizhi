@@ -1,47 +1,17 @@
 import { z } from "zod";
-import { editionSchema, type EditionQuery } from "@/lib/editions";
+import { editionSchema, sourceUrl, type EditionQuery } from "@/lib/editions";
 
-// These projections belong to a single phone. Neither schema accepts a desktop
+// These projections belong to a single phone. No schema accepts a desktop
 // project, an approval identifier, a file path field or an unversioned fallback.
 const date = z.iso.date();
-const dayOrBlank = z.union([date, z.literal("")]);
 const localMinute = z.iso
   .datetime({ local: true, precision: -1 })
   .refine((s) => s.length === 16 && date.safeParse(s.slice(0, 10)).success);
-const line = (max: number, min = 0) =>
-  z.string().refine((s) => {
-    const n = Array.from(s).length;
-    return n >= min && n <= max;
-  });
-const historyDate = z
-  .string()
-  .max(14)
-  .refine((s) => {
-    if (date.safeParse(s).success) return true;
-    const parts = /^(\d\d?) ?月 ?(\d\d?) ?日$/.exec(s);
-    return (
-      !!parts &&
-      date.safeParse(
-        "2000-" + parts[1].padStart(2, "0") + "-" + parts[2].padStart(2, "0"),
-      ).success
-    );
-  });
-const progress = z.strictObject({
-  alias: line(32, 1),
-  glyph: z.enum(["layers", "voice", "folder"]).nullish(),
-  stage: line(24),
-  latest: line(140, 1),
-  next: line(120),
-  due: dayOrBlank,
-  updated: z.union([localMinute, z.literal("")]),
-  history: z.array(z.tuple([historyDate, line(64, 1)])).max(5),
-});
-export const projectsSchema = z.strictObject({
-  schema_version: z.literal("phone.projects.v1"),
-  items: z.array(progress).max(20),
-});
-export type Projects = z.infer<typeof projectsSchema>;
-export type Progress = Projects["items"][number];
+export { projectsSchema } from "./progress/contract";
+export type {
+  ProjectsPage as Projects,
+  ProgressCard as Progress,
+} from "./progress/contract";
 
 const timeInfo = z
   .strictObject({
@@ -120,12 +90,91 @@ export const feedSchema = z.strictObject({
     .transform((items) => items.filter((i) => i.story.state === "available")),
   next_page: cursor.nullable(),
 });
+// The new projection is opt-in. A feed.v1 slot deliberately continues to
+// reject "original", even if the article itself would be public.
+function publicLink(value: string) {
+  if (!value) return true;
+  if (value.length > 400 || !sourceUrl(value)) return false;
+  const parts =
+    /^https:\/\/((?:[a-z\d-]+\.)+[a-z]{2,63})(\/[^?]*)?(?:\?(?:v|id)=[\w-]{1,32})?$/i.exec(
+      value,
+    );
+  if (
+    !parts ||
+    /\.(?:internal|home|lan|arpa|onion)$/i.test(parts[1]) ||
+    /[^!-~]|[\\@#<>"']/.test(value)
+  )
+    return false;
+  try {
+    const path = decodeURIComponent(parts[2] ?? "");
+    return (
+      !path.startsWith("//") &&
+      !/[\p{Cc}\s\\?#@%]/u.test(path) &&
+      !path.split("/").includes("..")
+    );
+  } catch {
+    return false;
+  }
+}
+const originalSchema = z
+  .strictObject({
+    state: z.enum(["available", "missing", "ambiguous"]),
+    text: z
+      .string()
+      .refine(
+        (s) =>
+          s.length <= 16384 &&
+          [...s].length <= 8192 &&
+          !/\p{Surrogate}/u.test(s),
+      ),
+    source: z.string(),
+    url: z.string().refine(publicLink),
+    position: z.int().positive().nullable(),
+  })
+  .refine((o) =>
+    o.state === "available"
+      ? !!o.text.trim() && !!o.source.trim()
+      : o.text === "" && o.position === null,
+  );
+const newsSlot = slot
+  .safeExtend({ original: originalSchema.optional() })
+  .refine(({ story, section, time_info, original }) => {
+    if (!original) return true;
+    if (
+      !("kind" in story) ||
+      story.state !== "available" ||
+      section === "research" ||
+      time_info.basis === "confirmed"
+    )
+      return false;
+    return (
+      (!original.source || original.source === story.source) &&
+      (!original.url || original.url === story.url) &&
+      publicLink(story.url)
+    );
+  });
+export const newsSchema = feedSchema.extend({
+  schema_version: z.literal("phone.news.v1"),
+  items: z
+    .array(newsSlot)
+    .max(160)
+    .transform((items) => items.filter((i) => i.story.state === "available")),
+});
 export type Feed = z.infer<typeof feedSchema>;
-export type Slot = Feed["items"][number];
+export type News = z.infer<typeof newsSchema>;
+export type WindowPage = Feed | News;
+export type Slot = z.infer<typeof newsSlot>;
 export type Section = z.infer<typeof section>;
 export type FeedQuery = Pick<EditionQuery, "cutoff" | "offset" | "news_offset">;
 
-export function continuation(page: Feed): FeedQuery | undefined {
+// Before phone.news.v1, this value identified an eligible public slot.
+// It also covered unbranded files. Never rewrite the authenticated response.
+export function legacyAttribution(label: string) {
+  if (label === "Grok Bot 日报 · 本人核对") return "每日资讯 · 本人核对";
+  return label === "Grok Bot 日报" ? "每日资讯" : label;
+}
+
+export function continuation(page: WindowPage): FeedQuery | undefined {
   const q = page.next_page;
   if (!q) return;
   return {
@@ -134,7 +183,7 @@ export function continuation(page: Feed): FeedQuery | undefined {
     news_offset: q.news_offset,
   };
 }
-export function advances(from: FeedQuery, page: Feed) {
+export function advances(from: FeedQuery, page: WindowPage) {
   const q = continuation(page);
   if (!q) return true;
   if (from.cutoff !== q.cutoff)

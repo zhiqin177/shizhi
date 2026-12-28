@@ -711,3 +711,32 @@ if (captured) {
     expect(dated).toEqual(timeline.parse(c.reopened));
   });
 }
+
+it("restores the related-materials link after the project timeline is loaded again", async () => {
+  const fragment = "#reading-projects/" + card.id;
+  history.replaceState(
+    { szFromPortfolio: true, other: 123 },
+    "",
+    "/today" + fragment,
+  );
+  serve({ [route + "/timeline"]: before });
+  const { ReadingDetails } = await import("@/components/project-reading");
+  const detail = () =>
+    render(<ReadingDetails id={card.id} returnToList={vi.fn()} />);
+  const first = detail();
+  const link = await screen.findByText("查看 1 条关联资料");
+  const stop = (e: MouseEvent) => e.preventDefault();
+  document.addEventListener("click", stop, { once: true });
+  vi.spyOn(window, "scrollY", "get").mockReturnValue(1048);
+  fireEvent.click(link);
+  expect(history.state).toMatchObject({ szFromPortfolio: true, other: 123 });
+  expect(JSON.stringify(history.state)).not.toContain(card.name);
+  first.unmount();
+  vi.mocked(window.scrollTo).mockClear();
+  detail();
+  expect(await screen.findByText("查看 1 条关联资料")).toHaveFocus();
+  expect(window.scrollTo).toHaveBeenCalledWith({
+    top: 1048,
+    behavior: "instant",
+  });
+});

@@ -1,8 +1,26 @@
 # 版本记录 · Changelog
 
+## main · RC10 · 2026-12-28
+
+### 中文
+
+- 用「今日阅读」逐条展示多来源资讯，保留正文、出处和整份日报的关联。摘要、缺文与研究缺答分别标识。
+- 整合连续阅读、选文伴读、原句摘记、阅读历史、项目进度与七组设置。旧桌面简报链接返回今日阅读，历史和手机简报继续保留。
+- 手机按设备管理资讯原文、脱敏摘要和项目进度。旧版整份简报权限需单独核对。撤下后重新开启类别仍需逐条确认。
+- 新增可选的 Skill 助写确认、模型偏好、工具权限与手机本机伴读。外部服务和浏览器能力有各自的前置条件。
+- 更新双语首页、虚构示例截图和[备份与回退指南](docs/guide.md#升级与回退)。主分支提供源码，历史发布包保持原样。
+
+### English
+
+- Read individual news items with source context. Missing text, excerpts and unanswered questions are labeled separately.
+- Navigate between reading, quotes, notes, history, active projects and settings. Legacy desktop briefing links return to Today. Phone briefings remain available.
+- Review and withdraw news text, edited summaries and project progress per device. Check the scope of legacy devices before upgrading.
+- Review optional Skill drafting, model preferences and tool access. On-device assistance requires compatible browser capabilities.
+- The main branch contains source code. Previous releases remain unchanged. Back up the matching program, data and configuration before migrating.
+
 ## v2.0.0 · 2026-12-27
 
-[安装与试用](README.md#快速开始) · [升级与备份](docs/guide.md#从-v1-升级) · [版本对比](https://github.com/zhiqin177/shizhi/compare/v1.0.0...v2.0.0)
+[安装与试用](https://github.com/zhiqin177/shizhi/blob/v2.0.0/README.md#快速开始) · [升级与备份](https://github.com/zhiqin177/shizhi/blob/v2.0.0/docs/guide.md#从-v1-升级) · [版本对比](https://github.com/zhiqin177/shizhi/compare/v1.0.0...v2.0.0)
 
 - **连续阅读**　桌面可按四类、日期和项目筛选，切换相邻篇目，回到原位。选中一句话就能添加摘记、围绕选文追问，或从历史记录重新定位引用。支持手动确认的转写文字。
 - **原句查证**　跨资料检索保留版本和上下文。改进多问句中的路线名称、相近型号、标题与正文的核对。未覆盖的测试条件跟随原句展示，避免把有限的测量写成通用结论。
@@ -14,7 +32,7 @@
 
 ### English
 
-[Install and try](README.en.md#quick-start) · [Upgrade notes](README.en.md#use-your-own-library)
+[Install and try](https://github.com/zhiqin177/shizhi/blob/v2.0.0/README.en.md#quick-start) · [Upgrade notes](https://github.com/zhiqin177/shizhi/blob/v2.0.0/README.en.md#use-your-own-library)
 
 - Read by category, date or project. Resume a passage, annotate it, ask follow-up questions and reopen the cited version. Reviewed transcript text is supported.
 - Source lookup better distinguishes similar names and versions. A headline cannot supply a missing product name in a measured claim. A quoted measurement keeps its stated limits.

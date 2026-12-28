@@ -6,9 +6,12 @@ import {
   useContext,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
+import { revoked } from "@/lib/desk-reads";
+import { useFirstRead } from "./desk-navigation";
 import { explain, type ReadError } from "@/lib/client";
 
 export const WorkspaceContext = createContext<{
@@ -21,18 +24,11 @@ export const WorkspaceContext = createContext<{
 });
 export const useWorkspace = () => useContext(WorkspaceContext);
 
-function revoked(e: ReadError) {
-  return (
-    e.status === 401 ||
-    (e.status === 403 && !["demo_only", "metered_disabled"].includes(e.code))
-  );
-}
 export function needsCheck(e: ReadError | null) {
   return (
     !!e &&
     (e.status === 0 ||
       e.status === 404 ||
-      e.status === 409 ||
       e.status >= 500 ||
       [
         "stale",
@@ -53,11 +49,16 @@ export function needsCheck(e: ReadError | null) {
 
 export function useRead<T>(key: string, load: (s: AbortSignal) => Promise<T>) {
   const { deny } = useWorkspace();
-  const [result, set] = useState<{
-    key: string;
-    data?: T;
-    error?: ReadError;
-  }>();
+  const first = useFirstRead("page:" + key, load);
+  const started = useRef(first && { key, ...first });
+  const [result, set] = useState<
+    | {
+        key: string;
+        data?: T;
+        error?: ReadError;
+      }
+    | undefined
+  >(first ? { key, ...first } : undefined);
   const [attempt, advance] = useState(0);
   const active = useRef<AbortController | null>(null);
   const get = useEffectEvent(load);
@@ -68,6 +69,12 @@ export function useRead<T>(key: string, load: (s: AbortSignal) => Promise<T>) {
     queueMicrotask(async () => {
       if (signal.aborted) return;
       try {
+        const initial = started.current;
+        started.current = undefined;
+        if (initial?.key === key && !attempt) {
+          if (initial.error && revoked(initial.error)) deny(initial.error);
+          return;
+        }
         const data = await get(signal);
         if (!signal.aborted) set({ key, data });
       } catch (err) {
@@ -236,14 +243,23 @@ export function usePolling<T>(
 }
 
 export function useDirty(dirty: boolean) {
-  useEffect(() => {
+  // Keep navigation and reload in sync with the visible save status,
+  // including async saves that commit outside the original click.
+  useLayoutEffect(() => {
     if (!dirty) return;
     function warn(event: BeforeUnloadEvent) {
       event.preventDefault();
       event.returnValue = true;
     }
+    function guard(event: Event) {
+      event.preventDefault();
+    }
+    window.addEventListener("shizhi-leave", guard);
     window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
+    return () => {
+      window.removeEventListener("shizhi-leave", guard);
+      window.removeEventListener("beforeunload", warn);
+    };
   }, [dirty]);
   return () => !dirty || window.confirm("放弃本次尚未保存的内容？");
 }

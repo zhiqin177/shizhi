@@ -112,7 +112,7 @@ class Query(Model):
 
 
 class Command(Query):
-    operation: Literal["status", "read", "feed", "projects", "logout"]
+    operation: Literal["status", "read", "feed", "news", "projects", "logout"]
 
 
 class PhoneInfo(Model):
@@ -149,5 +149,27 @@ class PhoneStory(Model):
 class PhoneWindow(Model):
     schema_version: Literal["phone.feed.v1"] = "phone.feed.v1"
     items: list[PhoneStory]
+    next_page: Query | None
+    today: str
+
+
+class PhoneOriginal(Model):
+    """No enclosing edition ID, locator, article ID, file name or owner fields."""
+
+    state: Literal["available", "ambiguous", "missing"]
+    text: Annotated[str, StringConstraints(strip_whitespace=False, max_length=8192)] = ""
+    source: str = ""
+    url: str = ""
+    position: Annotated[StrictInt, Field(ge=1)] | None = None
+
+
+class PhonePublicStory(PhoneStory):
+    story: PressItem
+    original: PhoneOriginal
+
+
+class PhoneNewsWindow(Model):
+    schema_version: Literal["phone.news.v1"] = "phone.news.v1"
+    items: list[PhonePublicStory | PhoneStory]
     next_page: Query | None
     today: str

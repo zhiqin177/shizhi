@@ -1,4 +1,5 @@
 "use client";
+import { useDeskQuery } from "./desk-navigation";
 import { useState } from "react";
 import Link from "next/link";
 import { journal, type Bookmark } from "@/lib/journal";
@@ -162,11 +163,7 @@ function SavedRecords({
   );
 }
 function Collection() {
-  const [records, show] = useState(
-    () =>
-      typeof window !== "undefined" &&
-      new URLSearchParams(location.search).get("tab") === "library",
-  );
+  const [records, show] = useState(useDeskQuery().get("tab") === "library");
   const [filter, find] = useState({ q: "", project: "", offset: 0 });
   const [key, select] = useState("");
   const [notice, notify] = useState("");

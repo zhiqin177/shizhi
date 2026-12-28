@@ -1,5 +1,4 @@
 import { projectAllowed } from "./project-routes";
-import { profileAllowed } from "./profile-routes";
 import { readingAllowed } from "./reading-routes";
 
 const key = /^[0-9a-f]{32}$/;
@@ -47,9 +46,8 @@ export function managementAllowed(
   search: URLSearchParams,
 ) {
   if (
-    projectAllowed(name, method, search) ||
-    profileAllowed(name, method, search) ||
-    readingAllowed(name, method, search)
+    readingAllowed(name, method, search) ||
+    projectAllowed(name, method, search)
   )
     return true;
   if (method === "GET" && /^library\/[a-f0-9]{32}\/versions$/.test(name))
@@ -78,11 +76,6 @@ export function bodyLimit(name: string, method: string) {
     (name === "discovery/connect" || name === "collection/preview")
   )
     return 65_536;
-  if (
-    method === "PUT" &&
-    /^discovery\/profiles\/[a-f0-9]{32}\/schedule$/.test(name)
-  )
-    return 65_536;
   if (method === "POST" && name === "library/import") return 7_010_000;
   if (method === "PATCH" && /^library\/[a-f0-9]{32}$/.test(name))
     return 1_500_000;
@@ -92,6 +85,11 @@ export function bodyLimit(name: string, method: string) {
 
 export function deadline(name: string) {
   if (name === "sources/pick") return 125_000;
+  // Optional 13s capability check plus a 22s local recognition budget.
+  if (/^reading\/pins\/[a-f0-9]{32}\/figures\/[a-f0-9]{32}\/text$/.test(name))
+    return 40_000;
+  if (name === "settings/models" || name === "settings/models/vision")
+    return 16_000;
   if (name === "providers/check" || name === "library/import") return 45_000;
   return 9_000;
 }

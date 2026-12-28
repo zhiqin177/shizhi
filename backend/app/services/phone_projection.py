@@ -32,7 +32,7 @@ def _issue(row: IssueTime | None) -> IssueTime | None:
     )
 
 
-def _safe(*fields: str) -> bool:
+def safe_fields(*fields: str) -> bool:
     return not any(private_text(text) or UNSAFE.search(text) for text in fields)
 
 
@@ -43,10 +43,10 @@ def _news(row: PressItem) -> PressItem:
         return PressItem(state=row.state)
     if row.source == "Grok Bot 日报 · 本人核对":
         return PressItem(state="corrected")
-    if row.source != "Grok Bot 日报" or not _safe(row.title, row.topic, row.excerpt):
+    if row.source != "Grok Bot 日报" or not safe_fields(row.title, row.topic, row.excerpt):
         return PressItem(state="withdrawn")
     link = public_link(row.url)
-    if link and not _safe(unquote(urlsplit(link).path)):
+    if link and not safe_fields(unquote(urlsplit(link).path)):
         link = ""
     return PressItem(
         state="available",
@@ -78,7 +78,7 @@ def project(reading: Reading, scope: Scope) -> Reading:
                 published_at=item.published_at,
             )
             for item in scope.research_items
-            if item.state == "available" and item.excerpt and _safe(item.title, item.excerpt)
+            if item.state == "available" and item.excerpt and safe_fields(item.title, item.excerpt)
         ]
     if first and scope.projects is True:
         actions = [
@@ -92,7 +92,7 @@ def project(reading: Reading, scope: Scope) -> Reading:
                 changed=False,
             )
             for item in scope.project_items
-            if item.stage and _safe(item.stage)
+            if item.stage and safe_fields(item.stage)
         ]
     return Reading(
         as_of=reading.as_of,

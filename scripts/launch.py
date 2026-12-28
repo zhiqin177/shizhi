@@ -1,6 +1,7 @@
 """Local desktop and an optional separate loopback reader. Never print the invitation or put it in a URL."""
 
 import argparse
+import os
 import shutil
 import socket
 import subprocess
@@ -13,8 +14,19 @@ from pathlib import Path
 import httpx
 import uvicorn
 
-BACKEND = Path(__file__).resolve().parents[1] / "backend"
-sys.path.insert(0, str(BACKEND))
+PROJECT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT / "scripts"))
+from local_runtime import LaunchError, desktop_root  # noqa: E402
+
+try:
+    override = os.environ.get("SHIZHI_INSTANCE_DIR")
+    isolated = bool(override) and (Path(override) / "data").resolve() != (PROJECT / "data").resolve()
+    EDITION = desktop_root(PROJECT, isolated=__name__ != "__main__" or isolated)
+except LaunchError as exc:
+    raise SystemExit(str(exc)) from None
+if EDITION != PROJECT:
+    sys.dont_write_bytecode = True
+sys.path[:0] = [str(EDITION / "backend"), str(EDITION / "scripts")]
 from app.core.config import Config, Paths  # noqa: E402
 
 HOST = "127.0.0.1"
@@ -78,18 +90,22 @@ def main():
     args = parser.parse_args()
     if args.reader_origin and (args.auto_port or args.no_open):
         parser.error("独立阅读端使用固定端口和桌面入口。")
+    paths = Paths.local() if EDITION == PROJECT else Paths(PROJECT / "data", PROJECT / "backend/.env")
     if not args.reader_origin:
         from desk_host import run
-        from local_runtime import LaunchError
         from mac_desktop import instance
 
-        paths = Paths.local()
         try:
             with instance(paths) as reopen:
                 if reopen is None:
                     print("拾知已在运行，正在原个人库打开。", flush=True)
                     return 0
-                from app.main import app
+                from app.main import app, create_app
+
+                if EDITION != PROJECT:
+                    from app.tools.installed import installed_applications
+
+                    app = create_app(paths, legacy_ui=False, discoverer=installed_applications)
 
                 return run(
                     Config(paths),
@@ -101,7 +117,7 @@ def main():
         except (LaunchError, OSError, RuntimeError):
             print("请从自己的拾知文件夹启动，确认该目录能保存本机资料。", flush=True)
             return 1
-    if args.legacy_reader and Paths.local().data.resolve() == (BACKEND.parent / "data").resolve():
+    if args.legacy_reader and paths.data.resolve() == (PROJECT / "data").resolve():
         print("旧版回归只限隔离库，未启动。")
         return 2
     from reader_host import trusted
@@ -115,12 +131,12 @@ def main():
     except (AppError, ValueError):
         print("阅读地址格式无效，未启动。")
         return 2
-    print("即将启用独立阅读入口，新设备默认仅读取公开资讯。研究和项目内容需逐条确认，旧配对保留原范围。管理端仍只限本机。")
+    print("即将启用独立阅读入口，新设备默认仅读取公开资讯摘录。原文、研究摘要和项目进度需逐条核准，旧配对保留原范围。管理端仍只限本机。")
     print("请仅使用本人信任并控制的 HTTPS 中继。中继能向手机提供网页，不能视为完全不可信。")
     if input("确认只把本人中继转到 127.0.0.1:8422，请输入 开启只读 并回车：").strip() != "开启只读":
         print("未开启。")
         return 1
-    config = Config(Paths.local())
+    config = Config(paths)
     if args.legacy_reader:
         return serve(config, create_app(config.paths, reader=reader))
     from desk_host import run

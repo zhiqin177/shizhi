@@ -14,6 +14,8 @@ from app.repositories.owned import owned
 from app.schemas import skill_drafts as spec
 from app.schemas.contracts import ErrorBody
 from app.schemas.library import Decision, Deleted
+from app.schemas.library_ask import Ask
+from app.services import library_ask, model_choices, skill_authoring
 from app.services import skill_drafts as drafts
 from app.services import skill_tasks as tasks
 from app.services.phones import snapshot
@@ -42,9 +44,11 @@ def listing(
 ) -> spec.SkillDraftCatalog:
     state = request.app.state
     with snapshot(state.db) as db:
-        return drafts.catalog(
+        page = drafts.catalog(
             db, owner, offset, limit, getattr(state, "skill_writer", None) is not None
         )
+        page.model_authoring = skill_authoring.availability(state, db, owner)
+        return page
 
 
 @router.post("", status_code=201)
@@ -100,6 +104,41 @@ def preview(
 ) -> spec.SkillDraftPreview:
     with reader_write(request) as db:
         return drafts.preview(db, owner, key, data)
+
+
+@router.post("/{key}/recall")
+def recall(
+    key: JobID, data: spec.SkillLocalRecall, request: Request, owner: Owner
+) -> spec.SkillLocalResult:
+    """Run one built-in local lookup. Prose never selects a tool, destination or project."""
+
+    def validate(db):
+        check_session(request, db, owner)
+        row = owned(db, SkillDraft, owner, key, data.version)
+        if (
+            row.skill != "research-recall"
+            or row.generation != data.skill_version
+            or row.question != data.question
+        ):
+            raise conflict()
+        return tasks.active(db, owner, row.skill, row.generation)
+
+    factory = request.app.state.db
+    with snapshot(factory) as db:
+        validate(db)
+        choices = model_choices.choice_stamp(db, owner, "retrieval", "rerank")
+    # Retrieval may be expensive. Do it without a write lock, and recheck before revealing a quote.
+    answer = library_ask.ask(factory, owner, Ask(q=data.question))
+    with reader_write(request) as db:
+        parent = validate(db)
+        if choices != model_choices.choice_stamp(db, owner, "retrieval", "rerank"):
+            raise conflict()
+        for citation in answer.items:
+            library_ask._resolve(db, owner, citation)
+        parent.uses += 1
+        return spec.SkillLocalResult(
+            id=key, version=data.version, skill_version=data.skill_version, answer=answer
+        )
 
 
 @router.delete("/{key}")

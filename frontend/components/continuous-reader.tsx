@@ -470,7 +470,12 @@ function Reader() {
           <NoteShelf key={revision} open={open} refresh={refresh} />
         )}
         {tab === "伴读会话" && <Sessions key={revision} open={open} />}
-        {tab === "设置" && <ReaderSettings />}
+        {tab === "设置" && (
+          <>
+            <ReaderSettings page="技能库" />
+            <ReaderSettings page="模型偏好" />
+          </>
+        )}
       </div>
       {target && (
         <LongRead
@@ -491,7 +496,7 @@ function Reader() {
 
 export function ContinuousReader() {
   return (
-    <Workspace section="read">
+    <Workspace section="library">
       <Reader />
     </Workspace>
   );

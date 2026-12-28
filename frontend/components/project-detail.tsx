@@ -75,9 +75,11 @@ type Move = keyof typeof transitions;
 export function ProjectHistory({
   events,
   title = "变更历史",
+  expanded = false,
 }: {
   events: ProjectDetail["events"];
   title?: string;
+  expanded?: boolean;
 }) {
   return (
     <section className="work-history">
@@ -89,7 +91,7 @@ export function ProjectHistory({
       {events.map((event) => {
         const { current, previous } = event;
         return (
-          <details key={event.id}>
+          <details key={event.id} open={expanded || undefined}>
             <summary>
               <span>
                 {Object.hasOwn(actions, event.action)

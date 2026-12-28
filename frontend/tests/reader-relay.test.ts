@@ -29,6 +29,7 @@ function expectRequest(
   fetch: ReturnType<typeof page>,
   endpoint: "pair" | "reading",
   pinggy: boolean,
+  refresh = false,
 ) {
   expect(fetch).toHaveBeenCalledOnce();
   const [path, options] = fetch.mock.calls[0];
@@ -44,6 +45,7 @@ function expectRequest(
     "X-Shizhi-Action": "1",
     "Content-Type": "application/json",
     ...(pinggy ? { "X-Pinggy-No-Screen": "1" } : {}),
+    ...(refresh ? { "X-Shizhi-Reader-Refresh": "1" } : {}),
   });
 }
 
@@ -83,7 +85,7 @@ describe("phone API through an independent relay", () => {
           ? transport.read(keys, signal, {})
           : transport[operation](keys, signal);
       await expect(reply).rejects.toMatchObject({ kind: "denied" });
-      expectRequest(fetch, "reading", true);
+      expectRequest(fetch, "reading", true, operation === "read");
     },
   );
 

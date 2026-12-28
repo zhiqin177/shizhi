@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useJourney, type NewsPlace } from "./library-journey";
 import {
   journal,
   type Channel,
@@ -28,6 +29,7 @@ import {
 import {
   channelNames,
   EvidenceBody,
+  NewsOrigin,
   Review,
   RemoveNews,
   reviewKind,
@@ -37,7 +39,7 @@ import { Pager } from "./library";
 
 type Intent = { kind: "review" | "save" | "remove" | "author"; item: Evidence };
 type Command = (intent: Intent) => void;
-const topicKey = (t: Topic) => t.topic || t.evidence[0].id;
+const topicKey = (t: Topic) => t.topic || "#" + t.evidence[0].id;
 function Reference({
   item,
   execute,
@@ -55,6 +57,7 @@ function Reference({
   return (
     <article
       id={"evidence-" + index}
+      data-article={item.id}
       tabIndex={-1}
       className="journal-evidence"
     >
@@ -122,8 +125,23 @@ function Reference({
     </article>
   );
 }
-function TopicPanel({ topic, execute }: { topic: Topic; execute: Command }) {
-  const [offset, turn] = useState(0);
+function TopicPanel({
+  children,
+  topic,
+  execute,
+  filter,
+  resume,
+}: {
+  children: ReactNode;
+  topic: Topic;
+  execute: Command;
+  filter: NewsPlace["filter"];
+  resume?: NewsPlace;
+}) {
+  const { send } = useJourney();
+  const [offset, turn] = useState(resume?.evidenceOffset ?? 0);
+  const panel = useRef<HTMLElement>(null);
+  const restored = useRef(false);
   const { data, error, reload } = useRead(
     topicKey(topic) + ":" + offset,
     (s) =>
@@ -131,6 +149,31 @@ function TopicPanel({ topic, execute }: { topic: Topic; execute: Command }) {
         ? journal.topic(topic.evidence[0].id, offset, s)
         : Promise.resolve(topic),
   );
+  const returning = resume?.evidenceOffset === offset ? resume : undefined;
+  const original =
+    returning &&
+    data?.evidence.some(
+      (e) =>
+        e.id === returning.article &&
+        e.version === returning.version &&
+        e.origin_ids.includes(returning.report),
+    );
+  useEffect(() => {
+    if (!original || !resume || restored.current) return;
+    const frame = requestAnimationFrame(() => {
+      const link = panel.current?.querySelector<HTMLAnchorElement>(
+        `[data-article="${resume.article}"] a[href="/library/${resume.report}"]`,
+      );
+      if (!link) return;
+      restored.current = true;
+      link.focus({ preventScroll: true });
+      window.scrollTo(0, resume.scroll);
+      const rect = link.getBoundingClientRect();
+      if (rect.height && (rect.top < 92 || rect.bottom > window.innerHeight))
+        link.scrollIntoView({ block: "center" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [original, resume]);
   if (!data)
     return (
       <>
@@ -143,7 +186,12 @@ function TopicPanel({ topic, execute }: { topic: Topic; execute: Command }) {
       </>
     );
   return (
-    <section className="journal-detail topic-panel">
+    <section ref={panel} className="journal-detail topic-panel">
+      {returning && !original && (
+        <p className="work-aside" role="status">
+          原来的依据已变化，请重新核对。
+        </p>
+      )}
       <div className="journal-eyebrow">
         {data.topic
           ? "按版本核对"
@@ -172,21 +220,39 @@ function TopicPanel({ topic, execute }: { topic: Topic; execute: Command }) {
               return (
                 <a
                   key={id}
-                  href={"#evidence-" + n}
+                  href={"#evidence-" + (offset + n)}
                   aria-label={
-                    "查看依据 " + (n + 1) + " " + data.evidence[n].title
+                    "查看依据 " +
+                    (offset + n + 1) +
+                    " " +
+                    data.evidence[n].title
                   }
                 >
-                  {n + 1}
+                  {offset + n + 1}
                 </a>
               );
             })}
           </div>
         )}
       </div>
-      {data.evidence.map((e, n) => (
-        <Reference key={e.id} item={e} index={n} execute={execute} />
-      ))}
+      <NewsOrigin.Provider
+        value={(article, report) =>
+          send({
+            article: article.id,
+            version: article.version,
+            report,
+            filter,
+            topic: topicKey(topic),
+            evidenceOffset: offset,
+            scroll: window.scrollY,
+          })
+        }
+      >
+        {data.evidence.map((e, n) => (
+          <Reference key={e.id} item={e} index={offset + n} execute={execute} />
+        ))}
+        {children}
+      </NewsOrigin.Provider>
       <Pager
         offset={offset}
         size={16}
@@ -200,12 +266,16 @@ function TopicPanel({ topic, execute }: { topic: Topic; execute: Command }) {
   );
 }
 function Dashboard() {
-  const [filter, find] = useState<{
-    q: string;
-    channel: Channel | "";
-    offset: number;
-  }>({ q: "", channel: "", offset: 0 });
-  const [key, select] = useState("");
+  const {
+    state: { arrival },
+  } = useJourney();
+  const [resume, forget] = useState(
+    arrival && "article" in arrival ? arrival : undefined,
+  );
+  const [filter, find] = useState<NewsPlace["filter"]>(
+    resume?.filter ?? { q: "", channel: "", offset: 0 },
+  );
+  const [key, select] = useState(resume?.topic ?? "");
   const [notice, notify] = useState("");
   const [intent, set] = useState<Intent>();
   const { q, channel, offset } = filter;
@@ -216,11 +286,14 @@ function Dashboard() {
     data?.groups.find((g) => topicKey(g) === key) ?? data?.groups[0];
   const close = () => set(undefined);
   const done = (message: string) => {
+    forget(undefined);
     close();
     notify(message);
     reload();
   };
   const reset = (next: typeof filter) => {
+    forget(undefined);
+    if (offset !== next.offset) window.scrollTo(0, 0);
     find(next);
     select("");
     notify("");
@@ -229,11 +302,12 @@ function Dashboard() {
     <>
       <Heading
         title="AI 观察"
-        subtitle="按模型版本核对发布、评测和个人体验。只读已收录的 Grok Bot 日报。"
+        subtitle="按模型版本核对发布、评测和个人体验。只读已收录的每日资讯。"
       >
         <SavedLink />
       </Heading>
       <FindJournal
+        initial={q}
         active={!!q || !!channel}
         hint="查模型、版本或评测任务"
         submit={(value) => reset({ ...filter, q: value, offset: 0 })}
@@ -259,7 +333,12 @@ function Dashboard() {
           ))}
         </select>
       </FindJournal>
-      <Result>{notice}</Result>
+      <Result>
+        {notice ||
+          (data && resume && (!selected || topicKey(selected) !== resume.topic)
+            ? "原来的主题已不在本页，请重新选择。"
+            : "")}
+      </Result>
       {!data ? (
         <ReadState error={error} reload={reload} />
       ) : !selected ? (
@@ -282,9 +361,17 @@ function Dashboard() {
         </div>
       ) : (
         <div className="journal-grid">
-          <aside className="journal-index" aria-label="观察主题">
+          <aside className="journal-index news-index" aria-label="观察主题">
             <div className="journal-eyebrow">
               {data.personalized ? "按偏好排序" : "已收录主题"} · {data.total}
+              {data.total > 8 && (
+                <span>
+                  本页第 {offset + 1}
+                  {data.groups.length > 1 &&
+                    "–" + (offset + data.groups.length)}{" "}
+                  项
+                </span>
+              )}
             </div>
             <div className="journal-options">
               {data.groups.map((g) => (
@@ -294,6 +381,7 @@ function Dashboard() {
                   aria-pressed={topicKey(g) === topicKey(selected)}
                   onClick={(e) => {
                     revealSelection(e);
+                    forget(undefined);
                     select(topicKey(g));
                     notify("");
                   }}
@@ -323,13 +411,16 @@ function Dashboard() {
             <TopicPanel
               key={topicKey(selected)}
               topic={selected}
+              filter={filter}
+              resume={resume?.topic === topicKey(selected) ? resume : undefined}
               execute={set}
-            />
+            >
+              {intent?.kind === "review" && (
+                <Review item={intent.item} close={close} done={done} />
+              )}
+            </TopicPanel>
           </SelectionDetail>
         </div>
-      )}
-      {intent?.kind === "review" && (
-        <Review item={intent.item} close={close} done={done} />
       )}
       {intent?.kind === "remove" && (
         <RemoveNews item={intent.item} close={close} done={done} />

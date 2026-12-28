@@ -11,18 +11,20 @@ export function SavedLink() {
 }
 export function FindJournal({
   hint,
+  initial = "",
   submit,
   children,
   active,
   reset,
 }: {
   hint: string;
+  initial?: string;
   submit: (q: string) => void;
   children?: ReactNode;
   active: boolean;
   reset: () => void;
 }) {
-  const [term, set] = useState("");
+  const [term, set] = useState(initial);
   return (
     <form
       className="journal-search"

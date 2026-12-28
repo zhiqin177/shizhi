@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useDeskQuery } from "./desk-navigation";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import {
   type SourceKind,
@@ -18,12 +19,6 @@ import { SourceForm, schedule } from "./source-form";
 import { DiscoveryPanel } from "./discovery";
 import { useLaunchAction } from "./tools";
 import { SourceCard } from "./source-card";
-import { ClassificationDialog } from "./source-classification";
-import { ProfileSection } from "./source-profiles";
-import {
-  type ClassificationTarget,
-  listProfiles,
-} from "@/lib/profile-contracts";
 import {
   Books,
   CaretRight,
@@ -38,11 +33,14 @@ const views = {
   enabled: "已启用",
   gap: "需关注",
   paused: "已暂停",
+  revoked: "已撤销",
 };
 type Filter = keyof typeof views;
 function matches(item: Source, view: Filter) {
   if (view === "all") return true;
-  if (view === "paused") return !item.enabled;
+  if (view === "revoked") return item.profile_access === "revoked";
+  if (view === "paused")
+    return !item.enabled && item.profile_access !== "revoked";
   if (view === "enabled") return item.enabled;
   return (
     item.enabled &&
@@ -50,23 +48,20 @@ function matches(item: Source, view: Filter) {
     ["partial", "failed", "interrupted"].includes(item.recent.state)
   );
 }
-function Manager() {
+export function SourceManager({
+  renderSummary,
+}: {
+  renderSummary?: (list: Source[]) => ReactNode;
+} = {}) {
   const { demo, discovery } = useWorkspace();
-  const { data, error, reload, update } = useRead(
-    demo ? "sources-demo" : "sources",
-    (s) =>
-      Promise.all([read("sources", sources, s), read("projects", projects, s)]),
+  const { data, error, reload, update } = useRead("sources", (s) =>
+    Promise.all([read("sources", sources, s), read("projects", projects, s)]),
   );
-  const profiles = useRead(demo ? "demo" : "profiles", (signal) =>
-    demo ? Promise.resolve([]) : listProfiles(signal),
-  );
-  const [target, classify] = useState<ClassificationTarget>();
   const [installed, setInstalled] = useState<Candidate[]>([]);
+  const params = useDeskQuery();
   const launch = useLaunchAction("source", !demo);
   const [project] = useState(() =>
-    launch
-      ? uid.safeParse(new URLSearchParams(location.search).get("project")).data
-      : undefined,
+    launch ? uid.safeParse(params.get("project")).data : undefined,
   );
   const [newKind, add] = useState<SourceKind | undefined>(
     launch ? (project ? "progress_file" : "orca") : undefined,
@@ -74,23 +69,7 @@ function Manager() {
   const [filter, select] = useState<Filter>("all");
   const [notice, set] = useState("");
   if (!data) return <ReadState error={error} reload={reload} />;
-  if (!demo && profiles.loading) return <ReadState />;
-  const [all, group] = data;
-  const bindings = new Set(profiles.data?.map((row) => row.source_id));
-  const list = all.filter(
-    (source) => !source.managed_by_profile && !bindings.has(source.id),
-  );
-  function refresh() {
-    classify(undefined);
-    set("");
-    reload();
-    profiles.reload();
-  }
-  function complete(message: string) {
-    refresh();
-    select("all");
-    set(message);
-  }
+  const [list, group] = data;
   const active = group.projects.filter((p) => p.state === "active");
   const normal = list.filter((s) => !isDaily(s.kind)),
     daily = list.filter((s) => isDaily(s.kind));
@@ -138,39 +117,19 @@ function Manager() {
           </button>
         )}
       </Heading>
+      {renderSummary?.(list)}
       <Result>{notice}</Result>
       {!demo && discovery && (
         <DiscoveryPanel
           grants={list}
           onSnapshot={setInstalled}
-          profiles={{ items: profiles.data, classify }}
-          refresh={refresh}
-          complete={complete}
+          refresh={reload}
+          complete={(message) => {
+            set(message);
+            select("all");
+            reload();
+          }}
         />
-      )}
-      {!demo && (
-        <div className="work-stack roomy source-profiles">
-          {profiles.data ? (
-            <ProfileSection
-              items={profiles.data}
-              projects={active}
-              sources={all}
-              classify={classify}
-              complete={complete}
-              refresh={refresh}
-            />
-          ) : (
-            <ReadState error={profiles.error} reload={refresh} />
-          )}
-          {target && profiles.data && (
-            <ClassificationDialog
-              target={target}
-              close={() => classify(undefined)}
-              refresh={refresh}
-              complete={complete}
-            />
-          )}
-        </div>
       )}
       {!!list.length && (
         <div className="source-overview">
@@ -181,6 +140,7 @@ function Manager() {
           >
             {(Object.keys(views) as Filter[]).map((key) => {
               const count = list.filter((s) => matches(s, key)).length;
+              if (key === "revoked" && !count && key !== filter) return null;
               return (
                 <button
                   key={key}
@@ -219,13 +179,18 @@ function Manager() {
             hidden={filter !== "all" && !daily.some((s) => matches(s, filter))}
             className="source-section"
           >
-            <h2>Grok Bot 日报</h2>
-            <p>{schedule}开启即持续允许读取所选位置，关闭即停止。</p>
+            <h2>每日资讯</h2>
+            <p>
+              {daily.some((item) => item.schedule) &&
+                "已自定计划的日报按各来源显示的时间核对。使用默认计划时，"}
+              {schedule}
+              开启即持续允许读取所选位置，关闭即停止。
+            </p>
             {daily.length ? (
               rows(daily)
             ) : (
               <div className="empty-box">
-                尚未授权日报。先让 Grok Bot 投递到本机，再选择读取位置。
+                尚未授权日报。请选择本机的日报文件、专用文件夹或应用缓存。
               </div>
             )}
             {!demo && (
@@ -266,8 +231,8 @@ function Manager() {
               </p>
               <Clock size={19} />
               <p>
-                <strong>日报单独授权</strong>重启后开关仍生效。不会替 Grok Bot
-                搜索或调整投递时间。
+                <strong>日报单独授权</strong>
+                重启后开关仍生效。拾知不会代为搜索或调整投递时间。
               </p>
               <ShieldCheck size={19} />
               <p>
@@ -288,7 +253,7 @@ function Manager() {
           </div>
         </aside>
       </div>
-      {!demo && newKind && (
+      {newKind && (
         <SourceForm
           initial={newKind}
           initialProject={newKind === "progress_file" ? requested : undefined}
@@ -312,7 +277,7 @@ function Manager() {
 export function SourcesPage() {
   return (
     <Workspace section="sources">
-      <Manager />
+      <SourceManager />
     </Workspace>
   );
 }

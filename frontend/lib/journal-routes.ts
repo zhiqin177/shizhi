@@ -5,14 +5,15 @@ export const imagePath = new RegExp("^phones/qr/" + item + "\\.png$");
 const resource = new RegExp("^news/" + item + "$");
 const bookmark = new RegExp("^bookmarks/" + mark + "$");
 const device = new RegExp("^phones/" + item + "$");
-const scope = new RegExp("^phones/" + item + "/scope$");
-const progress = new RegExp("^phones/" + item + "/scope/progress$");
-const approval = new RegExp(
-  "^phones/" + item + "/scope/(?:summaries|progress)(?:/preview)?$",
+// Exact owner operations only. There is no generic device subpath or phone proxy.
+const scope = "^phones/" + item + "/scope";
+const deviceView = new RegExp(scope + "(?:/progress|/copies)?$");
+const devicePolicy = new RegExp(scope + "/setting$");
+const devicePost = new RegExp(
+  scope +
+    "/(?:candidates|progress/versions|summaries/(?:preview|confirm)|(?:progress|copies)(?:/preview)?)$",
 );
-const withdrawal = new RegExp(
-  "^phones/" + item + "/scope/summaries/" + item + "$",
-);
+const deviceRemove = new RegExp(scope + "/(?:summaries|copies)/" + item + "$");
 const review = new RegExp("^news/" + item + "/evidence$");
 const value: Record<string, (v: string) => boolean> = {
   q: (v) => [...v].length <= 140 && !/[\p{Cc}\uFFFD]/u.test(v),
@@ -37,7 +38,7 @@ export function journalAllowed(
   search: URLSearchParams,
 ) {
   if (method === "GET") {
-    if (scope.test(name) || progress.test(name)) return !search.size;
+    if (deviceView.test(name)) return !search.size;
     const fields = resource.test(name)
       ? ["offset"]
       : imagePath.test(name)
@@ -55,15 +56,15 @@ export function journalAllowed(
   if (search.size) return false;
   if (method === "POST")
     return (
-      approval.test(name) ||
+      devicePost.test(name) ||
       ["phones/code", "phones/confirm", "preferences/pause"].includes(name)
     );
   if (method === "PUT")
     return (
-      scope.test(name) ||
       name === "preferences" ||
       bookmark.test(name) ||
-      review.test(name)
+      review.test(name) ||
+      devicePolicy.test(name)
     );
   if (method === "DELETE")
     return (
@@ -71,7 +72,7 @@ export function journalAllowed(
       name === "phones/code" ||
       resource.test(name) ||
       device.test(name) ||
-      withdrawal.test(name) ||
+      deviceRemove.test(name) ||
       bookmark.test(name)
     );
   return false;

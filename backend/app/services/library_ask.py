@@ -8,7 +8,7 @@ from app.repositories.owned import owned
 from app.schemas import library_ask as spec
 from app.schemas.retrieval import Retrieve
 from app.services import ask_passages as passages
-from app.services import library, provenance, retrieval
+from app.services import library, model_choices, provenance, retrieval
 
 
 def _original(db, owner, key, version, project):
@@ -149,14 +149,30 @@ def _answer(db, owner, ask):
 
 
 def ask(factory, owner, data):
+    # The default stays local. A saved local choice enables the bounded supplementary
+    # pass or the relevance ordering without implying permission to send the question.
+    from app.services import ask_candidates
+
     with factory() as db:
         db.connection().exec_driver_sql("BEGIN")
+        prior = model_choices.choice_stamp(db, owner, "retrieval", "rerank")
         answer = _answer(db, owner, data)
-    if answer.items:
-        with factory() as db:
-            db.connection().exec_driver_sql("BEGIN")
-            for item in answer.items:
-                _resolve(db, owner, item)
+        if (
+            model_choices.local_selected(db, owner, "retrieval")
+            and answer.status in ("partial", "empty")
+            and len(answer.items) < ask_candidates.LIMIT
+        ):
+            expanded = ask_candidates.expand(db, owner, data, answer)
+            if len(expanded.items) > len(answer.items):
+                answer = expanded
+        if model_choices.local_selected(db, owner, "rerank") and len(answer.items) > 1:
+            answer = ask_candidates.rank_locally(data, answer)
+    with factory() as db:
+        db.connection().exec_driver_sql("BEGIN")
+        if model_choices.choice_stamp(db, owner, "retrieval", "rerank") != prior:
+            raise conflict()
+        for item in answer.items:
+            _resolve(db, owner, item)
     return answer
 
 

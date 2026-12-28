@@ -81,3 +81,9 @@ docs/会话交接.md
 docs/本阶段任务.md
 docs/流程状态.txt
 docs/流程历史.txt
+.local-desktop/
+scratch/
+*.trace
+*.pid
+*.sqlite3-*
+*.db-*

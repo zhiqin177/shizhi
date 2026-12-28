@@ -1,0 +1,441 @@
+.panel {
+  --access-text: #1b2925;
+  --access-secondary: #505e57;
+  --access-green: #20604e;
+  --access-active: #e7f0e8;
+  --access-rule: #e2e7e1;
+  --access-warm: #fff0d4;
+  --access-dark: #994315;
+  --access-panel: #edf3ec;
+  --access-dialog: #fff;
+  --access-soft: #f2f3ee;
+  color: var(--access-text);
+  font-size: 15px;
+  line-height: 1.7;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+:global([data-theme="dark"]) .panel,
+:global([data-paper="dark"]) .panel {
+  --access-text: #e1ede7;
+  --access-secondary: #bdcfc6;
+  --access-green: #a4dabc;
+  --access-active: #29483c;
+  --access-rule: #344c42;
+  --access-warm: #503927;
+  --access-dark: #ffd5b5;
+  --access-panel: #233b31;
+  --access-dialog: #1b2823;
+  --access-soft: #334b42;
+}
+.header {
+  padding-bottom: 25px;
+  border-bottom: 1px solid var(--access-rule);
+}
+.title,
+.actions,
+.footer,
+.row,
+.device,
+.info,
+.help,
+.warning,
+.status,
+.mark,
+.link,
+.action,
+.primary {
+  display: flex;
+  align-items: center;
+}
+.title,
+.actions,
+.footer {
+  justify-content: space-between;
+  gap: 15px;
+  flex-wrap: wrap;
+}
+.title {
+  min-height: 51px;
+}
+.panel .title h1 {
+  font-family: var(--serif);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 42px;
+  color: var(--access-text);
+  margin: 0;
+}
+.panel p,
+.copy > span,
+.actions,
+.empty {
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--access-secondary);
+  margin: 0;
+}
+.panel .header p {
+  font-size: 15px;
+  line-height: 26px;
+}
+.panel > h2 {
+  font-size: 15px;
+  line-height: 23px;
+  font-weight: 700;
+  color: var(--access-green);
+  padding: 26px 0 10px;
+  margin: 0;
+}
+.row,
+.device {
+  text-align: left;
+  gap: 16px;
+  min-height: 76px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--access-rule);
+}
+.device {
+  min-height: 88px;
+  width: 100%;
+}
+.device:hover strong,
+.panel .link:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.device[aria-pressed="true"] .circle {
+  background: var(--access-active);
+}
+.copy {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+.copy strong {
+  font-size: 16.5px;
+  line-height: 25px;
+  font-weight: 700;
+  color: var(--access-text);
+}
+.circle {
+  width: 40px;
+  height: 40px;
+  background: var(--access-soft);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.actions {
+  justify-content: flex-start;
+  gap: 12px;
+  min-height: 66px;
+  padding: 10px 0;
+}
+.actions p {
+  flex: 1;
+}
+.actions .link {
+  margin-left: auto;
+}
+.link,
+.action,
+.primary,
+.status {
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 500;
+  color: var(--access-green);
+  justify-content: center;
+  gap: 6px;
+  flex: none;
+  min-height: 42px;
+}
+.action,
+.primary {
+  border-radius: 9px;
+  padding: 7px 13px;
+}
+.action {
+  border: 1px solid var(--access-rule);
+  min-height: 38px;
+}
+.action:hover {
+  background: var(--access-active);
+}
+.primary {
+  background: #194d40;
+  color: #fff;
+}
+.primary:hover {
+  background: #103c32;
+}
+.mark {
+  gap: 23px;
+  padding-right: 7px;
+  flex: none;
+}
+.mark span,
+.badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 23px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  color: var(--access-green);
+  background: var(--access-active);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+}
+.mark[data-state="false"] span {
+  background: var(--access-warm);
+  color: var(--access-dark);
+}
+.mark[data-state="unknown"] span {
+  color: var(--access-secondary);
+  background: var(--access-soft);
+}
+.mark i {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 44px;
+  height: 26px;
+  padding: 3px;
+  border-radius: 15px;
+  background: var(--access-rule);
+}
+.mark i:after {
+  content: "";
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #65736b;
+}
+.mark[data-state="true"] i {
+  background: #20604e;
+  justify-content: flex-end;
+}
+.mark[data-state="true"] i:after {
+  background: #fff;
+}
+.panel .help {
+  gap: 10px;
+  margin: 17px 0;
+  line-height: 21px;
+  font-size: 13px;
+}
+.panel .empty {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--access-rule);
+}
+.info,
+.note,
+.warning,
+.notice {
+  margin: 18px 0;
+  padding: 15px 17px;
+  background: var(--access-panel);
+  border-radius: 12px;
+  align-items: flex-start;
+  gap: 12px;
+}
+.info strong,
+.note strong,
+.warning strong {
+  font-size: 15px;
+  line-height: 23px;
+  font-weight: 700;
+}
+.info p,
+.note p,
+.warning p,
+.notice p {
+  margin: 5px 0 0;
+}
+.panel summary {
+  font-size: 14px;
+  margin-top: 7px;
+  cursor: pointer;
+  color: var(--access-green);
+}
+.warning,
+.notice {
+  color: var(--access-dark);
+  background: var(--access-warm);
+}
+.notice button {
+  margin-top: 12px;
+}
+.panel .dialog {
+  width: min(565px, calc(100vw - 36px));
+  border-radius: 18px;
+  color: var(--access-text);
+  background: var(--access-dialog);
+}
+.dialog :global(.modal-bar) {
+  padding: 12px 20px 12px 25px;
+  min-height: 68px;
+  border-color: var(--access-rule);
+}
+.dialog :global(.modal-body) {
+  padding: 22px 25px 0;
+  scrollbar-gutter: auto;
+}
+.dialog :global(.modal-bar) h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 20px;
+  line-height: 31px;
+  font-weight: 700;
+  color: var(--access-text);
+}
+.dialog :global(.modal-bar) h2::before {
+  content: "";
+  width: 20px;
+  height: 20px;
+  background: url("./reading-access-art/folder.svg") center no-repeat;
+}
+.phoneDialog :global(.modal-bar) h2::before {
+  background-image: url("./reading-access-art/phone.svg");
+}
+.dialog :global(.modal-bar) button {
+  background: transparent url("./reading-access-art/close.svg") center no-repeat;
+  width: 42px;
+  height: 42px;
+  border-radius: 9px;
+}
+.dialog :global(.modal-bar) button:hover {
+  background-color: var(--access-soft);
+}
+.dialog :global(.modal-bar) button svg {
+  display: none;
+}
+.dialog .footer {
+  border-top: 1px solid var(--access-rule);
+  margin: 24px -25px 0;
+  padding: 17px 25px;
+}
+.footer .primary {
+  margin-left: auto;
+}
+.detail,
+.gear,
+.phone,
+.more,
+.small,
+.phoneInfo,
+.plus,
+.emptyIcon,
+.alert,
+.layers,
+.folder,
+.list {
+  display: inline-block;
+  flex: none;
+  background-repeat: no-repeat;
+  background-position: center;
+}
+.detail {
+  width: 15px;
+  height: 15px;
+  background-image: url("./reading-access-art/detail.svg");
+}
+.gear {
+  width: 16px;
+  height: 16px;
+  background-image: url("./reading-access-art/gear.svg");
+}
+.phone {
+  width: 20px;
+  height: 20px;
+  background-image: url("./reading-access-art/phone.svg");
+}
+.more {
+  width: 18px;
+  height: 18px;
+  background-image: url("./reading-access-art/more.svg");
+}
+.small {
+  width: 17px;
+  height: 17px;
+  background-image: url("./reading-access-art/phone-small.svg");
+}
+.phoneInfo {
+  width: 19px;
+  height: 19px;
+  background-image: url("./reading-access-art/phone-info.svg");
+}
+.plus {
+  width: 17px;
+  height: 17px;
+  background-image: url("./reading-access-art/plus.svg");
+}
+.emptyIcon {
+  width: 15px;
+  height: 15px;
+  background-image: url("./reading-access-art/empty.svg");
+}
+.alert {
+  width: 19px;
+  height: 19px;
+  background-image: url("./reading-access-art/alert.svg");
+}
+.layers {
+  width: 20px;
+  height: 20px;
+  background-image: url("./reading-access-art/layers.svg");
+}
+.folder {
+  width: 20px;
+  height: 20px;
+  background-image: url("./reading-access-art/folder.svg");
+}
+.list {
+  width: 20px;
+  height: 20px;
+  background-image: url("./reading-access-art/list.svg");
+}
+@media (max-width: 720px) {
+  .panel .title h1 {
+    font-size: 24px;
+  }
+  .row,
+  .device {
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 14px 0;
+  }
+  .copy {
+    flex-basis: 140px;
+  }
+  .mark {
+    gap: 8px;
+    padding: 0;
+  }
+  .mark i {
+    display: none;
+  }
+  .panel .header p {
+    margin-top: 8px;
+  }
+  .panel .dialog {
+    width: calc(100vw - 20px);
+  }
+  .dialog :global(.modal-body) {
+    padding: 17px 17px 0;
+  }
+  .dialog .footer {
+    margin: 16px -17px 0;
+    padding: 15px 17px;
+  }
+  .status {
+    font-size: 13px;
+  }
+}

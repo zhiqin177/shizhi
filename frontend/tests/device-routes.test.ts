@@ -8,13 +8,19 @@ const root = "/api/v1/journal/phones/";
 const scope = phone + "/scope";
 const operations = [
   ["GET", scope],
-  ["PUT", scope],
   ["GET", scope + "/progress"],
+  ["GET", scope + "/copies"],
+  ["PUT", scope + "/setting"],
+  ["POST", scope + "/candidates"],
+  ["POST", scope + "/progress/versions"],
   ["POST", scope + "/progress/preview"],
   ["POST", scope + "/progress"],
   ["POST", scope + "/summaries/preview"],
-  ["POST", scope + "/summaries"],
+  ["POST", scope + "/summaries/confirm"],
+  ["POST", scope + "/copies/preview"],
+  ["POST", scope + "/copies"],
   ["DELETE", scope + "/summaries/" + approval],
+  ["DELETE", scope + "/copies/" + approval],
 ];
 const pairing = [
   ["GET", ""],
@@ -52,6 +58,11 @@ function checkMethods(path: string, routes: string[][]) {
 describe("desktop device permission routes", () => {
   it.each(operations)("allows %s %s without parameters", (method, path) => {
     expect(accepts(method, root + path)).toBe(true);
+  });
+
+  it("denies the former batch change and unconfirmed summary paths", () => {
+    expect(accepts("PUT", root + scope)).toBe(false);
+    checkMethods(scope + "/summaries", []);
   });
 
   it("limits each scope path to its exact HTTP methods", () => {

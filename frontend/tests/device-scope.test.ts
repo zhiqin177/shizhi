@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import {
@@ -157,28 +158,37 @@ describe("one device at a time", () => {
       code: "stale",
     });
   });
-  it("sends exactly the three new choices when retiring a legacy grant", async () => {
-    const calls = reply({
-      ...scope,
-      version: 5,
-      research: false,
-      projects: false,
-    });
-    await saveOptions(
-      { ...current, legacy: true },
-      { ...current, research: false, projects: false },
-    );
+  it("retiring a legacy grant requires every new category to be off", async () => {
+    const off = { public_news: false, research: false, projects: false };
+    const calls = reply({ ...scope, version: 5, ...off });
+    const old = { ...current, legacy: true };
+    for (const key of ["public_news", "research", "projects"]) {
+      await expect(
+        saveOptions(old, { ...off, [key]: true }),
+      ).rejects.toMatchObject({ code: "stale" });
+    }
+    expect(calls).toHaveLength(0);
+    await saveOptions(old, off);
     expect(calls).toEqual([
       {
         method: "PUT",
-        path: root,
-        body: {
-          version,
-          confirm: true,
-          public_news: true,
-          research: false,
-          projects: false,
-        },
+        path: root + "/setting",
+        body: { version, confirm: true, setting: "upgrade", enabled: false },
+      },
+    ]);
+  });
+  it("rejects batch changes and sends exactly one category for a current grant", async () => {
+    const calls = reply({ ...scope, version: 5, projects: false });
+    await expect(
+      saveOptions(current, { ...current, projects: false, research: false }),
+    ).rejects.toMatchObject({ code: "stale" });
+    expect(calls).toHaveLength(0);
+    await saveOptions(current, { ...current, projects: false });
+    expect(calls).toEqual([
+      {
+        method: "PUT",
+        path: root + "/setting",
+        body: { version, confirm: true, setting: "projects", enabled: false },
       },
     ]);
   });
@@ -226,7 +236,7 @@ describe("approval snapshot", () => {
       { method: "POST", path: root + "/summaries/preview", body: draft },
       {
         method: "POST",
-        path: root + "/summaries",
+        path: root + "/summaries/confirm",
         body: { ...draft, confirm: true, preview_id },
       },
     ]);

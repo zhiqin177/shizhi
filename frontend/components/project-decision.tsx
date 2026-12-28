@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { ReadError } from "@/lib/client";
 import type { Change, Progress } from "@/lib/operations";
 import {
@@ -121,7 +121,7 @@ export function ProjectDecision({
 }) {
   const [title, action, note] = wording(p, edit);
   const feedback = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     // The submit control becomes disabled on a stale receipt. Keep keyboard
     // focus inside the dialog, on the action that can safely recover it.
     const region = feedback.current;

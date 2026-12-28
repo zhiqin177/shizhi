@@ -178,13 +178,18 @@ describe.runIf(hasCases)("FR1–FR3 in-process API responses in desktop pages", 
     render(<ProjectPage id={project.id} />);
     const button = await screen.findByRole("button", { name: "确认改期" });
     const current = screen.getByText("当前安排").closest("section")!;
-    expect(current).toHaveTextContent("2026 年 12 月 28 日");
+    const due = () => within(current).getByText("截止日").parentElement!;
+    expect(within(due()).getByText("2026 年 12 月 28 日", { selector: "dd" })).toBeVisible();
     expect(screen.getByText("建议的截止日").parentElement).toHaveTextContent("待补充");
     expect(document.body).not.toHaveTextContent("2024 年 1 月 1 日");
     fireEvent.click(button);
     expect(await screen.findByText(/已全部核对/)).toBeVisible();
-    expect(current).not.toHaveTextContent("2026 年 12 月 28 日");
-    expect(screen.getByText("截止日").parentElement).toHaveTextContent("待补充");
+    // The receipt can be dated the same day as the old deadline. Check
+    // both the current value itself and the separate provenance timestamp.
+    expect(projectDetail.parse(c.accepted).due).toBeNull();
+    expect(within(current).queryByText("2026 年 12 月 28 日", { selector: "dd" })).toBeNull();
+    expect(within(due()).getByText("待补充", { selector: "dd" })).toBeVisible();
+    expect(due().querySelector(".work-proof")).toHaveTextContent(/进度\.md · \d{4} 年 \d{1,2} 月 \d{1,2} 日 \d{2}:\d{2}/);
     expect(screen.getByText(/截止日 · 2026 年 12 月 28 日 → 待补充/)).toBeInTheDocument();
     const writes = requests.mock.calls.filter(([, init]) => init.method === "POST");
     expect(writes).toHaveLength(1);

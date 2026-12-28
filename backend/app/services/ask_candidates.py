@@ -66,6 +66,18 @@ def _leads(db, owner, options, items):
                 yield hit
 
 
+def rank_locally(ask: spec.Ask, answer: spec.Answer) -> spec.Answer:
+    """Use the same evidence as the answer. Never remove a dissenting passage."""
+    queries = [_tokens(x) for x in dict.fromkeys([ask.q, *ask_passages.questions(ask.q)[:5]])]
+
+    def relevance(item):
+        chars, grams = _tokens(item.quote)
+        scores = [len(chars & c) + sum(len(g) * 2 for g in grams & terms) for c, terms in queries]
+        return max(scores), sum(scores)
+
+    return answer.model_copy(update={"items": sorted(answer.items, key=relevance, reverse=True)})
+
+
 def expand(db, owner, ask: spec.Ask, answer: spec.Answer) -> spec.Answer:
     """Build a review slate from _answer in its original read snapshot."""
     options = Retrieve(q=ask.q, project_id=ask.project_id, limit=16)

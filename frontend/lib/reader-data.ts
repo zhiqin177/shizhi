@@ -21,6 +21,8 @@ export type Scope = {
   q: string;
   day?: string;
   project_id?: string;
+  favorites_only?: boolean;
+  daily_only?: boolean;
 };
 export const link = z.object({ key, title: text, version: revision });
 export type LinkItem = z.infer<typeof link>;
@@ -30,6 +32,23 @@ const timeInfo = z.object({
   datetime: text.nullable(),
   label: text,
 });
+const report = z.object({
+  id,
+  version: revision,
+  title: text,
+  position: revision,
+});
+export type DailyReport = z.infer<typeof report>;
+const dailyOriginal = z
+  .object({
+    state: z.enum(["available", "missing", "ambiguous"]),
+    text,
+    url: text,
+    report: report.nullable(),
+  })
+  .refine((r) =>
+    r.state === "available" ? !!r.report && !!r.text.trim() : r.text === "",
+  );
 const row = link
   .extend({
     id,
@@ -46,9 +65,15 @@ const row = link
     topic: text,
     tags: z.array(text),
     favorite: z.boolean(),
+    project_ids: z.array(id).optional(),
     corrected: z.boolean(),
+    daily_original: dailyOriginal.nullish(),
   })
-  .refine((r) => r.key.split(":")[1] === r.id);
+  .refine(
+    (r) =>
+      r.key.split(":")[1] === r.id &&
+      (!r.daily_original || r.key.startsWith("article:")),
+  );
 export type Story = z.infer<typeof row>;
 const windowSchema = z.object({
   schema_version: z.literal("reading.feed.v1"),
@@ -70,6 +95,7 @@ export const projects = z.object({
 const details = windowSchema.extend({
   item: row,
   original_title: text,
+  daily_edition_id: id.nullish(),
   body: text,
   body_kind: z.enum([
     "original",
@@ -80,6 +106,18 @@ const details = windowSchema.extend({
     "unknown",
   ]),
   url: text,
+  article_evidence: z
+    .object({
+      id,
+      version: revision,
+      saved_version: whole,
+      project_id: id.nullable(),
+      archived: z.boolean(),
+      origin_ids: z.array(id),
+      source: text,
+      kind: text,
+    })
+    .nullish(),
   previous: link.nullable(),
   next: link.nullable(),
   return_key: key,
@@ -101,6 +139,7 @@ export type Target = {
   anchor: string;
   snapshot?: string;
   highlight?: { start: number; end: number; quote: string };
+  originalEdition?: string;
 };
 export async function loadDetail(t: Target, s: AbortSignal) {
   const body = {
@@ -113,6 +152,26 @@ export async function loadDetail(t: Target, s: AbortSignal) {
   const d = await post("reading/feed/detail", details, body, s);
   if (
     d.item.key !== body.key ||
+    (t.scope.daily_only &&
+      (!d.item.key.startsWith("article:") ||
+        [d.previous, d.next].some(
+          (n) => n && !n.key.startsWith("article:"),
+        ))) ||
+    (d.item.daily_original?.report &&
+      !d.article_evidence?.origin_ids.includes(
+        d.item.daily_original.report.id,
+      )) ||
+    (d.daily_edition_id &&
+      (!d.item.daily_original?.report ||
+        d.item.daily_original.state !== "available")) ||
+    (d.article_evidence && d.entry_evidence) ||
+    d.previous?.key === d.item.key ||
+    d.next?.key === d.item.key ||
+    (!!d.previous && d.previous.key === d.next?.key) ||
+    (!!d.article_evidence &&
+      (d.article_evidence.id !== d.item.id ||
+        d.article_evidence.version !== d.item.version ||
+        d.article_evidence.archived)) ||
     d.item.version !== body.version ||
     d.return_key !== body.anchor ||
     (t.snapshot && d.snapshot !== t.snapshot) ||
@@ -150,6 +209,7 @@ export const locationInfo = z.object({
   schema_version: z.literal("reading.location.v1"),
   key,
   source_version: revision,
+  visit_id: id.nullish(),
   visit_version: whole,
   visit_changed: z.boolean(),
   position: pct,
@@ -324,6 +384,7 @@ export function entryTarget(item: z.infer<typeof pin>, title: string): Target {
     anchor: k,
     link: { title, key: k, version: item.current_version },
     highlight: item.span,
+    originalEdition: item.kind === "original" ? ref.edition_id : undefined,
   };
 }
 export function requestId() {

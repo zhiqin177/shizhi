@@ -10,11 +10,10 @@ from app.core.errors import AppError, conflict
 from app.models.insights import Article, ArticleOrigin, NewsChange
 from app.models.library import Entry, Origin, Source
 from app.repositories.audit import log
-from app.repositories.owned import owned, writing
+from app.repositories.owned import owned, snapshot, writing
 from app.schemas import news_changes as spec
 from app.schemas.insights import Facts
 from app.services import news
-from app.services.phones import snapshot
 from app.services.research import INJECTION, digest, normalized
 from app.services.topic_frontier import _UNVERIFIED
 from app.tools.daily import public_link

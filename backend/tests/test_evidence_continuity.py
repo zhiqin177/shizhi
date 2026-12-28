@@ -7,7 +7,7 @@ from library_support import call, consent, grant, project, sync
 from test_brief_issues import EVENING, NOON
 from test_grok_daily import MINUTE, NINE, B, E, F, deliver
 from test_insights import accept
-from test_phone_continuity import counts, endpoints
+from test_phone_continuity import assert_previous_issue, counts, endpoints, project_clock
 from test_reading_devices import approve_migrated, scanned, send
 
 OLD = "220 毫秒"
@@ -108,7 +108,7 @@ def test_personal_review_between_editions_keeps_source_without_sending_edits(
         time.now += MINUTE
         revised = change(t, row)
         assert call(t, "briefs", cutoff=NOON)["news"][0]["state"] == "corrected"
-        assert send(t, phone, cutoff=NOON) == call(t, "briefs", cutoff=NOON)
+        assert_previous_issue(t, send(t, phone, cutoff=NOON), NOON, sample="personal-corrected")
         assert sync(t, src)["added"] == 0
         time.now = EVENING
         assert t.state.scheduler.publish() == 1
@@ -121,13 +121,21 @@ def test_personal_review_between_editions_keeps_source_without_sending_edits(
             assert NEW in desk["news"][0]["excerpt"] and PERSONAL not in str(desk)
             assert NEW not in str(mobile) and PERSONAL not in str(mobile)
             assert "核对" in mobile["news"][0]["excerpt"] and mobile["news"][0]["url"] == row["url"]
+            # This is a personal edit. The prior public fields must not
+            # reveal who reviewed it or leak the desktop replacement.
+            delivered = mobile["news"][0]
+            assert "本人核对" not in str(mobile)
+            assert delivered["source"] == "Grok Bot 日报"
+            assert delivered["method"] == delivered["step"] == ""
+            assert delivered["title"] == delivered["topic"] == "弦音-2.0"
+            assert "stated_time" not in delivered
             assert call(t, "news/" + row["id"])["evidence"][0]["version"] == revised["version"]
         assert t.state.scheduler.publish() == 0 and counts(t)[:2] == (2, 2)
         call(t, "news/" + row["id"], "DELETE", **consent(revised))
         assert call(t, "bookmarks")["total"] == 0
         for cutoff in (NOON, EVENING):
             phone_view = send(t, phone, cutoff=cutoff)
-            assert phone_view == call(t, "briefs", cutoff=cutoff)
+            assert_previous_issue(t, phone_view, cutoff, sample="personal-withdrawn")
             assert phone_view["news"][0]["state"] == "withdrawn"
             assert all(word not in str(phone_view) for word in (OLD, NEW, row["url"], PERSONAL))
 
@@ -165,7 +173,8 @@ def test_saved_method_changes_status_only_after_last_current_source(t):
 def test_practice_replacement_preserves_personal_copy_without_endorsing_old_method(
     paths, tmp_path, monkeypatch
 ):
-    time = SimpleNamespace(now=NINE)
+    # The 0006 reference uses the same clock for the project event and the issue.
+    time = project_clock(monkeypatch)
     with endpoints(paths, time, monkeypatch) as t:
         phone = scanned(t)
         approve_migrated(t, phone)
@@ -195,7 +204,7 @@ def test_practice_replacement_preserves_personal_copy_without_endorsing_old_meth
         assert t.state.scheduler.publish() == 1
         for cutoff, state in ((NOON, "corrected"), (EVENING, "available")):
             page = send(t, phone, cutoff=cutoff)
-            assert page == call(t, "briefs", cutoff=cutoff)
+            assert_previous_issue(t, page, cutoff, sample="practice-editions")
             (entry,) = page["news"]
             assert entry["state"] == state and not entry["method"] and not entry["step"]
             assert RECIPE["example"] not in str(page) and row["url"] not in str(page)
@@ -242,7 +251,7 @@ def test_replaced_source_retires_earlier_selection_and_keeps_new_version_indepen
         assert t.state.scheduler.publish() == 1
         for cutoff in (NOON, EVENING):
             page = send(t, session, cutoff=cutoff)
-            assert page == call(t, "briefs", cutoff=cutoff)
+            assert_previous_issue(t, page, cutoff, sample="replacement-editions")
             assert OLD not in str(page)
             (entry,) = page["news"]
             if cutoff == NOON:
@@ -280,6 +289,8 @@ def test_reviewed_user_supplied_label_and_free_text_stay_on_desktop(paths, tmp_p
             mobile = send(t, phone, **({"cutoff": cutoff} if cutoff else {}))
             assert not any(value in str(mobile) for value in (OLD, user_label, PERSONAL))
             assert not mobile["news"][0]["topic"] and mobile["news"][0]["url"] == row["url"]
+            assert "本人核对" not in str(mobile)
+            assert "已核对" not in mobile["news"][0]["title"]
 
 
 def test_public_unchanged_facts_and_grant_do_not_follow_personal_edits(t):

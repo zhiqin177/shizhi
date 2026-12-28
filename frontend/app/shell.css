@@ -535,3 +535,10 @@ html {
     display: none;
   }
 }
+
+/* Keep the current page usable while waiting for a slower destination. */
+.nav-links a[aria-busy="true"] {
+  cursor: progress;
+  transition: box-shadow 100ms ease 180ms;
+  box-shadow: inset 3px 0 var(--pine);
+}

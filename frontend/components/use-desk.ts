@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useFirstRead } from "./desk-navigation";
+import { useJourney } from "./library-journey";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { client, explain, ReadError } from "@/lib/client";
 import { loadDesk, parseView, type Dashboard, type View } from "@/lib/today";
 
@@ -11,8 +13,12 @@ function locationView() {
 }
 
 export function useDesk() {
-  const [desk, setDesk] = useState<Dashboard | null>(null);
-  const [failure, setFailure] = useState<ReadError | null>(null);
+  const first = useFirstRead("today", loadDesk);
+  const started = useRef(first);
+  const [desk, setDesk] = useState<Dashboard | null>(first?.data ?? null);
+  const [failure, setFailure] = useState<ReadError | null>(
+    first?.error ?? null,
+  );
   const [busy, setBusy] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [view, setView] = useState<View | null>(null);
@@ -23,7 +29,7 @@ export function useDesk() {
   // A browser traversal finishes asynchronously. Keep the latest panel intent
   // until it lands, so a late hashchange cannot dismiss a new search or reader.
   const returning = useRef<{ next: View | null } | null>(null);
-  const verified = useRef(false);
+  const verified = useRef(!!first?.data);
   const authLost = useCallback((reason?: ReadError) => {
     flight.current?.abort();
     flight.current = null;
@@ -103,10 +109,33 @@ export function useDesk() {
     } else history.replaceState(history.state, "", "#today");
   }, []);
 
+  const { state, clear } = useJourney();
+  const resumePreview = useEffectEvent((next: View | null) => {
+    const place = state.pending ?? state.arrival;
+    if (!place || !("entry" in place) || location.pathname !== "/today") return;
+    if (next === "entry:" + place.entry) {
+      if (place === state.arrival) openedHere.current = true;
+      return;
+    }
+    clear();
+    if (next || place !== state.arrival) return;
+    // Restore after the dialog closes and the browser finishes its traversal.
+    requestAnimationFrame(() => {
+      if (location.pathname !== "/today" || locationView() || document.querySelector("dialog[open]")) return;
+      const trigger = document.querySelector<HTMLButtonElement>(
+        `.recent .entry-row[data-entry="${place.entry}"]`,
+      );
+      if (!trigger) return;
+      window.scrollTo(0, place.scroll);
+      trigger.focus({ preventScroll: true });
+    });
+  });
+
   useEffect(() => {
     let alive = true;
     function back() {
       const next = locationView();
+      resumePreview(next);
       const pending = returning.current;
       returning.current = null;
       if (!next) {
@@ -145,7 +174,10 @@ export function useDesk() {
     queueMicrotask(() => {
       if (alive) {
         back();
-        void reload();
+        const initial = started.current;
+        started.current = undefined;
+        if (!initial) void reload();
+        else if (initial.error?.unauthorized) authLost(initial.error);
       }
     });
     return () => {

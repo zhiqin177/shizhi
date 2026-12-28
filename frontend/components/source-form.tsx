@@ -41,7 +41,7 @@ const groups: { label: string; options: SourceKind[] }[] = [
   { label: "报告", options: ["reports"] },
   { label: "项目进度", options: ["progress_file", "progress_drop"] },
   {
-    label: "Grok Bot 日报",
+    label: "每日资讯",
     options: ["grok_file", "grok_folder", "grok_daily"],
   },
 ];
@@ -82,7 +82,7 @@ export function scope(kind: SourceKind) {
   if (isDaily(kind))
     return (
       (kind === "grok_file" ? "只读所选日报文件。" : "只读专用文件夹第一层。") +
-      "支持 Markdown、TXT、JSON、JSONL。请提前让 Grok Bot 投递。"
+      "支持 Markdown、TXT、JSON、JSONL。请先将日报保存到所选位置。"
     );
   return "只读你指定的 JSON 或 JSONL 文件。" + research;
 }

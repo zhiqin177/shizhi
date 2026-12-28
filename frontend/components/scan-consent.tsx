@@ -4,14 +4,13 @@ import { useState } from "react";
 import {
   decision,
   discoveryView,
-  read,
   write,
   type DiscoveryView,
   type ScanLocation,
 } from "@/lib/operations";
 import { stamp } from "@/lib/today";
 import { ReadError } from "@/lib/client";
-import { useAction, useRead } from "./use-work";
+import { useAction } from "./use-work";
 import {
   ArrowsClockwise,
   ArrowRight,
@@ -35,69 +34,30 @@ type Props = {
   onChoose?: () => void;
   onConnect?: () => void;
   classify?: boolean;
+  onPending?: (busy: boolean) => void;
   onRecheck: () => void;
 };
 
-type Intent = "enable" | "disable" | "save" | "locations" | "refresh" | "skip";
+type Intent = "enable" | "disable" | "save" | "refresh" | "skip";
 const progress = {
   enable: "正在扫描所选位置…",
   disable: "正在关闭扫描…",
   save: "正在更新范围并扫描…",
-  locations: "正在保存位置…",
   refresh: "正在重新扫描…",
   skip: "正在保存…",
 };
 
-export function ScanConsent(props: Props) {
-  // A saved scope can exist before the first scan. The home prompt only has
-  // a revision number, so recover the scope before showing any switch.
-  if (!props.view && props.version > 1) return <SavedPrompt {...props} />;
-  return <ScanControls {...props} home={!props.view} />;
-}
-function SavedPrompt(props: Props) {
-  const state = useRead("scan-prompt-" + props.version, (signal) =>
-    read("discovery", discoveryView, signal),
-  );
-  if (
-    state.error ||
-    (state.data &&
-      (state.data.scan_enabled ||
-        state.data.scanned_at ||
-        state.data.dismissed))
-  ) {
-    return (
-      <div className="work-note caution" role="alert">
-        请重新核对当前的扫描设置。
-        <button type="button" className="text-link" onClick={props.onRecheck}>
-          查看当前状态
-        </button>
-      </div>
-    );
-  }
-  if (!state.data) return <p role="status">正在读取已选位置…</p>;
-  return (
-    <ScanControls
-      {...props}
-      home
-      view={state.data}
-      version={state.data.version}
-    />
-  );
-}
-function ScanControls({
-  version: incomingVersion,
-  view: incomingView,
-  home,
-  classify,
+export function ScanConsent({
+  version,
+  view,
   summary,
   onChange,
   onChoose,
   onConnect,
+  classify,
+  onPending,
   onRecheck,
-}: Props & { home: boolean }) {
-  const [stored, store] = useState<DiscoveryView>();
-  const view = home ? (stored ?? incomingView) : incomingView;
-  const version = view?.version ?? incomingVersion;
+}: Props) {
   const action = useAction();
   const [skipped, setSkipped] = useState(false);
   const [intent, setIntent] = useState<Intent>();
@@ -119,85 +79,59 @@ function ScanControls({
   function select(choice: Intent) {
     if (action.disabled) return;
     const enable = choice === "enable" || choice === "save";
-    if ((enable || choice === "locations") && unavailable) return;
+    if (enable && unavailable) return;
     setIntent(choice);
-    void action.submit(
-      async () => {
-        const input = decision({ version });
-        if (choice === "skip")
-          return write("discovery", discoveryView, "PATCH", input);
-        if (choice === "refresh")
-          return write("discovery/rescan", discoveryView, "POST", input);
-        if (choice === "locations") {
-          if (enabled || !selected.length) throw new ReadError("stale");
-          const next = await write(
-            "discovery/locations",
-            discoveryView,
-            "PUT",
-            {
-              ...input,
-              locations: selected,
-            },
-          );
+    onPending?.(true);
+    void action
+      .submit(
+        async () => {
+          const input = decision({ version });
+          if (choice === "skip")
+            return write("discovery", discoveryView, "PATCH", input);
+          if (choice === "refresh")
+            return write("discovery/rescan", discoveryView, "POST", input);
+          const locations = enable ? selected : saved;
+          const next = await write("discovery/scan", discoveryView, "PUT", {
+            ...input,
+            enabled: enable,
+            locations,
+          });
           if (
-            next.scan_enabled ||
-            next.version <= version ||
-            next.scan_locations.length !== selected.length ||
-            !selected.every((key) => next.scan_locations.includes(key)) ||
-            next.apps.length ||
-            next.scanned_at !== 0 ||
-            next.partial ||
-            next.dismissed !== !!view?.dismissed
+            next.scan_enabled !== enable ||
+            next.scan_locations.length !== locations.length ||
+            !locations.every((v) => next.scan_locations.includes(v))
           )
             throw new ReadError("stale");
           return next;
-        }
-        const locations = enable ? selected : saved;
-        const next = await write("discovery/scan", discoveryView, "PUT", {
-          ...input,
-          enabled: enable,
-          locations,
-        });
-        if (
-          next.scan_enabled !== enable ||
-          next.scan_locations.length !== locations.length ||
-          !locations.every((v) => next.scan_locations.includes(v))
-        )
-          throw new ReadError("stale");
-        return next;
-      },
-      (result) => {
-        if (choice === "skip") {
-          setSkipped(result.dismissed);
-          return;
-        }
-        if (choice === "locations" && home) {
-          store(result);
-          setSelected(result.scan_locations);
-          return;
-        }
-        if (onChange) {
-          onChange(
-            result,
-            choice === "enable" && !scanned && result.apps.length > 0,
-          );
-          if (choice !== "refresh") {
-            setShow(!result.scan_enabled);
-            setSelected(result.scan_locations);
+        },
+        (result) => {
+          if (choice === "skip") {
+            setSkipped(result.dismissed);
+            return;
           }
-        } else {
-          window.location.assign(
-            result.apps.length ? "/sources#discover" : "/sources",
-          );
-        }
-      },
-    );
+          if (onChange) {
+            onChange(
+              result,
+              choice === "enable" && !scanned && result.apps.length > 0,
+            );
+            if (choice !== "refresh") {
+              setShow(!result.scan_enabled);
+              setSelected(result.scan_locations);
+            }
+          } else {
+            window.location.assign(
+              result.apps.length ? "/sources#discover" : "/sources",
+            );
+          }
+        },
+      )
+      .finally(() => onPending?.(false));
   }
   return (
     <section
       className={
         "scan-permission" +
-        (!home ? " on-sources" : "") +
+        (view ? " on-sources" : "") +
         (scanned ? " discover-panel" : "")
       }
       aria-label="扫描许可"
@@ -238,16 +172,15 @@ function ScanControls({
                     type="button"
                     aria-pressed={checked}
                     disabled={action.disabled}
-                    onClick={() => {
-                      setIntent(undefined);
+                    onClick={() =>
                       setSelected(
                         places
                           .filter((p) =>
                             p.key === key ? !checked : selected.includes(p.key),
                           )
                           .map((p) => p.key),
-                      );
-                    }}
+                      )
+                    }
                   >
                     <span aria-hidden>
                       {checked && <Check size={14} weight="bold" />}
@@ -265,28 +198,6 @@ function ScanControls({
                   ? "保存前仍按原范围扫描。"
                   : "清单仅保存在本机。读取资料需另行确认。"}
             </div>
-            {!enabled && (
-              <div className="scan-decisions">
-                <button
-                  type="button"
-                  className="outline-action"
-                  disabled={
-                    action.disabled ||
-                    unavailable ||
-                    (!dirty && !!view?.scan_locations.length)
-                  }
-                  onClick={() => select("locations")}
-                >
-                  保存位置
-                </button>
-                <small>
-                  仅保存选择，扫描保持关闭。
-                  {scanned && dirty
-                    ? "更改后会清空旧发现列表，已有来源不变。"
-                    : ""}
-                </small>
-              </div>
-            )}
             {enabled && (
               <div className="scan-decisions">
                 <button
@@ -366,21 +277,23 @@ function ScanControls({
                   重新扫描
                 </button>
               )}
-              <button
-                type="button"
-                className="work-button"
-                onClick={onChoose}
-                disabled={action.busy}
-              >
-                {count ? "选择应用" : "手动添加"}
-                <ArrowRight size={17} aria-hidden />
-              </button>
+              {onChoose && (
+                <button
+                  type="button"
+                  className="work-button"
+                  onClick={onChoose}
+                  disabled={action.busy}
+                >
+                  {count ? "选择应用" : "手动添加"}
+                  <ArrowRight size={17} aria-hidden />
+                </button>
+              )}
             </div>
           </div>
         )}
-        {!scanned && (
+        {!scanned && (!view || onChoose) && (
           <div className="scan-bottom">
-            {!home ? (
+            {view ? (
               <button
                 type="button"
                 className="text-link"
@@ -415,11 +328,7 @@ function ScanControls({
           </button>
         )}
         <div role="status" className="scan-progress">
-          {action.busy && intent
-            ? progress[intent]
-            : intent === "locations" && !action.error && !dirty
-              ? "位置已保存，未开启扫描。"
-              : ""}
+          {action.busy && intent ? progress[intent] : ""}
         </div>
         {action.error && (
           <div className="scan-error" role="alert">

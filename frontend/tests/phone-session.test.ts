@@ -4,8 +4,73 @@ import { StorageFailure } from "@/phone/device";
 import { Reader } from "@/phone/session";
 import { pageFor } from "@/phone/route";
 import { ReaderFault } from "@/phone/transport";
-import type { Feed, FeedQuery, Projects } from "@/phone/projection";
-import { card, feed, last, projectPage } from "./phone-samples";
+import type { FeedQuery } from "@/phone/projection";
+import type { Feed, Progress, Projects, Slot } from "@/phone/projection";
+
+const card: Progress = {
+  alias: "测量工具",
+  stage: "校准",
+  updated: "2026-12-31T23:59",
+  latest: "样本已经去重。",
+  next: "复核离群值",
+  due: "2027-01-01",
+  history: [
+    ["12 月 30 日", "收齐记录。"],
+    ["2026-12-31", "核对重复项。"],
+  ],
+};
+const projectPage: Projects = {
+  schema_version: "phone.projects.v1",
+  items: [card],
+};
+const item: Slot = {
+  section: "news",
+  day: "2026-12-30",
+  time_info: {
+    basis: "original",
+    precision: "day",
+    datetime: "2026-12-30",
+    label: "原文 · 2026 年 12 月 30 日",
+  },
+  story: {
+    state: "available",
+    title: "测量精度更新",
+    topic: "测量",
+    excerpt: "支持按来源筛选。",
+    source: "每日摘录",
+    kind: "lead",
+    published_at: 1798560000000,
+    received_at: null,
+    late: false,
+    stated_date: true,
+    stated_time: false,
+    url: "",
+    method: "",
+    step: "",
+  },
+};
+const feed: Feed = {
+  schema_version: "phone.feed.v1",
+  today: "2027-01-01",
+  items: [item],
+  next_page: {
+    before: null,
+    offset: 0,
+    cutoff: 1798689600000,
+    news_offset: 12,
+  },
+};
+const last: Feed = {
+  ...feed,
+  items: [
+    {
+      ...item,
+      section: "product",
+      story: { ...item.story, title: "怎样核对表格" },
+    },
+  ],
+  next_page: null,
+};
 
 const device: DeviceKeys = {
   id: "a".repeat(32),
@@ -50,6 +115,12 @@ function setup(page = progress) {
       challenge: { digits: "000000", expires_at: 1 },
     })),
     status: vi.fn(async () => true),
+    negotiate: vi.fn(
+      async (): Promise<{ paired: boolean; capabilities?: string[] }> => ({
+        paired: true,
+        capabilities: ["phone.feed.v1", "phone.projects.v1"],
+      }),
+    ),
     logout: vi.fn(async () => {}),
     read: vi.fn(async () => {
       throw new Error("not a brief");
@@ -106,7 +177,7 @@ describe("active device and session lifecycle", () => {
     await reader.navigate(pageFor("#connection"));
     expect(reader.snapshot().feed).toBeUndefined();
     expect(api.read).not.toHaveBeenCalled();
-    expect(api.status).toHaveBeenCalledTimes(3);
+    expect(api.negotiate).toHaveBeenCalledTimes(3);
   });
   it("refreshes the scoped page even when device status remains paired", async () => {
     const { reader, api } = setup();

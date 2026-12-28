@@ -9,7 +9,7 @@ export const originNames: Record<Card["sources"][number]["source"], string> = {
   orca: "Orca",
   grok: "Grok Bot",
   reports: "报告收件箱",
-  grok_daily: "Grok Bot 日报",
+  grok_daily: "每日资讯",
   manual: "手动导入",
   codex: "Codex",
   claude: "Claude Code",

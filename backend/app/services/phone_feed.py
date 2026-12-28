@@ -1,8 +1,16 @@
 """Join existing phone-safe pages in one snapshot without exposing desktop sources."""
 
-from app.schemas.briefs import PhoneStory, PhoneWindow, Query, ReadingItem
+from app.schemas.briefs import (
+    PhoneNewsWindow,
+    PhonePublicStory,
+    PhoneStory,
+    PhoneWindow,
+    Query,
+    ReadingItem,
+)
 from app.services import briefs, phone_projection
 from app.services.phone_keys import denied
+from app.services.phone_original import news_story, public_originals
 from app.services.reading_time import reading_time
 from app.tools.daily import local
 
@@ -33,19 +41,22 @@ def _card(value, news, today=None, *, approved_section=None):
     return PhoneStory(section=section, day=day, story=value, time_info=info)
 
 
-def feed(db, owner, query, now, scope):
+def feed(db, owner, query, now, scope, *, originals=False):
     # Only the already paired device's read projection. Never call the desktop feed
     # here: it may contain full text, library keys, annotations and local project links.
-    if query.before is not None:
+    if query.before is not None or (originals and (scope.legacy or not scope.public_news)):
         raise denied()
     cursor = Query(cutoff=query.cutoff, offset=query.offset, news_offset=query.news_offset)
     today = local(now).date()
     items = []
     for _ in range(3):
+        refs = [] if originals else None
         page = briefs.reading(
             db,
             owner,
             now=now,
+            legacy_receipts=scope.legacy,
+            news_refs=refs,
             cutoff=cursor.cutoff,
             before=cursor.cutoff,
             offset=cursor.offset,
@@ -66,7 +77,15 @@ def feed(db, owner, query, now, scope):
                     published_at=action.confirmed_at,
                 )
                 items.append(_card(item, False, today, approved_section="product"))
-        items.extend(_card(item, True, today) for item in page.news)
+        if originals:
+            projected = [news_story(item) for item in page.news]
+            for item, proof in public_originals(db, owner, projected, refs, scope):
+                card = _card(item, True, today)
+                items.append(
+                    PhonePublicStory(**card.model_dump(), original=proof) if proof is not None else card
+                )
+        else:
+            items.extend(_card(item, True, today) for item in page.news)
         more = cursor.offset + len(page.items) if scope.legacy else 0
         news_more = cursor.news_offset + len(page.news)
         if (scope.legacy and more < page.total) or news_more < page.news_total:
@@ -79,4 +98,5 @@ def feed(db, owner, query, now, scope):
         if len(items) >= briefs.PAGE:
             break
     items.sort(key=lambda r: r.story.received_at or r.story.published_at or 0, reverse=True)
-    return PhoneWindow(today=today.isoformat(), items=items, next_page=cursor)
+    window = PhoneNewsWindow if originals else PhoneWindow
+    return window(today=today.isoformat(), items=items, next_page=cursor)

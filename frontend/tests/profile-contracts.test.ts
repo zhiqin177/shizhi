@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import { allowed } from "@/lib/gateway";
 import { bodyLimit } from "@/lib/management";
@@ -72,14 +73,10 @@ const info = {
 describe("desktop profile operations", () => {
   it.each([
     ["GET", root],
-    ["PUT", "discovery/locations"],
     ["POST", root + "/preview"],
     ["POST", root + "/confirm"],
-    ["POST", "collection/preview"],
-    ...["permission", "schedule", "collection"].map((field) => [
-      "PUT",
-      root + "/" + key + "/" + field,
-    ]),
+    ["POST", root + "/access/preview"],
+    ["POST", root + "/access/confirm"],
   ])(
     "limits %s %s to its exact path, verb and desktop session",
     (method, name) => {
@@ -105,6 +102,25 @@ describe("desktop profile operations", () => {
       }
     },
   );
+  it.each([
+    ["PUT", "discovery/locations"],
+    ["POST", "collection/preview"],
+    ...["permission", "schedule", "collection"].map((field) => [
+      "PUT",
+      root + "/" + key + "/" + field,
+    ]),
+  ])(
+    "keeps former backend operation %s %s out of the public gateway",
+    (method, name) => {
+      const empty = new URLSearchParams();
+      expect(profileAllowed(name, method, empty)).toBe(false);
+      for (const verb of ["GET", "POST", "PUT", "PATCH", "DELETE"]) {
+        for (const prefix of ["desk/", "journal/", "phone/", ""]) {
+          expect(allowed("/api/v1/" + prefix + name, verb, empty)).toBe(false);
+        }
+      }
+    },
+  );
   it("does not widen legacy operations, other IDs, targets or body limits", () => {
     for (const path of [
       "discovery",
@@ -122,7 +138,7 @@ describe("desktop profile operations", () => {
         expect(profileAllowed(path, verb, new URLSearchParams())).toBe(false);
       }
     expect(bodyLimit("collection/preview", "POST")).toBe(65536);
-    expect(bodyLimit(root + "/" + key + "/schedule", "PUT")).toBe(65536);
+    expect(bodyLimit(root + "/" + key + "/schedule", "PUT")).toBe(8192);
     expect(bodyLimit(root + "/" + key + "/permission", "PUT")).toBe(8192);
     expect(bodyLimit(root + "/" + key + "/schedule", "POST")).toBe(8192);
   });

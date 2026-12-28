@@ -26,6 +26,7 @@ import {
 } from "@/lib/library";
 import { filterTokens, pageOffset, startingFilters } from "@/lib/interaction";
 import { labels, originNames, stamp } from "@/lib/today";
+import { readableExcerpt, readableTitle } from "@/lib/readable";
 import {
   BookmarkSimple,
   CaretLeft,
@@ -45,6 +46,8 @@ import { useRead, useWorkspace, useAction } from "./use-work";
 import { Modal } from "./dialog";
 import { Matched } from "./matched";
 import { Preview } from "./preview";
+import { CataloguePreview } from "./desktop-reader/catalogue";
+import { entryTitle } from "./desktop-reader/sequence";
 import {
   RecordLink,
   RecordOrigin,
@@ -98,10 +101,12 @@ function EntryRow({
   item,
   group,
   term,
+  title,
 }: {
   item: Card;
   group: Project[];
   term: string;
+  title: string;
 }) {
   const Icon = item.category === "question" ? ChatCircleText : FileText;
   const sources = [...new Set(item.sources.map((s) => originNames[s.source]))];
@@ -119,7 +124,9 @@ function EntryRow({
         <div className="work-meta">
           <span>{labels[item.category]}</span>
           {item.missing && (
-            <span className="work-badge warm">{answerGap(item.missing).label}</span>
+            <span className="work-badge warm">
+              {answerGap(item.missing).label}
+            </span>
           )}
           {item.corrected && <span className="work-badge">已修订</span>}
           {item.favorite && (
@@ -133,13 +140,16 @@ function EntryRow({
           )}
         </div>
         <strong>
-          <Matched value={item.title} term={term} />
+          <Matched value={title} term={term} />
         </strong>
         <p>
           {item.missing ? (
             answerGap(item.missing).note
           ) : (
-            <Matched value={item.excerpt || "暂无可读摘录。"} term={term} />
+            <Matched
+              value={readableExcerpt(item.excerpt, term) || "暂无可读摘录。"}
+              term={term}
+            />
           )}
         </p>
         <div className="work-meta">
@@ -205,7 +215,9 @@ export function LibraryRows({
   refresh,
   compact,
   term,
+  filters,
 }: {
+  filters?: Filters;
   term: string;
   data: Page;
   group: Project[];
@@ -238,65 +250,80 @@ export function LibraryRows({
       <div
         className={"work-list library-items" + (compact ? " condensed" : "")}
       >
-        {data.items.map((c) => (
-          <div className="catalogue-record" key={c.id}>
-            <EntryRow item={c} group={group} term={term} />
-            <div className="record-tools">
-              <button
-                type="button"
-                className="preview-trigger"
-                aria-haspopup="dialog"
-                aria-label={"预览资料 · " + c.title}
-                onClick={() => set(c.id)}
-              >
-                <BookOpen size={17} aria-hidden />
-                <span>预览</span>
-              </button>
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={
-                  (c.favorite ? "取消收藏资料 · " : "收藏资料 · ") + c.title
-                }
-                title={c.favorite ? "取消收藏" : "收藏"}
-                aria-pressed={c.favorite}
-                disabled={op.disabled}
-                onClick={() => favorite(c)}
-              >
-                <BookmarkSimple
-                  weight={c.favorite ? "fill" : "regular"}
-                  size={19}
-                  aria-hidden
-                />
-              </button>
-            </div>
-            {changing === c.id && (
-              <div className="record-feedback">
-                <span className="sr-only" role="status">
-                  {op.busy ? "正在保存…" : feedback}
-                </span>
-                <ActionError error={op.error} recheck={refresh} />
+        {data.items.map((c) => {
+          const title = readableTitle(
+            c.title,
+            c.missing ? "" : c.excerpt,
+            term,
+          );
+          return (
+            <div className="catalogue-record" key={c.id}>
+              <EntryRow item={c} group={group} term={term} title={title} />
+              <div className="record-tools">
+                <button
+                  type="button"
+                  className="preview-trigger"
+                  aria-haspopup="dialog"
+                  aria-label={"预览资料 · " + title}
+                  onClick={(event) => {
+                    event.currentTarget.focus({ preventScroll: true });
+                    set(c.id);
+                  }}
+                >
+                  <BookOpen size={17} aria-hidden />
+                  <span>预览</span>
+                </button>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label={
+                    (c.favorite ? "取消收藏资料 · " : "收藏资料 · ") + title
+                  }
+                  title={c.favorite ? "取消收藏" : "收藏"}
+                  aria-pressed={c.favorite}
+                  disabled={op.disabled}
+                  onClick={() => favorite(c)}
+                >
+                  <BookmarkSimple
+                    weight={c.favorite ? "fill" : "regular"}
+                    size={19}
+                    aria-hidden
+                  />
+                </button>
               </div>
-            )}
-          </div>
-        ))}
+              {changing === c.id && (
+                <div className="record-feedback">
+                  <span className="sr-only" role="status">
+                    {op.busy ? "正在保存…" : feedback}
+                  </span>
+                  <ActionError error={op.error} recheck={refresh} />
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
-      {preview && (
-        <Modal
-          title="资料预览"
-          variant="preview-dialog"
-          onClose={() => set("")}
-        >
+      {preview && (filters ? (
+        <CataloguePreview
+          start={{ id: preview, offset: data.offset }}
+          filters={filters}
+          close={() => set("")}
+        />
+      ) : (
+        // Another list (e.g. bookmarks) may have additional restrictions.
+        // Use only its displayed rows until its full filters are available.
+        <Modal title="资料预览" variant="preview-dialog" onClose={() => set("")}>
           <Preview
-            ids={data.items.map((c) => c.id)}
-            term={term}
             id={preview}
+            ids={data.items.map((c) => c.id)}
+            titles={data.items.map((c) => entryTitle(c, term))}
+            term={term}
             select={set}
             back={() => set("")}
             label="回到列表"
           />
         </Modal>
-      )}
+      ))}
     </>
   );
 }
@@ -568,6 +595,7 @@ function Catalogue({
                 group={group}
                 compact={compact}
                 term={filters.q}
+                filters={filters}
                 save={saved}
                 refresh={reload}
               />

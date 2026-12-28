@@ -84,7 +84,7 @@ function createInsights({button,text,small,section,controls,more,input,select,fo
     const fields=[text(row.title,"lead"),formField("关联到已跟进的项目",project)];
     const recipe={};
     if(asRecipe){
-      fields.unshift(text("根据原文填写自己的步骤。保留 Grok Bot 日报出处，不改变原始资料。","note"),
+      fields.unshift(text("根据原文填写自己的步骤。保留资讯出处，不改变原始资料。","note"),
         text(row.excerpt,"lead"));
       for(const [key,label] of Object.entries({title:"方法名",applies:"什么时候用",limit:"什么时候不适用",steps:"步骤（每行一步，2 至 8 步）",example:"使用示例",template:"可复制模板"})){
         const value=existing?.[key]??(key==="title"?row.title:"");
@@ -129,6 +129,7 @@ function createInsights({button,text,small,section,controls,more,input,select,fo
     const key=element("span",String(index+1).padStart(2,"0"),"story-number");
     const title=row.title===row.excerpt?"":row.title;
     const meta=controls(key,badge(roles[row.kind],"role-"+row.kind),small((row.stated_date?"原文日期 ":"日报时间 ")+(row.stated_date?stamp(row.published_at).split(" ")[0]:stamp(row.published_at))));
+    meta.append(small(row.source || "每日资讯"));
     if(row.archived)meta.append(badge("旧版本 · 日报已修订","warning"));
     if(row.reviewed)meta.append(badge("本人已核对","ready"));
     const card=group("story",meta);
@@ -156,7 +157,7 @@ function createInsights({button,text,small,section,controls,more,input,select,fo
   function topicDetail(topic){
     const detail=group("panel story-panel");
     detail.append(line(element("h2",topic.label),badge(topic.total+" 条依据")),
-      text("来自 Grok Bot 日报，来源类别沿用日报标注。拾知未联网核实。","hint"));
+      text("来源类别沿用日报标注，各条出处见下方。拾知未联网核实。","hint"));
     const rows=[...topic.evidence].sort((a,b)=>rolesOrder.indexOf(a.kind)-rolesOrder.indexOf(b.kind));
     const refs=rows.flatMap((r,i)=>topic.references.includes(r.id)?[String(i+1).padStart(2,"0")]:[]);
     const suggestion=group("story-suggestion",line(element("strong","给 PM 的建议"),small("依据 "+refs.join("、"))),text(topic.suggestion));
@@ -179,7 +180,7 @@ function createInsights({button,text,small,section,controls,more,input,select,fo
     const last=Math.max(0,...source.map(r=>r.last_success||0));
     const auto=enabled.some(s=>s.automatic);
     const state=auto?"每日 09:00 · 上海时间":enabled.length?"手动同步":source.length?"已暂停":"尚未授权";
-    const info=group("panel daily-status",line(element("strong","Grok Bot 本地日报"),icon("sources-icon")));
+    const info=group("panel daily-status",line(element("strong","本机每日资讯"),icon("sources-icon")));
     if(source.length===1){
       const row=source[0];
       info.append(text(row.location?row.location.split("/").pop():row.label),dailyControl(row));
@@ -198,7 +199,7 @@ function createInsights({button,text,small,section,controls,more,input,select,fo
     if(data.personalized)list.append(text("已应用本机阅读偏好。","hint"));
     if(!data.groups.length){
       container.append(list,...pager("news",data.total,8));
-      return group("read-layout",container,group("panel",blank("暂无匹配的资讯",filters.news.q?"请换一个词，或清除筛选。":"先选择 Grok Bot 已保存的本地日报。拾知不会自行检索网络。","sources-icon",button("查看来源",()=>go("sources")))));
+      return group("read-layout",container,group("panel",blank("暂无匹配的资讯",filters.news.q?"请换一个词，或清除筛选。":"先选择已保存的本地日报。拾知不会自行检索网络。","sources-icon",button("查看来源",()=>go("sources")))));
     }
     const id=x=>x.topic||x.evidence[0].id;
     const topic=data.groups.find(g=>id(g)===selected.news)||data.groups[0];

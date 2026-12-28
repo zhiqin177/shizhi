@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { connection } from "next/server";
 import { LibraryJourney } from "@/components/library-journey";
+import { DeskNavigation } from "@/components/desk-navigation";
 import "./globals.css";
 
 const icon =
@@ -12,7 +13,7 @@ const icon =
 
 export const metadata: Metadata = {
   title: "拾知",
-  description: "在本机查看项目的下一步、研究出处和每日简报。",
+  description: "在本机逐条阅读资讯、核对研究出处和跟进项目。",
   robots: { index: false, follow: false },
   icons: { icon },
 };
@@ -31,7 +32,9 @@ export default async function RootLayout({
   return (
     <html lang="zh-CN">
       <body>
-        <LibraryJourney>{children}</LibraryJourney>
+        <DeskNavigation>
+          <LibraryJourney>{children}</LibraryJourney>
+        </DeskNavigation>
       </body>
     </html>
   );

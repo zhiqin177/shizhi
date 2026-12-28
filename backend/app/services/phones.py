@@ -4,8 +4,7 @@ import hmac
 import io
 import json
 import secrets
-from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 import segno
@@ -17,7 +16,7 @@ from app.models.briefs import PairGrant, Phone
 from app.models.library import now_ms, uid
 from app.models.phone_scope import PhoneScope
 from app.repositories.audit import log
-from app.repositories.owned import owned, writing
+from app.repositories.owned import owned, snapshot, writing
 from app.schemas.briefs import GrantInfo, PhoneInfo, Phones
 from app.services import phone_projection, phone_scope
 from app.services.briefs import reading
@@ -35,14 +34,6 @@ class Endpoint:
     mode: Literal["preview", "relay", "trusted"]
     origin: str
     vault: Vault
-
-
-@contextmanager
-def snapshot(factory):
-    # pysqlite in legacy mode needs explicit BEGIN for consistent multi-query reads.
-    with factory() as db:
-        db.connection().exec_driver_sql("BEGIN")
-        yield db
 
 
 def info(phone, at):
@@ -212,7 +203,121 @@ def device_query(identifier):
     )
 
 
-def reader_request(factory, endpoint, request, clock):
+def _authorized_payload(db, phone, query, now, *, advertise=False, news_format=False):
+    """Use only after authenticating a live device in this snapshot."""
+    scope = None
+    if query.operation in ("read", "feed", "news", "projects") or (
+        advertise and query.operation == "status"
+    ):
+        scope = phone_scope.resolve(db, phone)
+        # A pre-0023 grant retains the old issue reader only. The opt-in
+        # protocol hint cannot itself authorize a new data projection.
+        if query.operation == "news" and (scope.legacy or not scope.public_news):
+            raise denied()
+        if scope.legacy and query.operation == "feed":
+            raise denied()
+        if not scope.legacy and (
+            query.offset
+            or (
+                not scope.public_news
+                and (query.before is not None or query.cutoff is not None or query.news_offset)
+            )
+        ):
+            raise denied()
+    if query.operation == "read":
+        result = reading(
+            db, OWNER, now=now, legacy_receipts=scope.legacy, **query.model_dump(exclude={"operation"})
+        )
+        if not scope.legacy:
+            result = phone_projection.project(result, scope)
+        # The 0006 wire format did not include minute-precision metadata.
+        # Keep that contract byte-field compatible for pre-scope devices.
+        projection = {"news": {"__all__": {"stated_time"}}} if scope.legacy else None
+        payload = result.model_dump_json(exclude=projection).encode()
+    elif query.operation == "news":
+        payload = feed(db, OWNER, query, now, scope, originals=True).model_dump_json().encode()
+    elif query.operation == "feed":
+        payload = feed(db, OWNER, query, now, scope).model_dump_json().encode()
+    elif query.operation == "projects":
+        if query.model_fields_set != {"operation"}:
+            raise denied()
+        payload = phone_scope.project_page(scope).model_dump_json(exclude_none=True).encode()
+    elif query.operation == "status":
+        # Older devices see only the original status. Never
+        # advertise grants, counts or scopes, and never outside encryption.
+        info = {"paired": True}
+        if advertise and not scope.legacy:
+            features = ["phone.feed.v1", "phone.projects.v1"]
+            if news_format and scope.public_news:
+                features.append("phone.news.v1")
+            info["capabilities"] = features
+        payload = json.dumps(info, separators=(",", ":")).encode()
+    elif query.operation == "logout":
+        payload = None
+    else:
+        raise denied()
+    return payload, scope
+
+
+def _only_content_changed(previous, current, identifier):
+    # A source edit need not touch the policy. One approval or withdrawal
+    # increments it once. Multiple writes could have closed and reopened
+    # a switch, even when the final values match. Fail closed in that case.
+    if previous.legacy or current.version not in (previous.version, previous.version + 1):
+        return False
+    if any(
+        scope.original_device != (identifier if scope.original_grants else "")
+        for scope in (previous, current)
+    ):
+        return False
+    updated = replace(
+        previous,
+        original_grants=current.original_grants,
+        original_device=current.original_device,
+        research_items=current.research_items,
+        project_items=current.project_items,
+        progress_cards=current.progress_cards,
+    )
+    # A policy-only change, including a version-only write, is not a refresh.
+    return updated != previous and replace(updated, version=current.version) == current
+
+
+def _projection_changed():
+    # No titles, handles, counts, credentials or withdrawn bytes in this error.
+    return AppError("projection_changed", "可读内容已变化，请重新核对。", 409)
+
+
+def _live_phone(db, device, initial):
+    live = db.scalar(device)
+    if (
+        live is None
+        or live.expires_at <= now_ms()
+        or live.created_at != initial.created_at
+        or live.sealed != initial.sealed
+    ):
+        raise denied()
+    return live
+
+
+def _scope_changed(db, live, scope):
+    if scope is None:
+        return False
+    current = phone_scope.resolve(db, live)
+    if current == scope:
+        return False
+    if not _only_content_changed(scope, current, live.id):
+        raise denied()
+    return True
+
+
+def _data_version(connection):
+    # SQLite's counter is meaningful only on this same physical connection.
+    return connection.exec_driver_sql("PRAGMA data_version").scalar_one()
+
+
+def reader_request(
+    factory, endpoint, request, clock, *, advertise=False, news_format=False, refresh=False
+):
     require_endpoint(endpoint)
     device = device_query(request.id)
     with snapshot(factory) as db:
@@ -228,45 +333,60 @@ def reader_request(factory, endpoint, request, clock):
             return encrypted_response(request.id, keys, b'{"paired":false}', request.iv)
         keys = endpoint.vault.open(phone.id, phone.sealed)
         query = command(keys, request)
-        scope = None
-        if query.operation in ("read", "feed", "projects"):
-            scope = phone_scope.resolve(db, phone)
-            if not scope.legacy and (
-                query.offset
-                or (
-                    not scope.public_news
-                    and (query.before is not None or query.cutoff is not None or query.news_offset)
-                )
-            ):
-                raise denied()
-        if query.operation == "read":
-            result = reading(db, OWNER, now=clock(), **query.model_dump(exclude={"operation"}))
-            if not scope.legacy:
-                result = phone_projection.project(result, scope)
-            payload = result.model_dump_json().encode()
-        elif query.operation == "feed":
-            payload = feed(db, OWNER, query, clock(), scope).model_dump_json().encode()
-        elif query.operation == "projects":
-            if query.model_fields_set != {"operation"}:
-                raise denied()
-            payload = phone_scope.project_page(scope).model_dump_json(exclude_none=True).encode()
-        elif query.operation == "status":
-            payload = b'{"paired":true}'
-        elif query.operation == "logout":
-            payload = None
-        else:
-            raise denied()
+        read_at = clock()
+        payload, scope = _authorized_payload(
+            db, phone, query, read_at, advertise=advertise, news_format=news_format
+        )
     if payload is not None:
         reply = encrypted_response(request.id, keys, payload, request.iv)
-        # Reading a long issue can outlive the authorization. A query inside
-        # the previous snapshot would not observe a committed revocation.
+        # A public source can change without touching any grant. Rebuild the
+        # same window, including old excerpts, at the original request time.
+        check_source = query.operation in ("news", "read", "feed") and (
+            scope.public_news or scope.legacy
+        )
+        can_refresh = (
+            scope is not None
+            and not scope.legacy
+            and (
+                query.operation == "news"
+                or (refresh and query.operation in ("read", "feed", "projects"))
+            )
+        )
+        obsolete = _projection_changed if can_refresh else denied
+        for _ in range(2):
+            with snapshot(factory) as db:
+                connection = db.connection()
+                before = _data_version(connection)
+                live = _live_phone(db, device, phone)
+                changed = _scope_changed(db, live, scope)
+                # Status contains no stories. A content-only change is safe
+                # only if this authenticated capabilities payload is identical.
+                if (changed and query.operation == "status") or (not changed and check_source):
+                    fresh, _ = _authorized_payload(
+                        db, live, query, read_at, advertise=advertise, news_format=news_format
+                    )
+                    changed = fresh != payload
+                # Finish snapshot()'s explicit read transaction before asking
+                # whether a writer committed *during* the final source check.
+                # Keep the connection pinned and never reuse this session.
+                connection.exec_driver_sql("ROLLBACK")
+                if _data_version(connection) != before:
+                    continue
+                if live.expires_at <= now_ms():
+                    raise denied()
+                if changed:
+                    raise obsolete()
+                return reply
+        # Both attempts raced. Check for a hard denial first. A busy store
+        # alone must neither invalidate pairing nor release an unverified page.
         with snapshot(factory) as db:
-            live = db.scalar(device)
-            if live is None or live.expires_at <= now_ms():
+            live = _live_phone(db, device, phone)
+            changed = _scope_changed(db, live, scope)
+            if live.expires_at <= now_ms():
                 raise denied()
-            if scope is not None and phone_scope.resolve(db, live) != scope:
-                raise denied()
-        return reply
+            if changed and query.operation != "status":
+                raise obsolete()
+        raise AppError("busy", "可读内容正在更新，请稍后重试。", 503)
     # Only an authenticated device can end its own session. No other write operation is possible.
     revoke(factory, OWNER, request.id)
     return encrypted_response(request.id, keys, b'{"paired":false}', request.iv)

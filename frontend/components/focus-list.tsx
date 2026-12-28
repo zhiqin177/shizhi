@@ -5,6 +5,7 @@ import { byScope, scopes, type Scope } from "@/lib/interaction";
 import { activeProjects, labels, type Dashboard } from "@/lib/today";
 import { ArrowRight, Books, CaretRight, Plus, Stack } from "./icons";
 import { Entries, Problem, ProjectRows, SectionHead, type Open } from "./lists";
+import { useJourney } from "./library-journey";
 
 export function ScopeChoices({
   items,
@@ -49,7 +50,12 @@ export function FocusList({
   const projects = activeProjects(desk);
   const recents = desk.library.data?.items ?? [];
   const [scope, select] = useState<Scope>("all");
-  const [category, filter] = useState<keyof typeof labels | "">("");
+  const { state: { arrival }, send } = useJourney();
+  const [category, filter] = useState<keyof typeof labels | "">(() =>
+    arrival && "entry" in arrival && arrival.filtered
+      ? recents.find((c) => c.id === arrival.entry)?.category ?? ""
+      : "",
+  );
   const types = Array.from(new Set(recents.map((c) => c.category)));
   const kind = category && types.includes(category) ? category : "";
   const selected = byScope(projects, scope);
@@ -142,7 +148,11 @@ export function FocusList({
             cards={articles.slice(0, !projects.length ? 6 : 4)}
             projects={projects}
             today={today}
-            open={open}
+            open={(view) => {
+              if (view.startsWith("entry:"))
+                send({ entry: view.slice(6), scroll: window.scrollY, filtered: !!kind });
+              open(view);
+            }}
           />
           <Link
             prefetch={false}

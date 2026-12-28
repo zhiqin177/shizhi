@@ -93,3 +93,57 @@ class ProfilePlan(Decision):
 
 class CollectionSwitch(Decision):
     enabled: StrictBool
+
+
+class ToolGrant(Model):
+    action: Literal["grant"]
+    location: str = Field(min_length=1, max_length=1024)
+    project_id: Identifier | None = None
+    project_version: Version | None = None
+
+    @field_validator("location", mode="before")
+    @classmethod
+    def exact_location(cls, value):
+        if isinstance(value, str) and (value != value.strip() or not value.isprintable()):
+            raise ValueError("use the selected location without control characters")
+        return value
+
+    @model_validator(mode="after")
+    def project_pair(self) -> Self:
+        if (self.project_id is None) != (self.project_version is None):
+            raise ValueError("a project needs a revision")
+        return self
+
+
+class ToolSwitch(Model):
+    action: Literal["start", "pause", "revoke"]
+
+
+class ToolPlan(Model):
+    action: Literal["schedule"]
+    schedule: Plan
+
+
+class ToolRequest(Model):
+    profile_id: Identifier
+    version: Version
+    operation: Annotated[ToolGrant | ToolSwitch | ToolPlan, Field(discriminator="action")]
+
+
+class ToolConfirm(ToolRequest, Consent):
+    preview_id: PreviewID
+
+
+class ToolPreview(Model):
+    schema_version: Literal["app.access.v1"] = "app.access.v1"
+    preview_id: PreviewID
+    profile_id: Identifier
+    version: Version
+    name: str
+    purpose: Purpose
+    action: Literal["grant", "start", "pause", "revoke", "schedule"]
+    scope: str
+    target: str
+    project: str | None
+    schedule: Plan
+    impact: str

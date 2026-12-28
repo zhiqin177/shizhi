@@ -78,11 +78,7 @@ function RangeEditor({
 }: StateProps & { clear?: boolean }) {
   const { public_news, research, projects, legacy } = scope;
   const [next, set] = useState<Options>(
-    clear
-      ? none
-      : legacy
-        ? { ...none, public_news: true }
-        : { public_news, research, projects },
+    clear || legacy ? none : { public_news, research, projects },
   );
   const action = useAction();
   const changed =
@@ -101,7 +97,8 @@ function RangeEditor({
     >
       <div className="device-stack">
         <p className="device-hint">
-          只更改「{label}」。开启研究或项目后，还要逐条预览并确认内容。
+          只更改「{label}
+          」，每次确认一个类别。开启研究或项目后，还要逐条预览并确认内容。
         </p>
         {legacy && (
           <p className="device-warning">
@@ -122,7 +119,11 @@ function RangeEditor({
                 checked={next[key]}
                 aria-label={name}
                 onChange={(e) => set({ ...next, [key]: e.target.checked })}
-                disabled={action.disabled}
+                disabled={
+                  action.disabled ||
+                  legacy ||
+                  (changed && scope[key] === next[key])
+                }
               />
             </label>
           ))}
@@ -411,9 +412,7 @@ function Manage({
         )}
         <div className="device-split">
           {(scope.legacy ||
-            scope.public_news ||
-            scope.projects ||
-            scope.research) && (
+            categories.filter(({ key }) => scope[key]).length === 1) && (
             <button
               className="text-link device-alert"
               onClick={() => go({ page: "scope", clear: true })}

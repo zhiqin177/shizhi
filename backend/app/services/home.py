@@ -12,7 +12,7 @@ from app.models.insights import Article, ArticleOrigin, Bookmark
 from app.models.library import Entry, Origin, Project
 from app.schemas.home import Agenda, Assessment, Factor, Finding, Home, Story
 from app.schemas.organizer import Verdict
-from app.services import briefs, library, news, preferences, quality
+from app.services import briefs, library, news, preferences, quality, research_visibility
 from app.services.organizer import current_notes
 from app.services.research import (
     INJECTION,
@@ -265,6 +265,11 @@ def valid_finding(row):
     if (
         not title
         or quality.noise(title)
+        or not research_visibility.readable(
+            title, answer[: research_visibility.HEAD + 1] if answer else ""
+        )
+        or quality.agent_mail(title)
+        or quality.coordination(title)
         or INJECTION.search(title)
         or private_text(title)
         or data["category"] != "question"
@@ -272,7 +277,11 @@ def valid_finding(row):
         return "excluded"
     if not answer or (row.missing and not row.edits.get("body")):
         return "searchable"
-    if not usable_answer(Message("", "", "assistant", answer, 0, 0))[0]:
+    if (
+        quality.agent_mail(answer)
+        or quality.coordination(answer)
+        or not usable_answer(Message("", "", "assistant", answer, 0, 0))[0]
+    ):
         return "excluded"
     if (
         len(answer.strip()) < 12
@@ -365,6 +374,7 @@ def home(db, owner, now, *, demonstration=False, selected=None):
         )
     }
     stories, seen = [], set()
+    sources = news.source_labels(db, owner, articles, at)
     for row in articles:
         note, model = notes.get(row.id, (None, ""))
         if (
@@ -377,7 +387,7 @@ def home(db, owner, now, *, demonstration=False, selected=None):
         ):
             skipped += 1
             continue
-        evidence = news.evidence(row, marks.get(row.id), db)
+        evidence = news.evidence(row, marks.get(row.id), db, source=sources[row.id])
         key = digest(evidence.topic, evidence.kind, normalized(evidence.excerpt), row.facts)
         if key in seen:
             duplicates += 1

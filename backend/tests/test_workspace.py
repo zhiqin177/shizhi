@@ -517,6 +517,21 @@ def test_missing_or_mismatched_source_does_not_add_project(trial):
     assert not board.cards and board.warning == "wrong_project"
 
 
+def test_single_session_without_product_files_cannot_create_candidate(trial):
+    from app.schemas.workspace import Facts
+
+    activity = local.summarize_sessions([("codex", "one", True)], workspace_match=True)
+    trial.source.transform = lambda c: c.model_copy(
+        update={"facts": Facts(progress={}, clock=NOW), "activity": activity}
+    )
+    board = trial.refresh(OWNER, "current")
+    assert not board.cards and board.warning == "no_fields"
+    trial.source.transform = None
+    card = refresh(trial)
+    assert card.status == "candidate"
+    assert "任务请求本身不能证明" in ask(trial, card, "识别依据").answer
+
+
 def test_multiple_tabs_commit_once(trial):
     c = follow(trial)
 

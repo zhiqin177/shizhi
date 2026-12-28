@@ -15,6 +15,7 @@ from app.services import preferences, press
 from app.services.library import effective, excerpt
 from app.services.provenance import supports_body
 from app.services.research import SHANGHAI
+from app.services.research_visibility import eligible
 
 PAGE = 20
 HISTORY_PAGE = 14
@@ -82,9 +83,17 @@ def relevant_versions(owner, start, end):
 def version_query(owner, start, end, options=None):
     rows = relevant_versions(owner, start, end)
     order = preferences.order(options, Edition.title, func.substr(Edition.body, 1, 2500))
-    query = select(rows.c.id).where(rows.c.rank == 1)
-    if order:
-        query = query.join(Edition, Edition.id == rows.c.id).where(Edition.owner_id == owner)
+    # Decide only after ranking. A withdrawn answer cannot reveal an older
+    # eligible version of the same question in the same time window.
+    query = (
+        select(rows.c.id)
+        .join(Edition, Edition.id == rows.c.id)
+        .where(
+            rows.c.rank == 1,
+            Edition.owner_id == owner,
+            eligible(Edition.category, Edition.title, Edition.body),
+        )
+    )
     return query.order_by(*order, rows.c.ready.desc(), rows.c.id)
 
 
@@ -277,7 +286,7 @@ def publish_due(factory, owner, now=None, *, limit=16):
     return count
 
 
-def reading_items(db, owner, ids, start, end):
+def reading_items(db, owner, ids, start, end, *, legacy_receipts=False):
     """Render at read time. Physical deletion nulls the link, a later correction hides old text."""
     if not ids:
         return []
@@ -312,7 +321,24 @@ def reading_items(db, owner, ids, start, end):
     sources = defaultdict(set)
     for origin in db.scalars(select(Origin).where(Origin.owner_id == owner, Origin.id.in_(witnesses))):
         kinds = sources[origin.entry_id]
-        if origin.kind not in kinds and supports_body(visible[origin.entry_id], origin):
+        if legacy_receipts:
+            # 0006's field names the channels on file at this cutoff. It did
+            # not identify an exact quotation or the author of a manual edit.
+            # This path belongs only to the original legacy issue contract.
+            kinds.add(origin.kind)
+            continue
+        entry = visible[origin.entry_id]
+        # For an original unanswered question the channel identifies where
+        # the *question* was received. It cannot support a non-existent answer.
+        question_origin = (
+            entry.category == "question"
+            and not entry.body
+            and bool(entry.missing)
+            and "title" not in entry.edits
+            and "body" not in entry.edits
+            and origin.digest == entry.digest
+        )
+        if origin.kind not in kinds and (question_origin or supports_body(entry, origin)):
             kinds.add(origin.kind)
     items = []
     for version in ids:
@@ -326,6 +352,7 @@ def reading_items(db, owner, ids, start, end):
             # A new import can change the source while the owner's text still
             # wins. A tag, category or favourite alone does not replace text.
             personal = "body" in row.Entry.edits or "title" in row.Entry.edits
+            channel = sources[row.entry_id]
             items.append(
                 ReadingItem(
                     state="available",
@@ -336,15 +363,25 @@ def reading_items(db, owner, ids, start, end):
                     published_at=row.Entry.published_at,
                     received_at=row.created_at,
                     late=row.reason == "import" and row.Entry.published_at < start,
-                    sources=sorted(sources[row.entry_id]),
-                    revision="manual" if personal else row.reason,
+                    sources=sorted(channel),
+                    revision="manual" if personal and not legacy_receipts else row.reason,
                 )
             )
     return items
 
 
 def reading(
-    db, owner, *, cutoff=None, before=None, offset=0, news_offset=0, now=None, local_review=False
+    db,
+    owner,
+    *,
+    cutoff=None,
+    before=None,
+    offset=0,
+    news_offset=0,
+    now=None,
+    local_review=False,
+    legacy_receipts=False,
+    news_refs=None,
 ):
     """Pure read in one SQLite snapshot, including authorization by the calling API."""
     at = now_ms() if now is None else now
@@ -387,7 +424,17 @@ def reading(
     total = db.scalar(select(func.count()).select_from(versions.order_by(None).subquery()))
     selected = list(db.scalars(versions.offset(offset).limit(PAGE)))
     news, news_total, near = press.projection(
-        db, owner, start, end, issue, event_ids, options, news_offset, local_review=local_review
+        db,
+        owner,
+        start,
+        end,
+        issue,
+        event_ids,
+        options,
+        news_offset,
+        local_review=local_review,
+        legacy_receipts=legacy_receipts,
+        news_refs=news_refs,
     )
     return Reading(
         as_of=at,
@@ -406,7 +453,7 @@ def reading(
         news=news,
         news_total=news_total,
         news_offset=news_offset,
-        items=reading_items(db, owner, selected, start, end),
+        items=reading_items(db, owner, selected, start, end, legacy_receipts=legacy_receipts),
         offset=offset,
         total=total,
     )

@@ -114,6 +114,122 @@ def make_tree(frontend, files):
     return manifest
 
 
+def pin_desktop(project, runtime):
+    """A tiny exported build with no database, user configuration or executable app."""
+    local = project / ".local-desktop"
+    local.mkdir(mode=0o700)
+    files = {
+        "backend/app/__init__.py": b"",
+        "backend/app/main.py": b"fictional",
+        "backend/app/core/config.py": b"fixture",
+        "backend/app/tools/installed.py": b"fixture",
+        "backend/alembic/env.py": b"fixture",
+        "scripts/desk_host.py": b"fixture",
+        "scripts/mac_desktop.py": b"fixture",
+        "scripts/reader_host.py": b"fixture",
+        "frontend/.next/BUILD_ID": b"fixed",
+        "frontend/.next/shizhi-ready": b"fixed",
+    }
+    for name in runtime.READER:
+        files["frontend/.next/reader/" + name] = b"fixture"
+    for name in (
+        "server.js",
+        "node_modules/next/package.json",
+        "public/icon.svg",
+        "public/phosphor-license.txt",
+        ".next/static/js/part.js",
+        ".next/static/app.css",
+        ".next/BUILD_ID",
+        *runtime.TEMPLATES,
+    ):
+        files["frontend/.next/standalone/" + name] = b"fixed"
+    manifest = make_tree(local / "frontend", files)
+    (local / "active.sha256").write_text(hashlib.sha256(manifest.read_bytes()).hexdigest())
+    return local
+
+
+def test_desktop_root_is_opt_in_and_does_not_create_a_library(tools, tmp_path):
+    runtime, _ = tools
+    assert runtime.desktop_root(tmp_path, isolated=False) == tmp_path
+    assert not list(tmp_path.iterdir())
+    local = pin_desktop(tmp_path, runtime)
+    assert runtime.desktop_root(tmp_path, isolated=False) == local
+    assert runtime.desktop_root(tmp_path, isolated=True) == tmp_path
+    assert not (tmp_path / "data").exists() and not (local / "data").exists()
+
+
+def test_isolated_desktop_does_not_even_read_a_damaged_personal_install(tools, tmp_path, monkeypatch):
+    runtime, _ = tools
+    (tmp_path / ".local-desktop").mkdir()
+    monkeypatch.setattr(
+        runtime, "_read", lambda *_: pytest.fail("isolation must skip the installed build")
+    )
+    assert runtime.desktop_root(tmp_path, isolated=True) == tmp_path
+
+
+@pytest.mark.parametrize(
+    "problem",
+    [
+        "missing-pin",
+        "different-manifest",
+        "malformed",
+        "unlisted",
+        "missing-entry",
+        "changed-script",
+        "extra-migration",
+        "unknown-link",
+        "file-link",
+        "linked-checksum",
+        "linked-root",
+        "dangling-root",
+        "shared-write",
+    ],
+)
+def test_bad_desktop_pin_never_falls_back_to_a_development_backend(tools, tmp_path, problem):
+    runtime, _ = tools
+    local = pin_desktop(tmp_path, runtime)
+    checksum = local / "active.sha256"
+    manifest = local / "frontend" / runtime.BUNDLE
+    script = local / "scripts/desk_host.py"
+    if problem == "missing-pin":
+        checksum.unlink()
+    elif problem == "different-manifest":
+        manifest.write_bytes(manifest.read_bytes() + b"\n")
+    elif problem == "malformed":
+        manifest.write_bytes(b"{")
+        checksum.write_text(hashlib.sha256(manifest.read_bytes()).hexdigest())
+    elif problem == "unlisted":
+        index = json.loads(manifest.read_text())
+        del index["files"]["backend/app/main.py"]
+        (local / "backend/app/main.py").unlink()
+        manifest.write_text(json.dumps(index))
+        checksum.write_text(hashlib.sha256(manifest.read_bytes()).hexdigest())
+    elif problem == "missing-entry":
+        script.unlink()
+    elif problem == "changed-script":
+        script.write_text("different")
+    elif problem == "extra-migration":
+        (local / "backend/alembic/extra.py").write_text("unexpected")
+    elif problem == "unknown-link":
+        (local / "scripts/other").symlink_to(tmp_path / "missing")
+    elif problem in {"file-link", "linked-checksum"}:
+        file = script if problem == "file-link" else checksum
+        moved = file.rename(tmp_path / "relocated")
+        file.symlink_to(moved)
+    elif problem == "linked-root":
+        moved = local.rename(tmp_path / "elsewhere")
+        local.symlink_to(moved, target_is_directory=True)
+    elif problem == "dangling-root":
+        local.rename(tmp_path / "elsewhere")
+        local.symlink_to(tmp_path / "not-there", target_is_directory=True)
+    elif problem == "shared-write":
+        local.chmod(0o770)
+    with pytest.raises(runtime.LaunchError) as failure:
+        runtime.desktop_root(tmp_path, isolated=False)
+    assert str(tmp_path) not in str(failure.value)
+    assert not (tmp_path / "data").exists()
+
+
 @pytest.mark.parametrize("damage", ["missing", "wrong", "link", "traversal", "malformed", "empty"])
 def test_release_detects_damage_before_launch(tools, tmp_path, damage):
     runtime, pack = tools
@@ -167,19 +283,13 @@ def test_private_per_process_runtime_and_cleanup(tools, tmp_path):
     assert not first.exists() and not second.exists()
 
 
-def test_source_tree_reuses_existing_build(tools, tmp_path):
-    runtime, _ = tools
-    with runtime.runtime(tmp_path) as folder:
-        assert folder == tmp_path / ".next/standalone"
-    assert not runtime.complete(tmp_path)
-
-
-def test_mixed_desktop_and_reader_builds_require_rebuild(tools, tmp_path):
-    runtime, _ = tools
+def build_source(runtime, tmp_path, version):
     base = tmp_path / ".next"
     desktop = base / "standalone"
+    files = {}
     for name in (
         "server.js",
+        "package.json",
         "node_modules/next/package.json",
         "public/icon.svg",
         "public/phosphor-license.txt",
@@ -190,13 +300,37 @@ def test_mixed_desktop_and_reader_builds_require_rebuild(tools, tmp_path):
     ):
         file = desktop / name
         file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text("one")
+        file.write_text(version)
+        files[name] = hashlib.sha256(file.read_bytes()).hexdigest()
     for name in runtime.READER:
         file = base / "reader" / name
         file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text("one")
-    (base / "shizhi-ready").write_text("one")
-    (base / "BUILD_ID").write_text("one")
+        file.write_text(version)
+    (base / "shizhi-ready").write_text(version)
+    (base / "BUILD_ID").write_text(version)
+    (base / runtime.SNAPSHOT).write_text(json.dumps({"format": 1, "build": version, "files": files}))
+    return desktop
+
+
+def test_source_tree_reuses_existing_build(tools, tmp_path):
+    runtime, _ = tools
+    assert not runtime.complete(tmp_path)
+    with pytest.raises(runtime.LaunchError), runtime.runtime(tmp_path):
+        pytest.fail("must not serve an incomplete source build")
+    source = build_source(runtime, tmp_path, "one")
+    with runtime.runtime(tmp_path) as folder:
+        assert folder != source
+        build_source(runtime, tmp_path, "two")
+        with runtime.runtime(tmp_path) as other:
+            assert (folder / ".next/static/js/a.js").read_text() == "one"
+            assert (other / ".next/static/js/a.js").read_text() == "two"
+    assert not folder.exists() and not other.exists() and source.exists()
+
+
+def test_mixed_desktop_and_reader_builds_require_rebuild(tools, tmp_path):
+    runtime, _ = tools
+    base = tmp_path / ".next"
+    build_source(runtime, tmp_path, "one")
     assert runtime.complete(tmp_path)
     (base / "shizhi-ready").write_text("old")
     assert not runtime.complete(tmp_path)

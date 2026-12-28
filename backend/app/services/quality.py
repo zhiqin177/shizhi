@@ -50,6 +50,48 @@ SAMPLE = re.compile(
     r"^(?:\[|【)?(?:测试样例|测试材料|冒烟测试|虚构验收|示例任务|测试命令|虚构样例)(?:】|\]|[，。:：\s]|$)"
 )
 
+_AGENT_MAIL = re.compile(
+    r"(?im)^[ \t]*(?:(?:[─━-]+\s*)?from:\s*orca_session_id:|\[agent mail\."
+    r"|\[reply:\s*orca orchestration\b|orca orchestration (?:reply|send|handoff|status)\b)"
+)
+
+
+def agent_mail(text: str) -> bool:
+    return bool(_AGENT_MAIL.search(unicodedata.normalize("NFKC", text)))
+
+
+# A missing execution target, a request for an attachment or a go-ahead is
+# coordination. Don't reject research solely because it mentions an operation,
+# a screenshot or a service, or just because it ends in a question mark.
+_ACTION = (
+    r"(?:配置|设置|启动|重启|打开|部署|处理|上传|修改|改|检查|发送|发到|发给|导出|保存|"
+    r"切换|安装|连接|核对|打包|同步|更新|绑定|删除|运行|下载|排查|调试|验证|导入)"
+)
+_CLARIFICATION = re.compile(
+    r"^(?:请问?|麻烦)?[你您]?\s*"
+    r"(?:(?:[你您](?:刚才)?(?:说的|指的|是指|是在问|想问的)|(?:[你您]?(?:是要|希望|想要?|需要|要)"
+    rf"(?:我|帮[你您])?(?:先|现在|直接|重新|再|继续)?(?:把.{{1,24}}?)?{_ACTION}))"
+    r"(?:的?是|的|到|为|给)?哪(?:一)?(?:个|份|台|款|条|套|种|边|里|端|张|位|本)"
+    r"|(?:如果.{0,32}?[，,]\s*)?(?:也?可以|能否|可不可以|麻烦)?(?:直接)?"
+    r"(?:告诉我|给我|提供|补充|发给我|发来|发张?|上传|把).{0,24}?"
+    r"(?:截图|应用名|工具名|服务名|文件名|报错信息|错误提示|具体路径|完整路径)"
+    r"|(?:[你您]?(?:是否)?(?:还)?(?:希望|需要|要|要不要|想让)我|我(?:可以|能否|要不要))"
+    rf"(?:现在|直接|马上|先|再)?(?:继续|开始|执行|{_ACTION})"
+    rf"|[你您](?:要|想|希望)(?:我|直接|先)?{_ACTION}.{{0,16}}?还是(?:先|直接|等)"
+    rf"|我已(?:经)?.{{0,36}}?{_ACTION}.{{0,20}}?[，,]\s*还?(?:要|需要)我)"
+)
+_EXPLANATION = re.compile(
+    r"为什么|为何|怎么|怎样|如何|区别|差异|优缺点|有何|是什么|哪些|多少|多久|影响|更适合|原因|原理|风险"
+)
+
+
+def coordination(text: str) -> bool:
+    """Recognize a clarification alone. A substantive reply may contain a follow-up."""
+    if len(text) > 360:
+        return False
+    parts = [p.strip(" \r\t>*#-") for p in re.split(r"[？?。！!\n；;]+", text) if p.strip()]
+    return bool(parts) and all(_CLARIFICATION.match(p) and not _EXPLANATION.search(p) for p in parts)
+
 
 def envelope(text: str) -> bool:
     return bool(ENVELOPE.search(unicodedata.normalize("NFKC", text)))
@@ -72,3 +114,87 @@ def interim(text: str) -> bool:
 
 def noise(text: str) -> bool:
     return envelope(text) or administrative(text) or interim(text)
+
+
+# These predicates are for read-time selection. Existing collection checkpoints
+# count filtered turns, so changing their parser in place could skip later rows.
+_OPERATION_QUESTION = re.compile(
+    r"^[^，,。？！?!；;]{1,36}(?:时|前|之后|以后|后|期间|过程中)[，, ]*"
+    r"[^，,。？！?!；;]{0,24}(?:如何|怎样|怎么|为何|为什么|是否|有何|有什么)"
+    r"(?!样了?[吗呢]?[?？。]?$).+"
+)
+_WORK_PREFIX = re.compile(
+    r"^(?:(?:请问|请[您你]?|麻烦[您你]?|[你您]?(?:能否|可不可以|能不能|可以)|"
+    r"帮我|给我|确认一下|确认下|现在|目前|你这边|先|再)[，, ]*){1,5}"
+)
+_WORK_TARGET = re.compile(
+    rf"(?:(?:[你您]?(?:是想|想要?|是要|要|希望|需要)?(?:我|让我|帮[你您])?"
+    rf"(?:先|直接|现在|继续|重新|再)?{_ACTION}(?:的?是|的|到|为|给)?)"
+    r"|(?:[你您]?(?:指的|说的|想问的|用的)?是))"
+    r"哪(?:一)?(?:个|份|台|款|套|条|张|项|边|里|端)(?:具体的?)?[^，,。？！?!；;]{0,18}"
+    r"|(?:如果(?:方便|可以)(?:的话)?[,， ]*)?(?:方便|可以|能否|能不能|能|可否|可不可以)?"
+    r"(?:直接|顺便|再)?(?:把|给|发|给我|发我|提供|补充|发给我|上传)(?:看一下|看看|看下)?"
+    r"(?:一下|一张|个|张|份|一份|一下你的)?"
+    r"(?:应用名|服务名|软件名|工具名|文件名|报错(?:信息|截图)|错误提示|截图|屏幕截图|具体路径)"
+    r"(?:发给我|给我|我看看|或者发张截图|或发截图)?"
+    r"|如果[^，,。？！?!；;]{1,32}[，, ]请(?:直接)?(?:告诉我|提供|发给我)(?:应用名|服务名|截图)(?:或发截图)?"
+    r"|(?:继续|接着)(?:在.{1,12}分支)?(?:补齐|实现|修复|修改|完善).{1,24}"
+    r"[，, ]并?(?:完成|重跑|跑完|执行)(?:全部|完整)?(?:回归|单元|集成)(?:检查|测试)"
+    r"|(?:告诉我|说一下)[你您]?(?:是)?(?:用的?是?|使用的?是?)?(?:哪一?个|什么)(?:应用|服务|软件|工具)"
+)
+_WORK_CONTROL = re.compile(
+    r"(?:[你您]?(?:是想|是要|想|希望|要|需要)?我?(?:是否|还)?(?:需要|要不要|能否|可以)?我?"
+    r"(?:现在|直接|先|再|马上)?(?:接着做|继续(?:做|处理|验证|检查)?|开始(?:执行|处理)?))"
+    rf"|(?:是要|要|想|希望)?(?:我|直接|先)?{_ACTION}.{{0,14}}?[，, ]*还是(?:直接|先).{{1,16}}"
+    r"|[你您](?:希望|想让|要)我(?:怎么|如何)处理.{1,24}[，, ].{0,16}还是.{1,16}"
+    r"|(?:刚才|之前|上次|这次|当前|上一步)?的?(?:这|那)?(?:个|项|条|次|份)?"
+    r"(?:改动|修改|功能|项目|原型|版本|任务|文件|测试|用例|构建|工作|版|页面)?"
+    r"(?:已经|现在|是否|还|都){0,3}(?:做完|修好|做好|完成|跑完|跑通|结束|提交|改好|打包好|通过|测完|更新好)"
+    r"|(?:这(?:个|次)?(?:功能|任务|项目|修改)?)?(?:现在|目前)?(?:进展|进度)(?:如何|怎么样|到哪一步)"
+    r"|(?:看下|看看|看一下)?(?:这个|当前|之前的)?(?:功能|任务|项目)(?:实现|开发|完成|做)到什么程度"
+    r"|(?:核对|确认|检查|复核)(?:一下)?(?:这条|这次|当前的?)?(?:修改|任务|改动|测试|修复)是否(?:已|已经)?(?:完成|通过|提交|应用)"
+    r"|(?:复核|检查|同步|汇报|更新|查看|核对)(?:一下|下)?(?:项目|任务|开发|工作)?进度"
+    r"|将(?:最新)?进度同步给我"
+    r"|(?:重跑|重试|重新跑|再跑|跑)(?:一下)?(?:刚才|之前|上次)?(?:失败的?)?(?:用例|测试|构建)(?:[，, ](?:看看|看下|确认).{1,24})?"
+    r"|(?:在.{1,12}环境)?(?:复测|重新测试|重新验证)(?:一下)?[，, ](?:看看|看下|确认)(?:是否|有没有).{1,24}"
+)
+_WORK_ANALYSIS = re.compile(
+    r"更快|更慢|更好|更高|更低|适合|避免|降低|减少|防止|不同|对比|比较|提高|推荐|才能|安全性|性能|成本|效率"
+)
+_WORK_ACK = re.compile(
+    r"(?:(?:任务|操作|测试|文件|修改)?(?:已经|已)?(?:完成|处理完|执行完|执行|通过|提交|保存|修好|改好|搞定|做完)|done)"
+    r"(?:了|啦)?(?:[。！!.\n]+|$)",
+    re.I,
+)
+
+
+def operation_question(text: str) -> bool:
+    """An action can be the condition in a genuine technical question."""
+    return bool(
+        _OPERATION_QUESTION.match(text) and not re.search(r"帮我|给我|替我|告诉我|通知我", text)
+    )
+
+
+def work_request(text: str) -> bool:
+    """Require every sentence to be coordination, not a request with substantive analysis."""
+    if not text or len(text) > 400:
+        return False
+    parts = [p.strip(" \r\t>*#-") for p in re.split(r"[？?。！!\n；;]+", text) if p.strip()]
+    for part in parts:
+        clean = _WORK_PREFIX.sub("", part)
+        clean = re.sub(r"了?[吗么呢呀啊]?$", "", clean)
+        if _WORK_CONTROL.fullmatch(clean):
+            continue
+        if _EXPLANATION.search(clean) or _WORK_ANALYSIS.search(clean):
+            return False
+        if _CLARIFICATION.match(part) or _WORK_TARGET.fullmatch(clean):
+            continue
+        return False
+    return bool(parts)
+
+
+def after_acknowledgment(text: str) -> str:
+    """Check what follows a bare receipt without changing the stored answer."""
+    while receipt := _WORK_ACK.match(text):
+        text = text[receipt.end() :].lstrip()
+    return text

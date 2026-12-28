@@ -1,0 +1,621 @@
+{
+  "schema": "0006_scan_permission",
+  "issues": {
+    "personal-corrected": {
+      "1798689600000": {
+        "as_of": 1798689660000,
+        "start_at": 1798624800000,
+        "next_at": 1798711200000,
+        "generating": false,
+        "last_success": 1798678800000,
+        "latest": {
+          "kind": "noon",
+          "start_at": 1798624800000,
+          "cutoff": 1798689600000,
+          "created_at": 1798689600000,
+          "catch_up": false
+        },
+        "history": [
+          {
+            "kind": "noon",
+            "start_at": 1798624800000,
+            "cutoff": 1798689600000,
+            "created_at": 1798689600000,
+            "catch_up": false
+          }
+        ],
+        "more_history": false,
+        "issue": {
+          "kind": "noon",
+          "start_at": 1798624800000,
+          "cutoff": 1798689600000,
+          "created_at": 1798689600000,
+          "catch_up": false
+        },
+        "synced_at": 1798678800000,
+        "incomplete": 0,
+        "pending": 0,
+        "actions": [],
+        "items": [],
+        "news": [
+          {
+            "state": "corrected",
+            "title": "",
+            "topic": "",
+            "kind": null,
+            "excerpt": "",
+            "url": "",
+            "source": "",
+            "published_at": null,
+            "received_at": null,
+            "late": false,
+            "stated_date": false,
+            "method": "",
+            "step": ""
+          }
+        ],
+        "news_total": 1,
+        "news_offset": 0,
+        "total": 0,
+        "offset": 0
+      }
+    },
+    "personal-withdrawn": {
+      "1798689600000": {
+        "as_of": 1798711200000,
+        "start_at": 1798624800000,
+        "next_at": 1798776000000,
+        "generating": false,
+        "last_success": 1798689660000,
+        "latest": {
+          "kind": "evening",
+          "start_at": 1798689600000,
+          "cutoff": 1798711200000,
+          "created_at": 1798711200000,
+          "catch_up": false
+        },
+        "history": [
+          {
+            "kind": "evening",
+            "start_at": 1798689600000,
+            "cutoff": 1798711200000,
+            "created_at": 1798711200000,
+            "catch_up": false
+          },
+          {
+            "kind": "noon",
+            "start_at": 1798624800000,
+            "cutoff": 1798689600000,
+            "created_at": 1798689600000,
+            "catch_up": false
+          }
+        ],
+        "more_history": false,
+        "issue": {
+          "kind": "noon",
+          "start_at": 1798624800000,
+          "cutoff": 1798689600000,
+          "created_at": 1798689600000,
+          "catch_up": false
+        },
+        "synced_at": 1798678800000,
+        "incomplete": 0,
+        "pending": 0,
+        "actions": [],
+        "items": [],
+        "news": [
+          {
+            "state": "withdrawn",
+            "title": "",
+            "topic": "",
+            "kind": null,
+            "excerpt": "",
+            "url": "",
+            "source": "",
+            "published_at": null,
+            "received_at": null,
+            "late": false,
+            "stated_date": false,
+            "method": "",
+            "step": ""
+          }
+        ],
+        "news_total": 1,
+        "news_offset": 0,
+        "total": 0,
+        "offset": 0
+      },
+      "1798711200000": {
+        "as_of": 1798711200000,
+        "start_at": 1798689600000,
+        "next_at": 1798776000000,
+        "generating": false,
+        "last_success": 1798689660000,
+        "latest": {
+          "kind": "evening",
+          "start_at": 1798689600000,
+          "cutoff": 1798711200000,
+          "created_at": 1798711200000,
+          "catch_up": false
+        },
+        "history": [
+          {
+            "kind": "evening",
+            "start_at": 1798689600000,
+            "cutoff": 1798711200000,
+            "created_at": 1798711200000,
+            "catch_up": false
+          },
+          {
+            "kind": "noon",
+            "start_at": 1798624800000,
+            "cutoff": 1798689600000,
+            "created_at": 1798689600000,
+            "catch_up": false
+          }
+        ],
+        "more_history": false,
+        "issue": {
+          "kind": "evening",
+          "start_at": 1798689600000,
+          "cutoff": 1798711200000,
+          "created_at": 1798711200000,
+          "catch_up": false
+        },
+        "synced_at": 1798689660000,
+        "incomplete": 0,
+        "pending": 0,
+        "actions": [],
+        "items": [],
+        "news": [
+          {
+            "state": "withdrawn",
+            "title": "",
+            "topic": "",
+            "kind": null,
+            "excerpt": "",
+            "url": "",
+            "source": "",
+            "published_at": null,
+            "received_at": null,
+            "late": false,
+            "stated_date": false,
+            "method": "",
+            "step": ""
+          }
+        ],
+        "news_total": 1,
+        "news_offset": 0,
+        "total": 0,
+        "offset": 0
+      }
+    },
+    "practice-editions": {
+      "1798689600000": {
+        "as_of": 1798711200000,
+        "start_at": 1798624800000,
+        "next_at": 1798776000000,
+        "generating": false,
+        "last_success": 1798689660000,
+        "latest": {
+          "kind": "evening",
+          "start_at": 1798689600000,
+          "cutoff": 1798711200000,
+          "created_at": 1798711200000,
+          "catch_up": false
+        },
+        "history": [
+          {
+            "kind": "evening",
+            "start_at": 1798689600000,
+            "cutoff": 1798711200000,
+            "created_at": 1798711200000,
+            "catch_up": false
+          },
+          {
+            "kind": "noon",
+            "start_at": 1798624800000,
+            "cutoff": 1798689600000,
+            "created_at": 1798689600000,
+            "catch_up": false
+          }
+        ],
+        "more_history": false,
+        "issue": {
+          "kind": "noon",
+          "start_at": 1798624800000,
+          "cutoff": 1798689600000,
+          "created_at": 1798689600000,
+          "catch_up": false
+        },
+        "synced_at": 1798678800000,
+        "incomplete": 0,
+        "pending": 0,
+        "actions": [
+          {
+            "name": "虚构字幕",
+            "stage": "",
+            "next_step": "复核时间",
+            "due": null,
+            "risk": "",
+            "confirmed_at": 1798678800000,
+            "changed": true,
+            "near": false
+          }
+        ],
+        "items": [],
+        "news": [
+          {
+            "state": "corrected",
+            "title": "",
+            "topic": "",
+            "kind": null,
+            "excerpt": "",
+            "url": "",
+            "source": "",
+            "published_at": null,
+            "received_at": null,
+            "late": false,
+            "stated_date": false,
+            "method": "",
+            "step": ""
+          }
+        ],
+        "news_total": 1,
+        "news_offset": 0,
+        "total": 0,
+        "offset": 0
+      },
+      "1798711200000": {
+        "as_of": 1798711200000,
+        "start_at": 1798689600000,
+        "next_at": 1798776000000,
+        "generating": false,
+        "last_success": 1798689660000,
+        "latest": {
+          "kind": "evening",
+          "start_at": 1798689600000,
+          "cutoff": 1798711200000,
+          "created_at": 1798711200000,
+          "catch_up": false
+        },
+        "history": [
+          {
+            "kind": "evening",
+            "start_at": 1798689600000,
+            "cutoff": 1798711200000,
+            "created_at": 1798711200000,
+            "catch_up": false
+          },
+          {
+            "kind": "noon",
+            "start_at": 1798624800000,
+            "cutoff": 1798689600000,
+            "created_at": 1798689600000,
+            "catch_up": false
+          }
+        ],
+        "more_history": false,
+        "issue": {
+          "kind": "evening",
+          "start_at": 1798689600000,
+          "cutoff": 1798711200000,
+          "created_at": 1798711200000,
+          "catch_up": false
+        },
+        "synced_at": 1798689660000,
+        "incomplete": 0,
+        "pending": 0,
+        "actions": [
+          {
+            "name": "虚构字幕",
+            "stage": "",
+            "next_step": "复核时间",
+            "due": null,
+            "risk": "",
+            "confirmed_at": 1798678800000,
+            "changed": false,
+            "near": false
+          }
+        ],
+        "items": [],
+        "news": [
+          {
+            "state": "available",
+            "title": "弦音 2.1",
+            "topic": "弦音-2.1",
+            "kind": "announcement",
+            "excerpt": "增加标点。",
+            "url": "https://release.example/new",
+            "source": "Grok Bot 日报",
+            "published_at": 1798678740000,
+            "received_at": 1798689660000,
+            "late": true,
+            "stated_date": false,
+            "method": "",
+            "step": ""
+          }
+        ],
+        "news_total": 1,
+        "news_offset": 0,
+        "total": 0,
+        "offset": 0
+      }
+    },
+    "replacement-editions": {
+      "1798689600000": {
+        "as_of": 1798711200000,
+        "start_at": 1798624800000,
+        "next_at": 1798776000000,
+        "generating": false,
+        "last_success": 1798689660000,
+        "latest": {
+          "kind": "evening",
+          "start_at": 1798689600000,
+          "cutoff": 1798711200000,
+          "created_at": 1798711200000,
+          "catch_up": false
+        },
+        "history": [
+          {
+            "kind": "evening",
+            "start_at": 1798689600000,
+            "cutoff": 1798711200000,
+            "created_at": 1798711200000,
+            "catch_up": false
+          },
+          {
+            "kind": "noon",
+            "start_at": 1798624800000,
+            "cutoff": 1798689600000,
+            "created_at": 1798689600000,
+            "catch_up": false
+          }
+        ],
+        "more_history": false,
+        "issue": {
+          "kind": "noon",
+          "start_at": 1798624800000,
+          "cutoff": 1798689600000,
+          "created_at": 1798689600000,
+          "catch_up": false
+        },
+        "synced_at": 1798678800000,
+        "incomplete": 0,
+        "pending": 0,
+        "actions": [],
+        "items": [],
+        "news": [
+          {
+            "state": "corrected",
+            "title": "",
+            "topic": "",
+            "kind": null,
+            "excerpt": "",
+            "url": "",
+            "source": "",
+            "published_at": null,
+            "received_at": null,
+            "late": false,
+            "stated_date": false,
+            "method": "",
+            "step": ""
+          }
+        ],
+        "news_total": 1,
+        "news_offset": 0,
+        "total": 0,
+        "offset": 0
+      },
+      "1798711200000": {
+        "as_of": 1798711200000,
+        "start_at": 1798689600000,
+        "next_at": 1798776000000,
+        "generating": false,
+        "last_success": 1798689660000,
+        "latest": {
+          "kind": "evening",
+          "start_at": 1798689600000,
+          "cutoff": 1798711200000,
+          "created_at": 1798711200000,
+          "catch_up": false
+        },
+        "history": [
+          {
+            "kind": "evening",
+            "start_at": 1798689600000,
+            "cutoff": 1798711200000,
+            "created_at": 1798711200000,
+            "catch_up": false
+          },
+          {
+            "kind": "noon",
+            "start_at": 1798624800000,
+            "cutoff": 1798689600000,
+            "created_at": 1798689600000,
+            "catch_up": false
+          }
+        ],
+        "more_history": false,
+        "issue": {
+          "kind": "evening",
+          "start_at": 1798689600000,
+          "cutoff": 1798711200000,
+          "created_at": 1798711200000,
+          "catch_up": false
+        },
+        "synced_at": 1798689660000,
+        "incomplete": 0,
+        "pending": 0,
+        "actions": [],
+        "items": [],
+        "news": [
+          {
+            "state": "available",
+            "title": "弦音 2.1 平均 315 毫秒",
+            "topic": "弦音-2.1",
+            "kind": "benchmark",
+            "excerpt": "12 段录音平均 315 毫秒。",
+            "url": "https://test.example/result",
+            "source": "Grok Bot 日报",
+            "published_at": 1798678740000,
+            "received_at": 1798689660000,
+            "late": true,
+            "stated_date": false,
+            "method": "把模型榜单变成自己的选型测试",
+            "step": "列出业务必须达标的结果、允许的等待时间和成本限制。"
+          }
+        ],
+        "news_total": 1,
+        "news_offset": 0,
+        "total": 0,
+        "offset": 0
+      }
+    },
+    "two-editions": {
+      "1798689600000": {
+        "as_of": 1798711200000,
+        "start_at": 1798624800000,
+        "next_at": 1798776000000,
+        "generating": false,
+        "last_success": 1798693200000,
+        "latest": {
+          "kind": "evening",
+          "start_at": 1798689600000,
+          "cutoff": 1798711200000,
+          "created_at": 1798711200000,
+          "catch_up": false
+        },
+        "history": [
+          {
+            "kind": "evening",
+            "start_at": 1798689600000,
+            "cutoff": 1798711200000,
+            "created_at": 1798711200000,
+            "catch_up": false
+          },
+          {
+            "kind": "noon",
+            "start_at": 1798624800000,
+            "cutoff": 1798689600000,
+            "created_at": 1798689600000,
+            "catch_up": false
+          }
+        ],
+        "more_history": false,
+        "issue": {
+          "kind": "noon",
+          "start_at": 1798624800000,
+          "cutoff": 1798689600000,
+          "created_at": 1798689600000,
+          "catch_up": false
+        },
+        "synced_at": 1798678800000,
+        "incomplete": 0,
+        "pending": 0,
+        "actions": [],
+        "items": [],
+        "news": [
+          {
+            "state": "available",
+            "title": "弦音 2.0",
+            "topic": "弦音-2.0",
+            "kind": "benchmark",
+            "excerpt": "12 段录音平均 220 毫秒。",
+            "url": "https://test.example/result",
+            "source": "Grok Bot 日报",
+            "published_at": 1798678740000,
+            "received_at": 1798678800000,
+            "late": false,
+            "stated_date": false,
+            "method": "把模型榜单变成自己的选型测试",
+            "step": "列出业务必须达标的结果、允许的等待时间和成本限制。"
+          },
+          {
+            "state": "available",
+            "title": "弦音 2.0",
+            "topic": "弦音-2.0",
+            "kind": "announcement",
+            "excerpt": "语音模型上线字幕。",
+            "url": "https://release.example/sound",
+            "source": "Grok Bot 日报",
+            "published_at": 1798560000000,
+            "received_at": 1798678800000,
+            "late": true,
+            "stated_date": true,
+            "method": "",
+            "step": ""
+          }
+        ],
+        "news_total": 2,
+        "news_offset": 0,
+        "total": 0,
+        "offset": 0
+      },
+      "1798711200000": {
+        "as_of": 1798711200000,
+        "start_at": 1798689600000,
+        "next_at": 1798776000000,
+        "generating": false,
+        "last_success": 1798693200000,
+        "latest": {
+          "kind": "evening",
+          "start_at": 1798689600000,
+          "cutoff": 1798711200000,
+          "created_at": 1798711200000,
+          "catch_up": false
+        },
+        "history": [
+          {
+            "kind": "evening",
+            "start_at": 1798689600000,
+            "cutoff": 1798711200000,
+            "created_at": 1798711200000,
+            "catch_up": false
+          },
+          {
+            "kind": "noon",
+            "start_at": 1798624800000,
+            "cutoff": 1798689600000,
+            "created_at": 1798689600000,
+            "catch_up": false
+          }
+        ],
+        "more_history": false,
+        "issue": {
+          "kind": "evening",
+          "start_at": 1798689600000,
+          "cutoff": 1798711200000,
+          "created_at": 1798711200000,
+          "catch_up": false
+        },
+        "synced_at": 1798693200000,
+        "incomplete": 0,
+        "pending": 0,
+        "actions": [],
+        "items": [],
+        "news": [
+          {
+            "state": "available",
+            "title": "弦音 2.1",
+            "topic": "弦音-2.1",
+            "kind": "announcement",
+            "excerpt": "增加标点。",
+            "url": "https://release.example/new",
+            "source": "Grok Bot 日报",
+            "published_at": 1798678740000,
+            "received_at": 1798693200000,
+            "late": true,
+            "stated_date": false,
+            "method": "",
+            "step": ""
+          }
+        ],
+        "news_total": 1,
+        "news_offset": 0,
+        "total": 0,
+        "offset": 0
+      }
+    }
+  }
+}

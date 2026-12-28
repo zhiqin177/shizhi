@@ -1,3 +1,4 @@
+import { DeskLink } from "./desk-navigation";
 import type { ReactNode } from "react";
 import {
   BookmarkSimple,
@@ -13,7 +14,6 @@ import {
 } from "./icons";
 
 export const sections = {
-  read: "连续阅读",
   briefs: "每日简报",
   projects: "项目跟进",
   library: "知识库",
@@ -26,7 +26,6 @@ export const sections = {
   preferences: "偏好与记忆",
 };
 const icons = {
-  read: Books,
   briefs: Newspaper,
   news: Planet,
   methods: Compass,
@@ -43,28 +42,28 @@ export type Section = keyof typeof sections;
 export function WorkLinks({
   current,
   pending = 0,
+  close,
   children,
 }: {
   current: Section | "today";
   pending?: number;
+  close?: () => void;
   children?: ReactNode;
 }) {
   function link(key: Section) {
     const Icon = icons[key];
     return (
-      <a href={"/" + key} aria-current={current === key ? "page" : undefined}>
+      <DeskLink href={"/" + key} current={current === key} close={close}>
         <Icon weight={current === key ? "fill" : "regular"} aria-hidden />
         {sections[key]}
         {key === "projects" && pending > 0 && (
           <span aria-label={pending + " 项待核对"}>{pending}</span>
         )}
-      </a>
+      </DeskLink>
     );
   }
   return (
     <>
-      {link("read")}
-      {link("briefs")}
       {link("projects")}
       <span className="nav-caption">知识与洞察</span>
       {link("library")}

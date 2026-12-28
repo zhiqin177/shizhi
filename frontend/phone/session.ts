@@ -5,17 +5,18 @@ import { pageFor, type Page } from "./route";
 import {
   continuation,
   advances,
-  type Feed,
+  type WindowPage,
   type FeedQuery,
   type Projects,
 } from "./projection";
 
-type Api = Omit<typeof transport, "projects" | "feed"> &
-  Partial<Pick<typeof transport, "projects" | "feed">>;
+type Api = Omit<typeof transport, "projects" | "feed" | "news" | "negotiate"> &
+  Partial<Pick<typeof transport, "projects" | "feed" | "news" | "negotiate">>;
 const isStream = (p: Page) => p.view === "projects" || p.view === "feed";
 
 type Screen =
   | "checking"
+  | "changed"
   | "idle"
   | "waiting"
   | "reading"
@@ -31,14 +32,22 @@ export type Snapshot = {
   busy: boolean;
   page: Page;
   data?: Edition;
-  feed?: Feed[];
+  supportsFeed?: boolean;
+  supportsNews?: boolean;
+  supportsProjects?: boolean;
+  legacyFallback?: boolean;
+  feed?: WindowPage[];
   projects?: Projects;
   loadingMore?: boolean;
+  rechecked?: boolean;
   prompt?: { digits: string; expires_at: number };
   fault?: Problem;
   stopped?: boolean;
 };
-type Op = "start" | "verify" | "refresh" | "logout" | "more";
+type Projection = "news" | "feed" | "projects" | "read";
+const VERIFY_MS = 18_000;
+const MIN_VERIFY_MS = 4_500;
+type Op = "start" | "verify" | "refresh" | "renew" | "logout" | "more";
 const initial = (page: Page): Snapshot => ({
   screen: "checking",
   busy: false,
@@ -56,7 +65,15 @@ export class Reader {
   private invalidated = false;
   private intended: Page;
   private restoreDepth = 1;
-  private checkPage = 0;
+  private readonly checkedPages = new Set<number>();
+  private lastPoll = 0;
+  private viewedWindow = -1;
+
+  // A UI hint can only prioritize rechecking an already loaded window.
+  // Never accept a cursor, grant or article content from the component.
+  viewing(index: number) {
+    this.viewedWindow = index;
+  }
 
   // The published reader must always possess the current device, including
   // on bookmarked legacy edition links. Standalone edition clients keep the
@@ -82,6 +99,7 @@ export class Reader {
   };
   snapshot = () => this.current;
   private set(value: Snapshot) {
+    if (!value.feed || value.feed.length < 2) this.checkedPages.clear();
     this.current = value;
     this.listeners.forEach((f) => f());
   }
@@ -94,7 +112,7 @@ export class Reader {
     this.active = undefined;
     this.task = undefined;
   }
-  private schedule() {
+  private schedule(paginating: boolean) {
     clearTimeout(this.timer);
     if (
       !this.keys ||
@@ -104,11 +122,19 @@ export class Reader {
       this.invalidated
     )
       return;
+    // Spend one old read on the open article and at least one on rotation.
+    // Six loaded windows can therefore be covered in four polls. Cap the
+    // rate even for very long lists. Pagination must not reset the deadline.
+    const windows = this.current.feed?.length ?? 1;
+    const rounds = Math.max(1, windows - 2);
+    const cadence = Math.max(MIN_VERIFY_MS, Math.floor(VERIFY_MS / rounds));
+    const now = performance.now();
+    if (!paginating) this.lastPoll = now;
     const interval = this.failures
       ? 2000 * 2 ** this.failures
       : this.current.screen === "waiting"
         ? 2000
-        : 18000;
+        : Math.max(0, cadence - (now - this.lastPoll));
     this.timer = setTimeout(() => void this.run("verify"), interval);
   }
   private close(reason: Screen, announce: boolean) {
@@ -129,13 +155,20 @@ export class Reader {
     this.onClose = closed;
     return this.run("start", offer);
   }
+  // Lifecycle events must preserve the manual recheck prompt. An ordinary
+  // offline stop may still reconnect when the device comes back online.
+  private get needsManualRecheck() {
+    return this.current.screen === "changed" && this.current.stopped === true;
+  }
   hide() {
     this.hidden = true;
     clearTimeout(this.timer);
+    if (this.needsManualRecheck) return;
     if (
       this.live &&
       (this.current.screen === "reading" ||
         this.task === "verify" ||
+        this.task === "renew" ||
         this.task === "refresh")
     ) {
       this.cancel();
@@ -146,15 +179,18 @@ export class Reader {
   suspend() {
     this.hide();
     this.cancel();
-    if (!this.invalidated) this.set(initial(this.intended));
+    if (!this.invalidated && !this.needsManualRecheck)
+      this.set(initial(this.intended));
   }
   resume() {
     this.hidden = false;
+    if (this.needsManualRecheck) return;
     if (this.invalidated || this.task === "start" || this.task === "logout")
       return;
     if (this.keys || this.current.screen === "checking") return this.refresh();
   }
   offline() {
+    if (this.needsManualRecheck) return;
     if (!this.keys || this.invalidated || this.task === "logout") return;
     this.cancel();
     if (this.live) {
@@ -163,6 +199,7 @@ export class Reader {
     } else this.patch({ fault: "offline", busy: false, stopped: true });
   }
   navigate(page: Page) {
+    if (this.needsManualRecheck) return;
     if (
       page.view === "feed" &&
       this.current.page.view === "feed" &&
@@ -226,15 +263,44 @@ export class Reader {
     signal.throwIfAborted();
     if (device?.id !== keys.id) throw new ReaderFault("denied");
   }
-  private async readStream(keys: DeviceKeys, signal: AbortSignal, op: Op) {
-    const read = this.api.feed;
+  private olderChecks(pages: WindowPage[], more: boolean) {
+    const count = pages.length - 1;
+    if (count < 1) return [];
+    const selected = this.viewedWindow;
+    const checks = selected > 0 && selected <= count ? [selected] : [];
+    // Keep the open page first. Spend the remaining slot on an unchecked
+    // page, then the least recently verified one, even after switching stories.
+    const budget = Math.min(more ? 1 : 2, count);
+    for (let n = 1; n <= count && checks.length < budget; n++) {
+      if (n !== selected && !this.checkedPages.has(n)) checks.push(n);
+    }
+    for (const n of this.checkedPages) {
+      if (checks.length === budget) break;
+      if (n !== selected && n <= count) checks.push(n);
+    }
+    return checks;
+  }
+  private async readStream(
+    keys: DeviceKeys,
+    signal: AbortSignal,
+    op: Op,
+    withOriginals: boolean,
+  ) {
+    const read = withOriginals ? this.api.news : this.api.feed;
     if (!read) throw new ReaderFault("mismatch");
     const previous = this.current.feed;
     const get = async (q: FeedQuery = {}) => {
       signal.throwIfAborted();
+      if (q.offset !== undefined || q.news_offset !== undefined)
+        await this.ensureCurrent(keys, signal);
       const result = await read(keys, signal, q);
       signal.throwIfAborted();
-      if (!advances(q, result)) throw new ReaderFault("mismatch");
+      if (
+        result.schema_version !==
+          (withOriginals ? "phone.news.v1" : "phone.feed.v1") ||
+        !advances(q, result)
+      )
+        throw new ReaderFault("mismatch");
       return result;
     };
     const first = await get();
@@ -242,15 +308,17 @@ export class Reader {
     // visible. Re-read the live window before following an older cursor.
     if (previous && (op === "more" || op === "verify")) {
       if (JSON.stringify(first) !== JSON.stringify(previous[0])) return [first];
-      if (op === "more") {
-        const q = continuation(previous[previous.length - 1]);
-        if (q) return [...previous, await get(q)];
-      } else if (previous.length > 1) {
-        // Check one older window per round, keeping the cost per poll bounded.
-        const n = 1 + (this.checkPage++ % (previous.length - 1));
+      for (const n of this.olderChecks(previous, op === "more")) {
         const q = continuation(previous[n - 1]);
         if (!q || JSON.stringify(await get(q)) !== JSON.stringify(previous[n]))
           return [first];
+        // Only a completed check moves an index to the back of the queue.
+        this.checkedPages.delete(n);
+        this.checkedPages.add(n);
+      }
+      if (op === "more") {
+        const q = continuation(previous[previous.length - 1]);
+        if (q) return [...previous, await get(q)];
       }
       return previous;
     }
@@ -266,13 +334,21 @@ export class Reader {
     }
     return pages;
   }
-  private async run(op: Op, offer?: Offer | null) {
+  private async run(
+    op: Op,
+    offer?: Offer | null,
+    renewing?: Projection,
+  ): Promise<void> {
+    let reading: Projection | undefined;
     this.cancel();
     const ctrl = new AbortController();
     const signal = ctrl.signal;
     this.active = ctrl;
     this.task = op;
-    if (op === "more") this.patch({ busy: true, loadingMore: true });
+    if (op === "renew") {
+      this.restoreDepth = 1;
+      this.set({ ...initial(this.intended), screen: "changed", busy: true });
+    } else if (op === "more") this.patch({ busy: true, loadingMore: true });
     else if (op === "logout" || (this.live && op !== "verify")) {
       const switching =
         op === "refresh" &&
@@ -326,7 +402,13 @@ export class Reader {
         if (!signal.aborted) this.close("ended", true);
         return;
       }
-      const paired = await this.api.status(keys, signal);
+      const { paired, capabilities = [] } =
+        this.live && this.api.negotiate
+          ? await this.api.negotiate(keys, signal)
+          : {
+              paired: await this.api.status(keys, signal),
+              capabilities: [] as string[],
+            };
       if (signal.aborted) return;
       if (!paired) {
         this.failures = 0;
@@ -347,13 +429,62 @@ export class Reader {
         return;
       if (this.current.screen === "waiting")
         this.set({ ...initial(this.intended), busy: true });
-      const page = this.intended;
-      const next: Snapshot = { screen: "reading", page, busy: false };
+      // Old servers interpret an unknown operation as a denied device. Never
+      // probe with "feed" or "projects". Re-negotiate on every refresh and
+      // never infer project permission from the legacy edition's actions.
+      const supportsNews = capabilities.includes("phone.news.v1");
+      const supportsFeed =
+        supportsNews || capabilities.includes("phone.feed.v1");
+      const supportsProjects = capabilities.includes("phone.projects.v1");
+      // An authenticated downgrade revokes what is already on screen. Do
+      // not wait for the replacement view, which may be delayed or offline.
+      if (
+        (this.current.supportsNews && !supportsNews) ||
+        (this.current.supportsFeed && !supportsFeed) ||
+        (this.current.supportsProjects && !supportsProjects)
+      ) {
+        this.restoreDepth = 1;
+        this.set({ ...initial(this.intended), busy: true });
+      }
+      // Another tab may have replaced this phone during the status request.
+      if (this.live) await this.ensureCurrent(keys, signal);
+      const legacyFallback =
+        (this.intended.view === "feed" && !supportsFeed) ||
+        (this.intended.view === "projects" && !supportsProjects);
+      const page = legacyFallback ? pageFor("#home") : this.intended;
+      reading =
+        page.view === "projects"
+          ? "projects"
+          : page.view === "feed"
+            ? supportsNews
+              ? "news"
+              : "feed"
+            : page.view === "connection" || (!supportsFeed && !supportsProjects)
+              ? undefined
+              : "read";
+      if (op === "renew" && (!reading || renewing !== reading)) {
+        // Do not follow a changed projection into a fallback or a new grant.
+        this.set({
+          ...initial(this.intended),
+          screen: "changed",
+          stopped: true,
+        });
+        return;
+      }
+      const next: Snapshot = {
+        screen: "reading",
+        page,
+        busy: false,
+        supportsFeed,
+        supportsNews,
+        supportsProjects,
+        legacyFallback,
+      };
       if (page.view === "projects") {
         if (!this.api.projects) throw new ReaderFault("mismatch");
         next.projects = await this.api.projects(keys, signal);
       } else if (page.view === "feed") {
-        next.feed = await this.readStream(keys, signal, op);
+        next.feed = await this.readStream(keys, signal, op, supportsNews);
       } else if (page.view !== "connection") {
         next.data = await this.api.read(keys, signal, page.query);
       }
@@ -361,6 +492,7 @@ export class Reader {
       if (this.live) await this.ensureCurrent(keys, signal);
       if (signal.aborted || (this.live && this.hidden)) return;
       this.failures = 0;
+      if (op === "renew") next.rechecked = true;
       this.set(next);
     } catch (err) {
       if (signal.aborted) return;
@@ -377,6 +509,24 @@ export class Reader {
         this.close("unverified", false);
         return;
       }
+      if (
+        err instanceof ReaderFault &&
+        err.kind === "mismatch" &&
+        err.detail === "projection_changed" &&
+        reading &&
+        this.live &&
+        this.keys
+      ) {
+        // Starting the replacement operation cancels this one synchronously
+        // and removes every old page before the next status can be requested.
+        if (op !== "renew") return this.run("renew", undefined, reading);
+        this.set({
+          ...initial(this.intended),
+          screen: "changed",
+          stopped: true,
+        });
+        return;
+      }
       if (kind === "missing") {
         this.set({
           ...initial(this.intended),
@@ -387,7 +537,11 @@ export class Reader {
       }
       const fault =
         op === "logout" ? "logout" : kind === "mismatch" ? "invalid" : kind;
-      const stopped = ++this.failures >= 3 || fault !== "offline" || !this.keys;
+      const stopped =
+        op === "renew" ||
+        ++this.failures >= 3 ||
+        fault !== "offline" ||
+        !this.keys;
       if (this.live) {
         this.restoreDepth = 1;
         this.set({ ...initial(this.intended), fault, stopped });
@@ -396,7 +550,7 @@ export class Reader {
       if (!signal.aborted) {
         this.active = undefined;
         this.task = undefined;
-        this.schedule();
+        this.schedule(op === "more");
       }
     }
   }

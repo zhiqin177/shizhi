@@ -33,6 +33,28 @@ def source_for(db, row):
     return source
 
 
+def current_grant(db, source):
+    """Detached profiles cannot run, even if a stale source switch still reads enabled."""
+    if not (source.app_key or "").startswith(sources.PROFILE_PREFIX):
+        return True
+    profile_id = source.app_key.removeprefix(sources.PROFILE_PREFIX)
+    row = db.get(AppProfile, profile_id)
+    return bool(
+        row
+        and row.owner_id == source.owner_id
+        and row.source_id == source.id
+        and row.purpose in SCOPES
+        and SCOPES[row.purpose][0] == source.kind
+        and (row.purpose == "progress") == bool(source.project_id)
+        and (row.purpose != "research" or Path(source.location).suffix.lower() in AI_EXPORTS)
+        and source.identity == digest("path", normalized(source.location))
+        and isinstance(row.schedule, dict)
+        and row.schedule.get("mode") in ("manual", "interval", "fixed")
+        and row.schedule == source.collection_schedule
+        and source.automatic == (row.schedule["mode"] != "manual")
+    )
+
+
 def card(row, source):
     return spec.AppProfileCard(
         id=row.id,
@@ -153,8 +175,8 @@ def confirm(state, db, owner, data):
     return card(row, None)
 
 
-def bind(db, row, data, now):
-    kind, title, _ = SCOPES[row.purpose]
+def grant_location(db, row, data):
+    kind = SCOPES[row.purpose][0]
     if row.source_id:
         raise AppError("scope_exists", "请先停用原有读取范围，再单独授权。", 409)
     if (kind == "progress_file") != bool(data.project_id):
@@ -164,7 +186,12 @@ def bind(db, row, data, now):
         sources.check_project(db, row.owner_id, data.project_id)
     if kind == "ai_file" and Path(data.location).suffix.lower() not in AI_EXPORTS:
         raise AppError("invalid_export", "请单独选择一份 JSON、JSONL 或 NDJSON 问答导出文件。", 422)
-    path = authorized_location(data.location, kind)
+    return authorized_location(data.location, kind)
+
+
+def bind(db, row, data, now):
+    kind, title, _ = SCOPES[row.purpose]
+    path = grant_location(db, row, data)
     identity = digest("path", normalized(str(path)))
     key = sources.PROFILE_PREFIX + row.id
     label = row.name + " · " + title
@@ -223,3 +250,92 @@ def change(db, owner, key, data, now):
     log(db, owner, "app_profile", action, row.id)
     db.flush()
     return card(row, source)
+
+
+def preview_access(db, owner, data):
+    """Resolve one existing profile. Validate location metadata without reading any content."""
+    row = owned(db, AppProfile, owner, data.profile_id, data.version)
+    source = source_for(db, row)
+    op = data.operation
+    schedule = parse_plan(row.schedule)
+    if isinstance(op, spec.ToolGrant):
+        target = grant_location(db, row, op)
+        project_id = op.project_id
+        impact = "只允许读取所选位置。收件仍关闭，不会立即读取或按时检查。"
+    else:
+        if not source:
+            raise AppError("permission_required", "请先允许读取一个具体位置。", 409)
+        project_id = source.project_id
+        target = Path(source.location)
+        if op.action == "revoke":
+            impact = "撤销读取并停止收件。保留已收资料和工具归类，再次使用时需重新选择位置。"
+        elif op.action == "pause":
+            if not source.enabled:
+                raise conflict()
+            impact = "停止本次和后续收件，保留读取范围和原计划。暂停期间也不能手动同步。"
+        elif op.action == "start":
+            if source.enabled:
+                raise conflict()
+            sources.check_project(db, owner, project_id)
+            authorized_location(source.location, source.kind)
+            impact = (
+                "只开启手动收件。点击立即同步时才会读取。"
+                if schedule.mode == "manual"
+                else "按下方已保存的计划持续读取，重启后仍有效。也可手动同步。"
+            )
+        else:
+            if schedule == op.schedule:
+                raise AppError("no_change", "检查频率没有变化。", 422)
+            schedule = op.schedule
+            impact = (
+                "替换原计划，仍暂停收件。开启收件前不会读取。"
+                if not source.enabled
+                else "替换原计划，停止当前同步，此后仅手动收件。"
+                if schedule.mode == "manual"
+                else "替换原计划，停止当前同步，此后按新计划持续收件，重启后仍有效。"
+            )
+
+    project = owned(db, Project, owner, project_id) if project_id else None
+    fields = dict(
+        profile_id=row.id,
+        version=row.version,
+        name=row.name,
+        purpose=row.purpose,
+        action=op.action,
+        scope=SCOPES[row.purpose][2],
+        target=target.name if not private_text(target.name) else "已选位置",
+        project=project.name if project and not private_text(project.name) else None,
+        schedule=schedule.model_dump(),
+        impact=impact,
+    )
+    # Never return the absolute path in a preview or log. Bind even identical file names
+    # in different directories to the exact selected location and the current grant.
+    token = digest(
+        "app.access.v1",
+        owner,
+        op.model_dump(),
+        str(target),
+        project.id if project else None,
+        project.version if project else None,
+        source.id if source else None,
+        source.version if source else None,
+        fields,
+    )
+    return spec.ToolPreview(preview_id=token, **fields)
+
+
+def confirm_access(db, owner, data, now):
+    """Re-resolve under the write lock. No request can grant and start collecting together."""
+    if preview_access(db, owner, data).preview_id != data.preview_id:
+        raise conflict()
+    op = data.operation
+    common = dict(version=data.version, confirm=data.confirm)
+    if isinstance(op, spec.ToolGrant):
+        action = spec.ReadPermission(**common, enabled=True, **op.model_dump(exclude={"action"}))
+    elif isinstance(op, spec.ToolPlan):
+        action = spec.ProfilePlan(**common, schedule=op.schedule)
+    elif op.action == "revoke":
+        action = spec.ReadPermission(**common, enabled=False)
+    else:
+        action = spec.CollectionSwitch(**common, enabled=op.action == "start")
+    return change(db, owner, data.profile_id, action, now)

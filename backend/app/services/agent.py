@@ -4,6 +4,7 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
 
 import httpx
 from pydantic import ValidationError
@@ -24,6 +25,7 @@ from app.schemas.contracts import (
     Summary,
     Usage,
 )
+from app.services import model_choices
 from app.services.permissions import (
     HIDDEN,
     METERED,
@@ -109,6 +111,27 @@ class Agent:
     def close(self):
         self.pool.shutdown(wait=True)
 
+    def _bound_revision(self, owner, settings, provider, model, expected=None):
+        # A separate tag for an explicit "use my preference" choice. Legacy / manual jobs
+        # continue to use only their immutable configuration revision.
+        with self.db() as db:
+            selected = model_choices.resolve(db, owner, self, settings, "text", expected=expected)
+        if selected.selected != provider:
+            raise conflict()
+        option = next(o for o in selected.options if o.key == provider)
+        if provider != Provider.LOCAL and option.model != model:
+            raise conflict()
+        parts = [settings.revision, selected.version, provider, model]
+        return "p:" + sha256(json.dumps(parts).encode()).hexdigest()[:32]
+
+    def _is_current(self, owner, settings, view, revision):
+        if not revision.startswith("p:"):
+            return revision == settings.revision
+        try:
+            return self._bound_revision(owner, settings, view.provider, view.model) == revision
+        except AppError:
+            return False
+
     def create(self, owner: str, data: NewJob) -> JobView:
         return self._preview(owner, data, *project_materials(data))
 
@@ -191,15 +214,20 @@ class Agent:
             error=blocked,
             can_confirm=ready,
         )
-        jobs.add(self.db, owner, view, settings.revision)
+        binding = settings.revision
+        if data.preference_version is not None:
+            binding = self._bound_revision(
+                owner, settings, view.provider, view.model, data.preference_version
+            )
+        jobs.add(self.db, owner, view, binding)
         return view
 
     def display(self, record: Job) -> JobView:
         view = JobView.model_validate(record.payload)
         if view.state == State.WAITING:
-            stale = record.config_revision != self.config.read().public.revision or expired(
-                view.created_at, time.time_ns() // 1_000_000
-            )
+            stale = not self._is_current(
+                record.owner_id, self.config.read().public, view, record.config_revision
+            ) or expired(view.created_at, time.time_ns() // 1_000_000)
             if stale:
                 view.can_confirm = False
                 view.error = Fault(code="stale_preview", message=ERRORS["stale_preview"])
@@ -211,7 +239,7 @@ class Agent:
         if view.state != State.WAITING or view.revision != consent.revision or view.error:
             raise conflict()
         settings = self.config.read().public
-        if row.config_revision != settings.revision:
+        if not self._is_current(owner, settings, view, row.config_revision):
             raise conflict()
         try:
             check_budget(view.provider, settings, consent.accept_metered)
@@ -248,10 +276,16 @@ class Agent:
             cfg = None
             try:
                 cfg = self.config.read()
-                if cfg.public.revision != revision:
-                    raise providers.ProviderError("changed")
-                with guard_dispatch(lambda: require_current(self.config, revision, view.created_at)):
+
+                def guard():
+                    require_current(self.config, cfg.public.revision, view.created_at)
+                    if not self._is_current(owner, cfg.public, view, revision):
+                        raise providers.ProviderError("changed")
+
+                with guard_dispatch(guard):
                     reply = self.generate(view, cfg, view.usage)
+                if revision.startswith("p:"):
+                    guard()
                 view.usage = Usage.model_validate(reply.usage.model_dump())
                 result, omissions = parse_reply(reply.text, view, (cfg.api_key, cfg.invite))
                 view.summary = result

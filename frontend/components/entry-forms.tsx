@@ -11,6 +11,8 @@ import {
 } from "@/lib/operations";
 import { clearFilters, getPage, parseTags, query } from "@/lib/library";
 import { labels, stamp } from "@/lib/today";
+import { readableTitle } from "@/lib/readable";
+import { CollectedTitle, ReportMarkdown } from "./report-markdown";
 import { Modal } from "./dialog";
 import { ActionError, ReadState } from "./work";
 import { useAction, useRead, useDirty } from "./use-work";
@@ -143,8 +145,9 @@ export function Revision({ item, id, close }: { item: Entry; id: string; close: 
           <div className="work-meta">
             {reasons[data.reason] ?? "历史记录"} · {labels[data.category]} · {stamp(data.created_at)}
           </div>
-          <h3 className="sheet-title">{data.title}</h3>
-          <div className="original">{data.body || "此版本只保留了问题。"}</div>
+          <h3 className="sheet-title">{readableTitle(data.title)}</h3>
+          <CollectedTitle key={data.title} title={data.title} question={data.category === "question"} />
+          <ReportMarkdown text={data.body || "此版本只保留了问题。"} />
         </>
       ) : (
         <ReadState error={error} reload={reload} />
@@ -219,7 +222,7 @@ export function GroupEntry({ item, close, save }: Props) {
                 {choices.map((c) => (
                   <button key={c.id} aria-pressed={c.id === target?.id} onClick={() => select(c)}>
                     <span>
-                      {c.title}
+                      {readableTitle(c.title, c.excerpt)}
                       <small>
                         {labels[c.category]} · {stamp(c.updated_at)}
                       </small>

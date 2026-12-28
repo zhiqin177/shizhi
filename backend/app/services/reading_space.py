@@ -13,7 +13,7 @@ from app.repositories.owned import owned
 from app.schemas import companion as chat
 from app.schemas import reading_space as spec
 from app.services import companion, library, provenance, reading, skill_drafts, skill_tasks
-from app.services.sources import PROFILE_PREFIX
+from app.services.sources import PROFILE_PREFIX, display_label
 from app.tools.documents import private_text
 
 PAPERS = {"white": "#FFFFFF", "ivory": "#FAF8F2", "sage": "#E1EBDC", "gray": "#E9EBEF"}
@@ -215,7 +215,7 @@ def permissions(db, owner, settings, endpoint):
             and (source.app_key or "").startswith(PROFILE_PREFIX)
         ):
             continue
-        name = source.label
+        name = display_label(source)
         if private_text(name) or "/" in name or "\\" in name:
             name = "本机来源"
         add(

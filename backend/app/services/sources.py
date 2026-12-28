@@ -20,8 +20,8 @@ from app.tools.documents import MESSAGES, authorized_location
 PROFILE_PREFIX = "profile:"
 TITLES = {
     "grok_daily": "Grok Bot 每日资讯 · 本机缓存",
-    "grok_file": "Grok Bot 每日资讯 · 指定文件",
-    "grok_folder": "Grok Bot 每日资讯 · 专用文件夹",
+    "grok_file": "每日资讯 · 指定文件",
+    "grok_folder": "每日资讯 · 专用文件夹",
     "orca": "Orca 本机历史",
     "grok": "Grok Bot 本机缓存",
     "orca_export": "Orca 导出",
@@ -106,6 +106,13 @@ def collected(db, row):
     return Collected(total=total, answered=answered)
 
 
+def display_label(row):
+    # Old default labels are presentation metadata, never publisher evidence.
+    if row.kind in ("grok_file", "grok_folder") and row.label == "Grok Bot " + TITLES[row.kind]:
+        return TITLES[row.kind]
+    return row.label
+
+
 def view(db, row):
     last = db.scalar(
         select(SyncRun)
@@ -113,21 +120,31 @@ def view(db, row):
         .order_by(SyncRun.created_at.desc(), literal_column("rowid").desc())
         .limit(1)
     )
+    access = None
+    schedule = row.collection_schedule
+    if (row.app_key or "").startswith(PROFILE_PREFIX):
+        # A paused profile retains its grant and may have a new plan that has
+        # never run. A detached source must not inherit a replacement grant.
+        schedule = db.scalar(
+            select(AppProfile.schedule).filter_by(
+                owner_id=row.owner_id, source_id=row.id, id=row.app_key.removeprefix(PROFILE_PREFIX)
+            )
+        )
+        access = "granted" if schedule is not None else "revoked"
     return SourceView(
         id=row.id,
         kind=row.kind,
-        managed_by_profile=(row.app_key or "").startswith(PROFILE_PREFIX),
+        managed_by_profile=access is not None,
+        profile_access=access,
         # Internal profile links are not installation keys accepted by older clients.
-        app_key=None
-        if (row.app_key or "").startswith(PROFILE_PREFIX)
-        else row.app_key or APP_KEYS.get(row.kind),
-        label=row.label,
+        app_key=None if access else row.app_key or APP_KEYS.get(row.kind),
+        label=display_label(row),
         location=row.location,
         project_id=row.project_id,
         version=row.version,
         enabled=row.enabled,
         automatic=row.automatic,
-        schedule=row.collection_schedule,
+        schedule=schedule,
         next_collection_at=row.next_collection_at if row.enabled and row.automatic else None,
         last_attempt=row.last_attempt,
         last_success=row.last_success,

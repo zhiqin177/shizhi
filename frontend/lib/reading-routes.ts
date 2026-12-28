@@ -1,40 +1,94 @@
-/** Versioned desktop routes only. No model submission, forwarding or generic API tunnel. */
-const page = /^reading\/(?:notes|space\/sessions\/topics)$|^settings\/skills$/;
-const detail = /^reading\/(?:notes|pins)\/[0-9a-f]{32}$/;
-const settings = /^settings\/(?:models|skills)$/;
-const session = /^reading\/space\/(?:permissions|settings|sessions\/current)$/;
-const post =
-  /^(?:reading\/(?:feed(?:\/(?:detail|days))?|history(?:\/locate)?|pins|notes|space\/(?:settings\/(?:preview|reset)|sessions\/(?:open|input)))|library\/ask(?:\/reference)?|settings\/skills(?:\/assist|\/[0-9a-f]{32}\/preview)?)$/;
-const put =
-  /^(?:reading\/(?:space\/settings|history|places\/by-entry\/[0-9a-f]{32}|notes\/[0-9a-f]{32})|settings\/(?:models\/(?:text|vision|retrieval|rerank)|skills\/[0-9a-f]{32}(?:\/enabled)?)|skills\/(?:model-evaluation|ai-products|project-progress|research-recall|pm-practice|open-technology))$/;
-const remove =
-  /^(?:reading\/(?:notes|history)|settings\/skills)\/[a-f0-9]{32}$/;
+// Same-origin desktop operations only. No client-supplied tools or generic dispatch.
+const paged = new Set([
+  "reading/space/sessions/current",
+  "reading/space/sessions/topics",
+  "reading/notes",
+  "settings/skills",
+]);
+const simple = new Set([
+  "reading/space/settings",
+  "reading/space/permissions",
+  "settings/models",
+  "discovery/profiles",
+]);
+const posts = new Set([
+  "discovery/profiles/preview",
+  "discovery/profiles/confirm",
+  "discovery/profiles/access/preview",
+  "discovery/profiles/access/confirm",
+  "reading/feed",
+  "reading/feed/detail",
+  "reading/feed/days",
+  "reading/history",
+  "reading/history/locate",
+  "reading/pins",
+  "reading/notes",
+  "reading/space/settings/preview",
+  "reading/space/settings/reset",
+  "reading/space/sessions/open",
+  "reading/space/sessions/input",
+  "library/ask",
+  "library/ask/reference",
+  "settings/skills",
+  "settings/skills/assist",
+  "settings/skills/model/preview",
+  "settings/skills/model/confirm",
+  "settings/skills/model/result",
+  "settings/skills/model/cancel",
+]);
+
+function validPage(query: URLSearchParams) {
+  for (const [key, value] of query) {
+    if (query.getAll(key).length !== 1) return false;
+    if (key === "offset") {
+      if (!/^(?:0|[1-9]\d{0,5}|1000000)$/.test(value)) return false;
+    } else if (key !== "limit" || !/^(?:[1-9]|[1-4]\d|50)$/.test(value)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function readingAllowed(
   name: string,
   method: string,
   query: URLSearchParams,
-) {
+): boolean {
   if (method === "GET") {
-    if (page.test(name)) {
-      for (const [k, v] of query) {
-        if (query.getAll(k).length !== 1) return false;
-        if (
-          k === "offset"
-            ? !/^(?:0|[1-9]\d{0,5}|1000000)$/.test(v)
-            : k !== "limit" || !/^(?:[1-9]|[1-4]\d|50)$/.test(v)
+    if (/^reading\/pins\/[a-f0-9]{32}\/figures\/[a-f0-9]{32}$/.test(name))
+      return (
+        query.size === 2 &&
+        ["pin_version", "version"].every((k) =>
+          /^[1-9]\d{0,14}$/.test(query.get(k) ?? ""),
         )
-          return false;
-      }
-      return true;
-    }
-    if (detail.test(name))
+      );
+    if (paged.has(name)) return validPage(query);
+    if (/^reading\/(?:notes|pins)\/[0-9a-f]{32}$/.test(name))
       return (
         query.size === 1 && /^[1-9]\d{0,14}$/.test(query.get("version") ?? "")
       );
-    return !query.size && (settings.test(name) || session.test(name));
+    return !query.size && simple.has(name);
   }
   if (query.size) return false;
-  if (method === "POST") return post.test(name);
-  if (method === "PUT") return put.test(name);
-  return method === "DELETE" && remove.test(name);
+  if (method === "POST")
+    return (
+      /^reading\/pins\/[a-f0-9]{32}\/figures\/[a-f0-9]{32}\/text$/.test(name) ||
+      posts.has(name) ||
+      /^settings\/skills\/[0-9a-f]{32}\/(?:preview|recall)$/.test(name)
+    );
+  if (method === "PUT")
+    return (
+      name === "reading/history" ||
+      name === "reading/space/settings" ||
+      /^reading\/(?:notes|places\/by-entry)\/[0-9a-f]{32}$/.test(name) ||
+      /^settings\/skills\/[0-9a-f]{32}(?:\/enabled)?$/.test(name) ||
+      /^settings\/models\/(?:text|vision|retrieval|rerank)$/.test(name) ||
+      /^skills\/(?:model-evaluation|ai-products|project-progress|research-recall|pm-practice|open-technology)$/.test(
+        name,
+      )
+    );
+  return (
+    method === "DELETE" &&
+    /^(?:reading\/(?:notes|history)|settings\/skills)\/[0-9a-f]{32}$/.test(name)
+  );
 }

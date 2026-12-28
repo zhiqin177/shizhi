@@ -172,6 +172,7 @@ class Collected(Model):
 class SourceView(Model):
     id: Identifier
     managed_by_profile: bool = False
+    profile_access: Literal["granted", "revoked"] | None = None
     app_key: str | None = None
     kind: SourceKind
     label: str

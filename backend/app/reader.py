@@ -19,7 +19,7 @@ ASSETS = {"reading.js", "reading.css", "phone.js", "mark.svg"}
 READER = BACKEND.parent / "frontend" / ".next" / "reader"
 READER_ASSETS = {"reader.js", "reader.css"}
 RESPONSES = {
-    code: {"model": ErrorBody} for code in (400, 401, 403, 404, 405, 413, 415, 422, 429, 500, 503)
+    code: {"model": ErrorBody} for code in (400, 401, 403, 404, 405, 409, 413, 415, 422, 429, 500, 503)
 }
 
 
@@ -159,7 +159,16 @@ def reader_app(db, endpoint, clock, *, formal=False):
         return phones.begin(db, endpoint, data)
 
     @instance.post("/api/v1/reading", responses=RESPONSES)
-    def get_reading(data: ReaderRequest) -> Envelope:
-        return phones.reader_request(db, endpoint, data, clock)
+    def get_reading(data: ReaderRequest, request: Request) -> Envelope:
+        # Optional only. Legacy servers ignore this header, and existing clients
+        # still receive exactly {"paired": true} in their authenticated reply.
+        advertise = request.headers.getlist("x-shizhi-reader-features") == ["1"]
+        news_format = advertise and request.headers.getlist("x-shizhi-reader-news") == ["1"]
+        # Only negotiates how an obsolete response is rejected. This hint
+        # never chooses a projection or authorizes a device or operation.
+        refresh = request.headers.getlist("x-shizhi-reader-refresh") == ["1"]
+        return phones.reader_request(
+            db, endpoint, data, clock, advertise=advertise, news_format=news_format, refresh=refresh
+        )
 
     return instance

@@ -1,4 +1,11 @@
-import { useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  Fragment,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   dateLabel,
   hm,
@@ -20,6 +27,8 @@ import {
   type Issue,
 } from "@/lib/editions";
 import type { ReaderLink } from "@/lib/reading-links";
+import { excerptText, readableExcerpt, readableTitle } from "@/lib/readable";
+import { CollectedTitle } from "./report-markdown";
 import { ReadingTools, ExcerptSteps } from "./reading-tools";
 import { IssueArt } from "./brand";
 import { Modal } from "./dialog";
@@ -36,6 +45,11 @@ import {
   Sun,
 } from "./icons";
 
+// Only the signed-in desktop supplies a resolver. The phone bundle has no
+// access to the desktop article index or the enclosing personal library.
+export const DesktopReceipt = createContext<
+  ((note: Edition["news"][number]) => ReactNode) | null
+>(null);
 type Shared = { data: Edition; link: ReaderLink };
 const badge = (text: string) => <span className="folio-badge">{text}</span>;
 export function Folio({
@@ -115,7 +129,15 @@ export function Shelf({ data, link, older }: { older: boolean } & Shared) {
     </>
   );
 }
-export function IssueTabs({ data, link }: { data: Edition; link: ReaderLink }) {
+export function IssueTabs({
+  data,
+  link,
+  navigate,
+}: {
+  data: Edition;
+  link: ReaderLink;
+  navigate?: (href: string, current: boolean, children: ReactNode) => ReactNode;
+}) {
   const day = matchingDay(data);
   return (
     <nav className="edition-tabs" aria-label="选择期次">
@@ -133,6 +155,16 @@ export function IssueTabs({ data, link }: { data: Edition; link: ReaderLink }) {
               <span>18:00</span> 晚报
             </>
           );
+        if (issue && navigate)
+          return (
+            <Fragment key={kind}>
+              {navigate(
+                link(forIssue(issue.cutoff)),
+                data.issue?.cutoff === issue.cutoff,
+                parts,
+              )}
+            </Fragment>
+          );
         return issue ? (
           <a
             key={kind}
@@ -149,10 +181,20 @@ export function IssueTabs({ data, link }: { data: Edition; link: ReaderLink }) {
           </span>
         );
       })}
-      <a aria-current={!data.issue ? "page" : undefined} href={link({})}>
-        <Radio aria-hidden size={18} />
-        实时
-      </a>
+      {navigate ? (
+        navigate(
+          link({}),
+          !data.issue,
+          <>
+            <Radio aria-hidden size={18} /> 实时
+          </>,
+        )
+      ) : (
+        <a aria-current={!data.issue ? "page" : undefined} href={link({})}>
+          <Radio aria-hidden size={18} />
+          实时
+        </a>
+      )}
     </nav>
   );
 }
@@ -190,6 +232,7 @@ export function NoteDetails({
   note: ReadingNote;
   close: () => void;
 }) {
+  const receipt = useContext(DesktopReceipt);
   if (note.state !== "available") return null;
   const study = "sources" in note;
   const source = study
@@ -214,13 +257,22 @@ export function NoteDetails({
       <div className="excerpt-heading">
         {category(note)} {note.late && badge("迟到收录")}
       </div>
-      <h3>{note.title}</h3>
+      <h3>
+        {readableTitle(note.title, study && note.missing ? "" : note.excerpt)}
+      </h3>
+      <CollectedTitle
+        key={note.title}
+        title={note.title}
+        question={study && note.category === "question"}
+      />
       <div className="edition-quote">
-        {study && note.missing ? "暂无可靠回答。" : note.excerpt || "暂无摘录。"}
+        {study && note.missing
+          ? "暂无可靠回答。"
+          : excerptText(note.excerpt) || "暂无摘录。"}
       </div>
       <dl className="edition-facts">
         <div>
-          <dt>来源</dt>
+          <dt>{study && note.missing ? "提问来源" : "来源"}</dt>
           <dd>{source || "未标明"}</dd>
         </div>
         {!study && note.topic && (
@@ -253,6 +305,7 @@ export function NoteDetails({
         <p className="edition-caveat">仅代表反馈者的个人体验。</p>
       )}
       {!study && <ExternalSource url={note.url} />}
+      {!study && receipt?.(note)}
     </Modal>
   );
 }
@@ -327,8 +380,14 @@ export function ReadingBlock({
   const source = study
     ? note.sources.map((k) => originNames[k]).join("、")
     : note.source;
+  const title = readableTitle(
+    note.title,
+    study && note.missing ? "" : note.excerpt,
+  );
   const attribution =
-    (source || "摘录与出处") +
+    (study && note.missing && source
+      ? "提问来自 " + source
+      : source || "摘录与出处") +
     (note.received_at !== null ? " · " + hm(note.received_at) + " 收录" : "");
   return (
     <article className="edition-story">
@@ -337,8 +396,10 @@ export function ReadingBlock({
         {note.late && badge("迟到收录")}
         {study && note.missing && badge("暂无可靠回答")}
       </div>
-      <h3>{note.title}</h3>
-      {!(study && note.missing) && note.excerpt && <p>{note.excerpt}</p>}
+      <h3>{title}</h3>
+      {!(study && note.missing) && note.excerpt && (
+        <p>{readableExcerpt(note.excerpt)}</p>
+      )}
       <button
         type="button"
         className="text-link"
@@ -347,7 +408,7 @@ export function ReadingBlock({
           if (read) read();
           else show(true);
         }}
-        aria-label={attribution + " · 查看摘录与出处 · " + note.title}
+        aria-label={attribution + " · 查看摘录与出处 · " + title}
       >
         <BookOpen size={17} aria-hidden />
         <span>{attribution}</span>

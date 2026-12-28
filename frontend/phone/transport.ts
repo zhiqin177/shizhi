@@ -8,6 +8,7 @@ import type { DeviceKeys } from "./device";
 import {
   advances,
   feedSchema,
+  newsSchema,
   projectsSchema,
   type FeedQuery,
 } from "./projection";
@@ -17,6 +18,7 @@ export class ReaderFault extends Error {
   constructor(
     public readonly kind:
       "denied" | "rate" | "mismatch" | "missing" | "offline",
+    public readonly detail?: "projection_changed",
   ) {
     super(kind);
   }
@@ -39,7 +41,16 @@ const challenge = z.strictObject({
   digits: z.string().regex(/^[0-9]{6}$/),
   expires_at: z.int().positive(),
 });
+const changed = z.strictObject({
+  error: z.strictObject({
+    code: z.literal("projection_changed"),
+    message: z.string().min(1).max(512),
+  }),
+});
 const status = z.strictObject({ paired: z.boolean() });
+const negotiatedStatus = status.extend({
+  capabilities: z.array(z.string().min(1).max(64)).max(16).optional(),
+});
 const encoder = new TextEncoder(),
   decoder = new TextDecoder("utf-8", { fatal: true });
 function decode(s: string) {
@@ -69,10 +80,41 @@ export function readerHeaders(site: Pick<Location, "protocol" | "hostname">) {
   return headers;
 }
 
+// A conflict can invalidate a projection, never grant access. Discard every
+// response field and require another authenticated status + read.
+export async function responseFault(result: Response, projection: boolean) {
+  // Denial is final at the headers. A slow error body (or its cancellation)
+  // must never keep a previously granted article on screen.
+  if (result.status === 401 || result.status === 403) {
+    void result.body?.cancel().catch(() => undefined);
+    return new ReaderFault("denied");
+  }
+  if (projection && result.status === 409) {
+    const type = result.headers.get("content-type") ?? "";
+    if (/^application\/json(?:\s*;|$)/i.test(type)) {
+      const body = await result.json().catch(() => null);
+      if (changed.safeParse(body).success)
+        return new ReaderFault("mismatch", "projection_changed");
+    }
+    return new ReaderFault("mismatch");
+  }
+  await result.text().catch(() => undefined);
+  return new ReaderFault(
+    result.status === 429
+      ? "rate"
+      : result.status === 404
+        ? "missing"
+        : "offline",
+  );
+}
+
 async function post(
   path: "pair" | "reading",
   body: object,
   signal: AbortSignal,
+  negotiate = false,
+  news = false,
+  refresh = false,
 ) {
   const ctrl = new AbortController();
   const stop = () => ctrl.abort();
@@ -87,21 +129,18 @@ async function post(
       cache: "no-store",
       referrerPolicy: "no-referrer",
       signal: ctrl.signal,
-      headers: readerHeaders(window.location),
+      headers: {
+        ...readerHeaders(window.location),
+        // Opt in to a content-only conflict on existing read operations.
+        // No new operation, access or pairing capability is requested.
+        ...(refresh ? { "X-Shizhi-Reader-Refresh": "1" } : {}),
+        ...(negotiate
+          ? { "X-Shizhi-Reader-Features": "1", "X-Shizhi-Reader-News": "1" }
+          : {}),
+      },
       body: JSON.stringify(body),
     });
-    if (!result.ok) {
-      await result.text().catch(() => undefined);
-      throw new ReaderFault(
-        result.status === 401 || result.status === 403
-          ? "denied"
-          : result.status === 429
-            ? "rate"
-            : result.status === 404
-              ? "missing"
-              : "offline",
-      );
-    }
+    if (!result.ok) throw await responseFault(result, news || refresh);
     if (!result.headers.get("content-type")?.startsWith("application/json"))
       throw new ReaderFault("offline");
     const parsed = envelope.safeParse(await result.json());
@@ -190,9 +229,10 @@ export async function exchange({ id, publicKey }: Offer, signal: AbortSignal) {
 async function request<T>(
   session: DeviceKeys,
   signal: AbortSignal,
-  operation: "status" | "read" | "feed" | "projects" | "logout",
+  operation: "status" | "read" | "feed" | "news" | "projects" | "logout",
   schema: z.ZodType<T>,
   params: EditionQuery = {},
+  negotiate = false,
 ) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const encrypted = await crypto.subtle.encrypt(
@@ -212,11 +252,19 @@ async function request<T>(
       encrypted: encode(new Uint8Array(encrypted)),
     },
     signal,
+    negotiate,
+    operation === "news",
+    operation === "projects" || operation === "read" || operation === "feed",
   );
   return unpack(session, result, encode(iv), schema);
 }
 export const transport = {
   exchange,
+  // Old servers accept a normal status request and ignore this opt-in header.
+  // Only the authenticated response can enable optional operations.
+  async negotiate(keys: DeviceKeys, signal: AbortSignal) {
+    return request(keys, signal, "status", negotiatedStatus, {}, true);
+  },
   async status(keys: DeviceKeys, signal: AbortSignal) {
     return (await request(keys, signal, "status", status)).paired;
   },
@@ -230,6 +278,16 @@ export const transport = {
   async feed(keys: DeviceKeys, signal: AbortSignal, q: FeedQuery = {}) {
     const { cutoff, offset, news_offset } = q;
     const window = await request(keys, signal, "feed", feedSchema, {
+      cutoff,
+      offset,
+      news_offset,
+    });
+    if (!advances(q, window)) throw new ReaderFault("mismatch");
+    return window;
+  },
+  async news(keys: DeviceKeys, signal: AbortSignal, q: FeedQuery = {}) {
+    const { cutoff, offset, news_offset } = q;
+    const window = await request(keys, signal, "news", newsSchema, {
       cutoff,
       offset,
       news_offset,

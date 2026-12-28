@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { X } from "./icons";
 
 export function Modal({
@@ -13,7 +13,9 @@ export function Modal({
   variant?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  // A new step can replace this dialog after an asynchronous reply.
+  // Make its contents visible and focusable in the same commit.
+  useLayoutEffect(() => {
     const el = ref.current!;
     const trigger = document.activeElement;
     el.showModal();

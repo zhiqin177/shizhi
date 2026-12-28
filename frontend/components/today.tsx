@@ -1,22 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { Landscape } from "./landscape";
 import { FocusList } from "./focus-list";
 import { DiscoveryNotice } from "./discovery-notice";
 import { ScanConsent } from "./scan-consent";
 import { QuickCreate } from "./tools";
+import { DeskLink, Sidebar } from "./desk-navigation";
 import { WorkLinks } from "./work-links";
 import { useDesk } from "./use-desk";
 import { WorkspaceContext } from "./use-work";
-import { IssueArt, Logo } from "./brand";
+import { Logo } from "./brand";
 import { Highlights, Problem, SectionHead, type Open } from "./lists";
 import { DeskDialog } from "./sheets";
 import {
   ArrowRight,
   ArrowsClockwise,
-  CaretRight,
-  Clock,
   Laptop,
   List,
   MagnifyingGlass,
@@ -37,7 +35,6 @@ import {
   intro,
   iso,
   jobState,
-  kindNames,
   stamp,
   type Dashboard,
 } from "@/lib/today";
@@ -57,10 +54,10 @@ export function Navigation({
   );
   return (
     <nav aria-label="今日导航" className="nav-links">
-      <button aria-current="page" onClick={onHome}>
+      <DeskLink href="/today" current close={onHome}>
         <SunHorizon weight="fill" />
         今日
-      </button>
+      </DeskLink>
       <WorkLinks current="today" pending={pending}>
         {highlights(desk).length > 0 && (
           <button onClick={() => open("news")}>
@@ -76,113 +73,6 @@ export function Navigation({
         )}
       </WorkLinks>
     </nav>
-  );
-}
-function Cover({
-  desk,
-  open,
-  retry,
-}: {
-  desk: Dashboard;
-  open: Open;
-  retry: () => void;
-}) {
-  const live = desk.live.data;
-  if (!live) return <Problem message={desk.live.error.message} retry={retry} />;
-  const issue = live.latest;
-  const noon = issue?.kind === "noon";
-  const Icon = noon ? Sun : MoonStars;
-  const reading = desk.issue.data;
-  const teaser =
-    reading?.news.find(
-      (item) => item.kind === "benchmark" && item.state === "available",
-    ) ??
-    reading?.items.find(
-      (item) => item.state === "available" && !item.missing,
-    ) ??
-    reading?.news.find((item) => item.state === "available");
-  const sample = teaser?.excerpt
-    ? ("kind" in teaser && teaser.kind === "lead" ? kindNames.lead + " · " : "") +
-      teaser.excerpt
-    : reading?.actions.find((p) => p.next_step)?.next_step;
-  return (
-    <>
-      {issue ? (
-        <button className="issue-card" onClick={() => open("brief")}>
-          <span className="sr-only">打开</span>
-          <IssueArt noon={noon} />
-          <span className="issue-blurb">
-            <span>
-              <Icon size={17} aria-hidden /> {hm(issue.cutoff)}{" "}
-              {noon ? "午报" : "晚报"}
-              <small>
-                {issue.catch_up ? "补发 · " : ""}
-                {iso(issue.cutoff) === iso(live.as_of)
-                  ? "今天"
-                  : stamp(issue.cutoff, iso(live.as_of))
-                      .split(" ")
-                      .slice(0, -1)
-                      .join(" ")}
-              </small>
-            </span>
-            <span>
-              {desk.issue.error
-                ? "本期内容暂时无法读取"
-                : sample || "查看出刊时的项目和资料。"}
-            </span>
-          </span>
-        </button>
-      ) : (
-        <div className="edition-empty next-edition">
-          <div
-            className={
-              "book forecast" + (hm(live.next_at) === "12:00" ? "" : " night")
-            }
-          >
-            <Landscape noon={hm(live.next_at) === "12:00"} />
-            <span>{live.generating ? "正在整理" : "下一期"}</span>
-            <strong>
-              {live.generating
-                ? "准备出刊"
-                : hm(live.next_at) +
-                  (hm(live.next_at) === "12:00" ? " 午报" : " 晚报")}
-            </strong>
-          </div>
-          <div>
-            <h2>{live.generating ? "正在出刊" : "还没有已出刊的简报"}</h2>
-            <p>
-              午报和晚报分别在上海时间 12:00、18:00
-              出刊。出刊前可以查看已确认的安排和实时收录。
-            </p>
-            <Link prefetch={false} className="text-link" href="/briefs?live=1">
-              看实时收录 <ArrowRight size={15} aria-hidden />
-            </Link>
-          </div>
-        </div>
-      )}
-      {issue && (
-        <div className="edition-foot">
-          <Clock size={16} weight="light" aria-hidden />
-          <span>
-            {live.generating
-              ? "正在整理新一期"
-              : "下一期  " +
-                hm(live.next_at) +
-                " " +
-                (hm(live.next_at) === "12:00" ? "午报" : "晚报")}
-          </span>
-          {issue && (
-            <button onClick={() => open("brief")} className="text-link">
-              阅读本期
-              <CaretRight size={13} />
-            </button>
-          )}
-        </div>
-      )}
-      {desk.issue.error && (
-        <Problem message={desk.issue.error.message} retry={retry} />
-      )}
-    </>
   );
 }
 export function Today() {
@@ -229,6 +119,8 @@ export function Today() {
   const DayIcon =
     live && Number(hm(live.as_of).slice(0, 2)) >= 18 ? MoonStars : Sun;
   const job = desk.job.data;
+  const issueError = desk.live.error ?? desk.issue.error;
+  const hasAside = !!(news.length || job || desk.job.error || issueError);
   const home = () => {
     if (view) close();
     window.scrollTo({ top: 0 });
@@ -238,7 +130,7 @@ export function Today() {
       <a className="skip" href="#today">
         跳到今日内容
       </a>
-      <aside className="sidebar">
+      <Sidebar>
         <Logo />
         <Navigation desk={desk} open={open} onHome={home} />
         <div className="side-bottom">
@@ -264,7 +156,7 @@ export function Today() {
             </button>
           </div>
         </div>
-      </aside>
+      </Sidebar>
       <div className="workspace">
         <header className="topbar">
           <div className="topbar-inner">
@@ -284,7 +176,7 @@ export function Today() {
               aria-keyshortcuts="Meta+k Control+k"
             >
               <MagnifyingGlass size={19} weight="light" aria-hidden />
-              <span>查找项目、简报和知识库</span>
+              <span>查找项目、资讯和知识库</span>
               <kbd>⌘ K</kbd>
             </button>
             <button className="sync-time" onClick={() => open("status")}>
@@ -320,7 +212,11 @@ export function Today() {
             <QuickCreate demo={!!desk.demo} />
           </div>
         </header>
-        <main id="today" className="today-grid" tabIndex={-1}>
+        <main
+          id="today"
+          className={hasAside ? "today-grid" : "today-grid without-aside"}
+          tabIndex={-1}
+        >
           {failure && (
             <Problem
               message={failure.message + " 当前显示上次读取的记录。"}
@@ -385,9 +281,9 @@ export function Today() {
             <FocusList desk={desk} open={open} today={today} retry={reload} />
           </div>
           <div className="today-right">
-            <section aria-label="最近一期">
-              <Cover desk={desk} open={open} retry={reload} />
-            </section>
+            {issueError && (
+              <Problem message={issueError.message} retry={reload} />
+            )}
             {(news.length > 0 || job || desk.job.error) && (
               <section className="worth">
                 <SectionHead title="值得一读" />
@@ -416,7 +312,7 @@ export function Today() {
           </div>
         </main>
       </div>
-      {view && (
+      {view && view !== "brief" && (
         <WorkspaceContext.Provider
           value={{ demo: !!desk.demo, deny: authLost }}
         >

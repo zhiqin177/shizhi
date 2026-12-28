@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from app.core.config import PrivateSettings, normalize_url, public_ip, secret_in
-from app.schemas.contracts import JobView, Material, Provider, Usage
+from app.schemas.contracts import JobView, Material, Model, Provider, Usage
 from app.tools.accounts import check_dispatch, harness_request, probe
 from app.tools.process import client, executable
 
@@ -56,7 +56,17 @@ class SubscriptionBatch:
     materials: list[Material]
 
 
-def messages(job: JobView | SubscriptionBatch, instruction: str = PROMPT) -> list[dict]:
+class AuthorBatch(Model):
+    """Constructed by the skill service only, never accepted from a request."""
+
+    provider: Provider
+    model: str
+    materials: list[Material]
+    instruction: str
+    output_schema: dict
+
+
+def messages(job: JobView | SubscriptionBatch | AuthorBatch, instruction: str = PROMPT) -> list[dict]:
     return [
         {"role": "system", "content": instruction},
         {
@@ -91,10 +101,16 @@ async def api_address(base: str) -> tuple[str, str, str]:
     return f"https://{ip}{port}{parsed.path}/chat/completions", parsed.netloc, host
 
 
-async def compatible(job: JobView, cfg: PrivateSettings, stats: Usage) -> Reply:
+async def compatible(
+    job: JobView | SubscriptionBatch | AuthorBatch,
+    cfg: PrivateSettings,
+    stats: Usage,
+    *,
+    instruction: str = PROMPT,
+) -> Reply:
     data = {
         "model": job.model,
-        "messages": messages(job),
+        "messages": messages(job, instruction),
         "max_tokens": cfg.max_tokens,
         "stream": False,
     }
@@ -157,7 +173,7 @@ async def compatible(job: JobView, cfg: PrivateSettings, stats: Usage) -> Reply:
 
 
 def chatgpt(
-    job: JobView | SubscriptionBatch,
+    job: JobView | SubscriptionBatch | AuthorBatch,
     cfg: PrivateSettings,
     stats: Usage,
     *,
@@ -275,12 +291,18 @@ def read_codex(pipe, stats: Usage) -> Reply:
     return Reply(final, Usage.model_validate(stats.model_dump()))
 
 
-def deepseek(job: JobView, cfg: PrivateSettings, stats: Usage) -> Reply:
+def deepseek(
+    job: JobView | SubscriptionBatch | AuthorBatch,
+    cfg: PrivateSettings,
+    stats: Usage,
+    *,
+    instruction: str = PROMPT,
+) -> Reply:
     exe = executable("dsh")
     account = probe("deepseek")
     if not exe or account.state != "metered" or not account.version:
         raise ProviderError("unverified")
-    prompt = "\n".join(m["content"] for m in messages(job))
+    prompt = "\n".join(m["content"] for m in messages(job, instruction))
     stats.attempted = True
     try:
         result = harness_request(
@@ -307,7 +329,17 @@ def deepseek(job: JobView, cfg: PrivateSettings, stats: Usage) -> Reply:
     return Reply(result["text"], Usage.model_validate(stats.model_dump()))
 
 
-def generate(job: JobView, cfg: PrivateSettings, stats: Usage) -> Reply:
+def generate(job: JobView | AuthorBatch, cfg: PrivateSettings, stats: Usage) -> Reply:
+    if isinstance(job, AuthorBatch):
+        if job.provider == Provider.CHATGPT:
+            return chatgpt(
+                job, cfg, stats, instruction=job.instruction, output_schema=job.output_schema
+            )
+        if job.provider == Provider.DEEPSEEK:
+            return deepseek(job, cfg, stats, instruction=job.instruction)
+        if job.provider == Provider.API and cfg.public.enabled:
+            return asyncio.run(compatible(job, cfg, stats, instruction=job.instruction))
+        raise ProviderError("unavailable")
     if job.provider == Provider.CHATGPT:
         return chatgpt(job, cfg, stats)
     if job.provider == Provider.DEEPSEEK:

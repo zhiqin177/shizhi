@@ -6,6 +6,7 @@ from pydantic import StrictBool, StringConstraints
 
 from app.schemas.contracts import Model
 from app.schemas.library import Consent, Decision, Identifier, Version
+from app.schemas.library_ask import Answer, Question
 from app.schemas.skill_tasks import SkillView
 
 Key = Annotated[str, StringConstraints(min_length=1, max_length=40, pattern="^[a-z-]+$")]
@@ -74,6 +75,11 @@ class SkillDraftCard(Content, Scope):
     updated_at: int
 
 
+class AuthoringOption(Model):
+    state: Literal["ready", "off", "stale", "check", "blocked"]
+    message: str
+
+
 class SkillDraftCatalog(Model):
     schema_version: Literal["skill.library.v1"] = "skill.library.v1"
     builtin: list[Builtin]
@@ -81,6 +87,21 @@ class SkillDraftCatalog(Model):
     total: int
     offset: int
     assistant_available: bool
+    model_authoring: AuthoringOption | None = None
+
+
+class SkillLocalRecall(Decision):
+    skill_version: Version
+    question: Question
+
+
+class SkillLocalResult(Model):
+    schema_version: Literal["skill.recall.v1"] = "skill.recall.v1"
+    id: Identifier
+    version: Version
+    skill_version: Version
+    sent: Literal[False] = False
+    answer: Answer
 
 
 class SkillDraftPreviewRequest(Decision):

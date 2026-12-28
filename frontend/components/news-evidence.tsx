@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 import Link from "next/link";
 import {
   journal,
@@ -45,7 +45,18 @@ export function reviewKind(e: Evidence) {
   return roles[e.channel];
 }
 
-export function Attribution({ data: e }: { data: Evidence }) {
+export const NewsOrigin = createContext<
+  ((article: Evidence, report: string) => void) | undefined
+>(undefined);
+
+export function Attribution({
+  data: e,
+  canLeave,
+}: {
+  data: Evidence;
+  canLeave?: () => boolean;
+}) {
+  const remember = useContext(NewsOrigin);
   return (
     <>
       <div className="evidence-time">
@@ -66,6 +77,10 @@ export function Attribution({ data: e }: { data: Evidence }) {
             className="text-link"
             prefetch={false}
             href={"/library/" + id}
+            onNavigate={(event) => {
+              if (canLeave && !canLeave()) return event.preventDefault();
+              remember?.(e, id);
+            }}
           >
             <BookOpen aria-hidden size={16} />
             {e.archived ? "回查更新后的日报" : "回查日报"}
@@ -148,7 +163,7 @@ export function Review({ item, close, done }: Props) {
         <div className="work-aside">
           <strong>{item.title}</strong>
           <p>{item.excerpt}</p>
-          <Attribution data={item} />
+          <Attribution data={item} canLeave={() => !action.busy && leave()} />
         </div>
         <p className="work-quiet">
           请对照原文核对同一个版本。证据类别固定为「{kindNames[kind]}

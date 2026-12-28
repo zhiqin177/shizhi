@@ -14,7 +14,9 @@ from sqlalchemy.orm import sessionmaker
 from alembic import command
 from app.core.config import BACKEND
 from app.services.daily_evidence import daily_checker, daily_index, daily_reader
+from app.services.daily_original import search_reader
 from app.services.report_identity import report_digest
+from app.services.research_visibility import readable
 from app.tools.news_versions import conflicts
 
 
@@ -102,6 +104,7 @@ def database(folder: Path):
 
         @event.listens_for(engine, "connect")
         def pragmas(conn, _):
+            conn.create_function("research_readable", 2, readable, deterministic=True)
             conn.create_function("benchmark_conflict", 4, benchmark_conflict, deterministic=True)
             encoding = conn.execute("PRAGMA encoding").fetchone()[0]
             conn.create_function(
@@ -111,6 +114,9 @@ def database(folder: Path):
             reader = daily_reader(index, encoding)
             conn.create_function("daily_read", 10, reader)
             conn.create_function("daily_read", 11, reader)
+            search = search_reader(index, encoding)
+            conn.create_function("daily_search", 10, search)
+            conn.create_function("daily_search", 14, search)
             conn.execute("PRAGMA foreign_keys=ON")
             conn.execute("PRAGMA busy_timeout=8000")
 

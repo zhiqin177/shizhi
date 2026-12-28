@@ -385,3 +385,39 @@ def test_profile_does_not_reserve_the_label_of_an_unrelated_report_folder(client
     changed = add(t, name=row["name"], profile_id=row["id"], version=row["version"], purpose="reports")
     assert changed["purpose"] == "reports" and not changed["readable"]
     assert call(t, "sources") == [ordinary]
+
+
+def test_source_cards_distinguish_paused_and_revoked_profiles(client, tmp_path):
+    row = add(client, purpose="reports")
+    folder = tmp_path / "虚构收件箱"
+    folder.mkdir()
+    row = update(client, row, "permission", enabled=True, location=str(folder))
+    row = update(client, row, "schedule", schedule=PLAN)
+    paused = call(client, "sources")[0]
+    assert paused["profile_access"] == "granted" and not paused["enabled"]
+    assert paused["schedule"] == PLAN and paused["next_collection_at"] is None
+    assert paused["app_key"] is None and row["id"] not in str(paused)
+
+    row = update(client, row, "collection", enabled=True)
+    active = call(client, "sources")[0]
+    assert active["profile_access"] == "granted" and active["automatic"]
+    assert active["schedule"] == PLAN and active["next_collection_at"]
+    row = update(client, row, "collection", enabled=False)
+    row = update(client, row, "schedule", schedule={"mode": "interval", "hours": 7})
+    paused = call(client, "sources")[0]
+    assert paused["schedule"] == row["schedule"] and not paused["enabled"]
+    assert paused["profile_access"] == "granted" and call(client, ROOT)[0]["readable"]
+
+    path = "sources/" + paused["id"]
+    call(client, path, "PATCH", 409, **consent(active), enabled=False)
+    assert call(client, ROOT)[0]["readable"]
+    revoked = call(client, path, "PATCH", **consent(paused), enabled=False, automatic=False)
+    assert revoked["profile_access"] == "revoked" and not revoked["enabled"]
+    assert not call(client, ROOT)[0]["readable"]
+    assert call(client, "sources") == [revoked]
+    call(client, path, "PATCH", 409, **consent(revoked), enabled=True)
+
+    ordinary = tmp_path / "普通收件箱"
+    ordinary.mkdir()
+    record = call(client, "sources", "POST", 201, kind="reports", location=str(ordinary), confirm=True)
+    assert record["profile_access"] is None and record["app_key"] is None

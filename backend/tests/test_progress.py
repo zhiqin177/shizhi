@@ -221,6 +221,10 @@ def test_export_hint_never_follows_workshop_or_links_without_action(user, tmp_pa
             user_message("陶土的种类有哪些？", "4", project_hint="Idea to Launch Kit"),
             user_message("陶土的作用有哪些？", "5", project_hint="Agent 工坊"),
         ],
+        inventory=[
+            {"folder": name, "files": [{"path": f"{name}/src/app.py", "kind": "source", "bytes": 27}]}
+            for name in ("项目甲", "项目乙", "Idea to Launch Kit", "Agent 工坊")
+        ],
     )
     src = grant(user, "orca_export", file)
     sync(user, src)

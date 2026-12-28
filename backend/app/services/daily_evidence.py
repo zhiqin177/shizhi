@@ -104,6 +104,7 @@ def daily_checker(capacity=32_768, *, index=None):
 def daily_reader(index, encoding):
     """Reuse just the last matching receipt inside one SQLite SELECT on one connection."""
     last = None
+    bold = "**".encode(encoding)
     plain = False
     proofs = None
 
@@ -117,9 +118,9 @@ def daily_reader(index, encoding):
         exact = key.startswith(EXACT)
         if payload:
             (raw,) = payload
-            # Both old key formats may have lost a Markdown link label. Byte
-            # search also catches the closing bracket in either UTF-16 encoding.
-            plain = isinstance(raw, bytes) and b"]" not in raw
+            # Old projections may have dropped a link label or split a numbered
+            # heading from its nested text. Recheck both in the storage encoding.
+            plain = isinstance(raw, bytes) and b"]" not in raw and bold not in raw
             if not (exact and plain):
                 proofs = index(owner, raw, stamp, received, encoding)
         if exact and plain:

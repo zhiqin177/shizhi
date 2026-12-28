@@ -1,16 +1,16 @@
-// Only the desk can read the portfolio or act on a selected project.
+// Desktop project review is separate from phone summaries and their approvals.
 export function projectAllowed(
   name: string,
   method: string,
-  search: URLSearchParams,
-) {
-  if (search.size) return false;
+  query: URLSearchParams,
+): boolean {
+  if (query.size) return false;
   if (method === "GET") return name === "reading/projects";
   if (method === "POST")
-    return /^reading\/projects\/[a-f0-9]{32}\/(?:timeline|decision)$/.test(
+    return /^reading\/projects\/[0-9a-f]{32}\/(?:timeline|decision)$/.test(
       name,
     );
   return (
-    method === "PUT" && /^reading\/projects\/[a-f0-9]{32}\/intro$/.test(name)
+    method === "PUT" && /^reading\/projects\/[0-9a-f]{32}\/intro$/.test(name)
   );
 }

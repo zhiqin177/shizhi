@@ -38,12 +38,19 @@ export function ActionNotice({
     </div>
   );
 }
+// The date can be known even when the article text was never supplied.
+export function publicationLabel(t: Story["time_info"]) {
+  if (t.basis !== "original") return t.label;
+  const basis = t.precision === "day" ? "发布日期" : "发布时间";
+  return t.label.replace(/^原文\s*·\s*/, basis + " · ");
+}
+
 export function Published({ item }: { item: Story }) {
   const t = item.time_info;
   return (
     <div className="rd-meta">
       <span>{sourceLabel(item.source)}</span>
-      <time dateTime={t.datetime ?? undefined}>{t.label}</time>
+      <time dateTime={t.datetime ?? undefined}>{publicationLabel(t)}</time>
       {item.corrected && <strong>已更正</strong>}
       {item.favorite && <span>已收藏</span>}
     </div>

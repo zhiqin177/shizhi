@@ -54,3 +54,15 @@ def collection(
     key: JobID, request: Request, owner: Owner, data: spec.CollectionSwitch
 ) -> spec.AppProfileCard:
     return _change(request, owner, key, data)
+
+
+@router.post("/access/preview")
+def preview_access(request: Request, owner: Owner, data: spec.ToolRequest) -> spec.ToolPreview:
+    with reader_write(request) as db:
+        return service.preview_access(db, owner, data)
+
+
+@router.post("/access/confirm")
+def confirm_access(request: Request, owner: Owner, data: spec.ToolConfirm) -> spec.AppProfileCard:
+    with reader_write(request) as db:
+        return service.confirm_access(db, owner, data, request.app.state.scheduler.clock())

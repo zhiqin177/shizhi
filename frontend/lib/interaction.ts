@@ -2,7 +2,6 @@ import type { Card, Project } from "./contracts";
 import {
   activeProjects,
   highlights,
-  issueTitle,
   type Dashboard,
   type View,
 } from "./today";
@@ -42,14 +41,6 @@ export function localMatches(
         : { href: "/projects/" + project.id }),
     });
   }
-  const issue = desk?.live.data?.latest;
-  if (issue)
-    rows.push({
-      label: "每日简报",
-      title: issueTitle(issue),
-      detail: "最近一期",
-      view: "brief",
-    });
   for (const c of desk?.library.data?.items ?? [])
     rows.push(libraryMatch(c, true));
   if (desk)

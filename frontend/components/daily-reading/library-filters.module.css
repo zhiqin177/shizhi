@@ -1,0 +1,79 @@
+.filters {
+  padding: 13px var(--reader-inset) 17px;
+  border-bottom: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: 14px;
+}
+.dates,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+.dates svg {
+  margin-right: 4px;
+}
+.dates button {
+  border-radius: 20px;
+  min-height: 36px;
+  padding-inline: 13px;
+}
+.dates button:hover,
+.dates button[aria-pressed="true"] {
+  color: var(--pine);
+  background: var(--leaf);
+}
+.dates button[aria-pressed="true"] {
+  font-weight: 600;
+}
+.fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(112px, 31%);
+  gap: 11px;
+  margin-top: 12px;
+}
+.fields :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  color: var(--ink);
+  border-radius: 9px;
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  min-height: 42px;
+  padding-inline: 12px;
+  text-overflow: ellipsis;
+}
+.fields input::placeholder {
+  color: var(--caption);
+}
+.fields :is(input, select):focus-visible {
+  outline: 2px solid var(--pine);
+  outline-offset: 2px;
+}
+.actions {
+  justify-content: flex-end;
+  margin: 7px 0 -7px;
+  gap: 15px;
+  color: var(--pine);
+}
+.actions button {
+  min-height: 34px;
+}
+.actions button:hover {
+  text-decoration: underline;
+}
+@media (max-width: 480px) {
+  .fields {
+    gap: 8px;
+    font-size: 16px;
+  }
+  .dates button {
+    padding-inline: 9px;
+  }
+}
+@media (max-width: 370px) {
+  .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

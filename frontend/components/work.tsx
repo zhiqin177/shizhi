@@ -1,5 +1,6 @@
 "use client";
 
+import { DeskLink, Sidebar, useWorkKey, useFirstRead } from "./desk-navigation";
 import Link from "next/link";
 import {
   useCallback,
@@ -30,20 +31,32 @@ import {
 import { sections, WorkLinks, type Section } from "./work-links";
 import { needsCheck, WorkspaceContext } from "./use-work";
 
-export function Workspace({
-  section,
-  child,
-  children,
-}: {
+type WorkProps = {
   section: Section;
+  reading?: boolean;
   child?: string;
   children: ReactNode;
-}) {
-  const { clear } = useJourney();
-  const [discovery, setDiscovery] = useState(false);
-  const [demo, setMode] = useState<boolean>();
+};
+
+export function Workspace(props: WorkProps) {
+  // Next keeps client state when only the query changes. A different query
+  // must take its own session, data, and initial filters together.
+  const key = useWorkKey();
+  return <WorkPage key={key} {...props} />;
+}
+
+function WorkPage({ section, child, children, reading }: WorkProps) {
+  const { clear, state } = useJourney();
+  const first = useFirstRead("workspace", client.workspace);
+  const started = useRef(first);
+  const [discovery, setDiscovery] = useState(
+    !!first?.data?.discovery_enabled && !first?.data?.demonstration,
+  );
+  const [demo, setMode] = useState<boolean | undefined>(
+    first?.data?.demonstration,
+  );
   const [menu, showMenu] = useState(false);
-  const [error, setError] = useState<ReadError>();
+  const [error, setError] = useState<ReadError | undefined>(first?.error);
   const [leaving, setLeaving] = useState(false);
   const ending = useRef(false);
   const peers = useRef<BroadcastChannel | null>(null);
@@ -108,7 +121,13 @@ export function Workspace({
     window.addEventListener("pageshow", restore);
     window.addEventListener("online", resume);
     document.addEventListener("visibilitychange", resume);
-    queueMicrotask(resume);
+    queueMicrotask(() => {
+      if (!alive) return;
+      const initial = started.current;
+      started.current = undefined;
+      if (!initial) void resume();
+      else if (initial.error?.unauthorized) deny(initial.error);
+    });
     return () => {
       alive = false;
       channel?.close();
@@ -143,7 +162,18 @@ export function Workspace({
     goToLogin();
   }
   const title = sections[section];
-  const parent = "/" + section;
+  const fromToday =
+    section === "library" &&
+    state.pending &&
+    "entry" in state.pending &&
+    state.pending.pane !== undefined &&
+    state.path === "/library/" + state.pending.entry;
+  const fromNews =
+    section === "library" &&
+    state.pending &&
+    "article" in state.pending &&
+    state.path === "/library/" + state.pending.report;
+  const parent = fromToday ? "/today" : fromNews ? "/news" : "/" + section;
   if (demo === undefined)
     return (
       <main className="sr-feedback">
@@ -151,17 +181,24 @@ export function Workspace({
         {error ? (
           <ReadState error={error} />
         ) : (
-          <p role="status">正在打开{title}…</p>
+          <p role="status">正在打开{reading ? "今日阅读" : title}…</p>
         )}
       </main>
     );
+  if (reading)
+    return (
+      <WorkspaceContext.Provider value={context}>
+        {error && <ReadState error={error} />}
+        {children}
+      </WorkspaceContext.Provider>
+    );
   const nav = (
     <nav aria-label="工作台导航" className="nav-links">
-      <Link prefetch={false} href="/today">
+      <DeskLink href="/today" close={() => showMenu(false)}>
         <SunHorizon aria-hidden />
         今日
-      </Link>
-      <WorkLinks current={section} />
+      </DeskLink>
+      <WorkLinks current={section} close={() => showMenu(false)} />
     </nav>
   );
   return (
@@ -170,7 +207,7 @@ export function Workspace({
         <a className="skip" href="#main">
           跳到主要内容
         </a>
-        <aside className="sidebar" aria-label="工作台侧栏">
+        <Sidebar>
           <Logo />
           {nav}
           <div className="side-bottom">
@@ -192,7 +229,7 @@ export function Workspace({
               </button>
             </div>
           </div>
-        </aside>
+        </Sidebar>
         <div className="workspace">
           <header className="topbar">
             <div className="topbar-inner">
@@ -206,9 +243,19 @@ export function Workspace({
               <div className="crumb">
                 {child ? (
                   <>
-                    <Link prefetch={false} href={parent}>
+                    <Link
+                      prefetch={false}
+                      href={parent}
+                      onNavigate={(event) => {
+                        if (!fromToday && !fromNews) return;
+                        // Only the matching push from a live view owns this
+                        // history entry. Direct links still go to the library.
+                        event.preventDefault();
+                        history.back();
+                      }}
+                    >
                       <ArrowLeft size={16} aria-hidden />
-                      {title}
+                      {fromToday ? "今日" : fromNews ? "返回 AI 观察" : title}
                     </Link>
                     <CaretRight size={13} aria-hidden />
                     <span>{child}</span>

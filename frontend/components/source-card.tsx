@@ -29,6 +29,8 @@ import {
 import { useAction, usePolling, useWorkspace } from "./use-work";
 import { ActionError, PollNotice } from "./work";
 import { scope } from "./source-form";
+import { SourceSchedule } from "./source-schedule";
+import { planText } from "@/lib/source-plan";
 
 const summary = {
   queued: "等待同步",
@@ -152,12 +154,25 @@ export function SourceCard({
 }) {
   const [item, set] = useState(initial);
   const [open, expand] = useState(false);
+  const [editingPlan, editPlan] = useState(false);
   const [notice, notify] = useState("");
   const op = useAction();
   const { demo } = useWorkspace();
   const { recent: job, kind, enabled, automatic } = item;
   const daily = isDaily(kind);
+  const profile = item.profile_access;
+  // Before the access marker, a profile could look identical to a plain
+  // source with a custom plan. Its old PATCH would revoke the grant.
+  const uncertain =
+    profile === undefined &&
+    !!item.schedule &&
+    !item.app_key &&
+    ["ai_file", "reports", "progress_file"].includes(kind);
+  const independent = !!profile || uncertain;
+  const recurring = !!item.schedule && item.schedule.mode !== "manual";
+  const dailySwitch = daily && item.schedule?.mode !== "manual";
   const working = !!job && pending(job.state);
+  const canPlan = !independent && !demo && enabled && !working;
   const gap = job && ["partial", "failed", "interrupted"].includes(job.state);
   const poll = usePolling(
     working ? job.id : null,
@@ -182,6 +197,16 @@ export function SourceCard({
     },
   );
   function configure(active: boolean, auto: boolean) {
+    if (independent) return;
+    if (
+      active &&
+      !auto &&
+      recurring &&
+      !confirm(
+        "改为手动同步会替换原收件计划。要保留当前频率，可改用暂停读取。确认改为手动同步？",
+      )
+    )
+      return;
     notify("");
     void op.submit(
       () =>
@@ -197,11 +222,47 @@ export function SourceCard({
           !updated.enabled
             ? "已停止读取，已收录的资料保留。"
             : updated.automatic
-              ? daily
-                ? "已开启每日核对。"
-                : "已开启自动同步。"
+              ? updated.schedule
+                ? "已按原计划恢复读取。"
+                : daily
+                  ? "已开启每日核对。"
+                  : "已开启自动同步。"
               : "已切换为手动同步。",
         );
+      },
+    );
+  }
+  function revoke() {
+    if (
+      profile !== "granted" ||
+      op.disabled ||
+      !confirm(
+        "撤销「" +
+          item.label +
+          "」的读取授权并停止收件？已收录的资料会保留。撤销后无法在此页恢复。",
+      )
+    )
+      return;
+    notify("");
+    void op.submit(
+      async () => {
+        const updated = await write("sources/" + item.id, source, "PATCH", {
+          ...decision(item),
+          enabled: false,
+          automatic: false,
+        });
+        if (
+          updated.id !== item.id ||
+          updated.version <= item.version ||
+          updated.profile_access !== "revoked" ||
+          updated.enabled
+        )
+          throw new ReadError("stale", 409);
+        return updated;
+      },
+      (updated) => {
+        set(updated);
+        onChange?.(updated);
       },
     );
   }
@@ -241,7 +302,7 @@ export function SourceCard({
   const short = location || "本机可读范围";
   const title = daily
     ? kind === "grok_daily"
-      ? "本机缓存"
+      ? "Grok Bot 本机缓存"
       : kind === "grok_file"
         ? "指定文件"
         : "专用文件夹"
@@ -267,6 +328,15 @@ export function SourceCard({
     ? (origin as keyof typeof originNames)
     : null;
   const partial = job?.state === "partial" && job.finished_at !== null;
+  function status() {
+    if (profile === "revoked") return "授权已撤销";
+    if (!enabled) return "已暂停";
+    if (working) return summary[job.state];
+    if (gap) return onlyUnpaired ? "部分缺答" : "有缺口";
+    if (!automatic) return "手动同步";
+    if (recurring) return "按计划收件";
+    return daily ? "每日核对" : "自动同步";
+  }
   return (
     <article
       hidden={hidden}
@@ -279,6 +349,7 @@ export function SourceCard({
           </span>
         </AppIcon>
         <button
+          id={"source-title-" + item.id}
           className="source-info"
           aria-expanded={open}
           aria-controls={"source-" + item.id}
@@ -303,25 +374,15 @@ export function SourceCard({
               "work-badge" + (!enabled ? " plain" : gap ? " warm" : "")
             }
           >
-            {!enabled
-              ? "已暂停"
-              : working
-                ? summary[job.state]
-                : gap
-                  ? onlyUnpaired
-                    ? "部分缺答"
-                    : "有缺口"
-                  : automatic
-                    ? daily
-                      ? "每日核对"
-                      : "自动同步"
-                    : "手动同步"}
+            {status()}
           </span>
         </div>
-        {daily ? (
+        {independent ? (
+          <span className="quiet">应用来源</span>
+        ) : dailySwitch ? (
           <Switch
             on={dailyOn}
-            label={"每日核对 " + short}
+            label={(recurring ? "按计划核对 " : "每日核对 ") + short}
             disabled={op.disabled}
             change={() => configure(!dailyOn, !dailyOn)}
           />
@@ -329,12 +390,75 @@ export function SourceCard({
           <button
             className="text-link"
             disabled={op.disabled}
-            onClick={() => configure(!enabled, false)}
+            onClick={() => configure(!enabled, !enabled && recurring)}
           >
-            {enabled ? "暂停读取" : "恢复读取"}
+            {enabled ? "暂停读取" : recurring ? "按原计划恢复读取" : "恢复读取"}
           </button>
         )}
       </div>
+      {independent && (
+        <p className="quiet">
+          {uncertain
+            ? "无法确认授权方式，已停用本页的授权和计划操作。请更新本机服务后再核对。"
+            : profile === "revoked"
+              ? "此来源的读取授权已撤销，已收录的资料保留。"
+              : (enabled
+                  ? "已单独授权，收件已开启。"
+                  : "已授权，收件已暂停。") +
+                "此页不能单独暂停或恢复收件，也不能调整应用的收件计划。"}
+          {!demo && profile === "granted" && (
+            <Link
+              prefetch={false}
+              className="text-link"
+              href="/today?view=settings&panel=permissions"
+            >
+              前往权限管理
+            </Link>
+          )}
+        </p>
+      )}
+      {profile !== "revoked" && (item.schedule || (!independent && !demo)) && (
+        <div className="work-line quiet">
+          {item.schedule && <span>收件计划 · {planText(item.schedule)}</span>}
+          {item.next_collection_at != null && (
+            <span>下次收件 · {stamp(item.next_collection_at)}</span>
+          )}
+          {canPlan && (
+            <button
+              type="button"
+              className="text-link"
+              aria-haspopup="dialog"
+              aria-describedby={"source-title-" + item.id}
+              disabled={op.disabled}
+              onClick={() => {
+                notify("");
+                op.clear();
+                editPlan(true);
+              }}
+            >
+              调整收件计划
+            </button>
+          )}
+          {!independent && !demo && (!enabled || working) && (
+            <span>
+              {enabled ? "同步结束后可调整计划。" : "恢复读取后可调整计划。"}
+            </span>
+          )}
+        </div>
+      )}
+      {editingPlan && canPlan && (
+        <SourceSchedule
+          item={item}
+          action={op}
+          close={() => editPlan(false)}
+          saved={(updated) => {
+            set(updated);
+            onChange?.(updated);
+            editPlan(false);
+            notify("收件计划已更新。");
+          }}
+        />
+      )}
       {daily && item.location && !demo && (
         <p className="chosen-path">{item.location}</p>
       )}
@@ -409,16 +533,29 @@ export function SourceCard({
             <ArrowsClockwise className={working ? "spin" : ""} size={17} />
             {working ? "同步中…" : "立即同步"}
           </button>
-          {!daily && enabled && (
+          {profile === "granted" && (
             <button
+              type="button"
               className="text-link"
               disabled={op.disabled}
-              onClick={() => configure(true, !automatic)}
+              onClick={revoke}
             >
-              {automatic ? "改为手动同步" : "开启自动同步"}
+              撤销读取授权
             </button>
           )}
-          {daily && enabled && !automatic && (
+          {!independent &&
+            !daily &&
+            enabled &&
+            item.schedule?.mode !== "manual" && (
+              <button
+                className="text-link"
+                disabled={op.disabled}
+                onClick={() => configure(true, !automatic)}
+              >
+                {automatic ? "改为手动同步" : "开启自动同步"}
+              </button>
+            )}
+          {!independent && dailySwitch && enabled && !automatic && (
             <button
               className="text-link"
               disabled={op.disabled}
@@ -428,14 +565,14 @@ export function SourceCard({
             </button>
           )}
         </div>
-        {!daily && enabled && (
+        {!independent && !daily && enabled && !item.schedule && (
           <p className="quiet">
             开启自动同步后，约每 5 分钟检查一次，直到你关闭。
           </p>
         )}
       </div>
       <PollNotice poll={poll} />
-      <ActionError error={op.error} />
+      {!editingPlan && <ActionError error={op.error} />}
     </article>
   );
 }

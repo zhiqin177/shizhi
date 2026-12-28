@@ -1,5 +1,6 @@
 "use client";
 
+import { useDeskQuery } from "./desk-navigation";
 import Link from "next/link";
 import { useState } from "react";
 import { type Project, projects, read } from "@/lib/operations";
@@ -29,20 +30,15 @@ function List({ reading = false }: { reading?: boolean }) {
     reading ? "reading/projects" : "projects",
     (s) => (reading ? getPortfolio(s) : read("projects", projects, s)),
   );
+  const params = useDeskQuery();
   const [state, choose] = useState<Project["state"]>(() => {
-    const key =
-      typeof window !== "undefined" &&
-      new URLSearchParams(location.search).get("state");
+    const key = params.get("state");
     return key && Object.hasOwn(phases, key)
       ? (key as Project["state"])
       : "active";
   });
   const [scope, select] = useState<Scope>(() =>
-    state === "active" &&
-    typeof window !== "undefined" &&
-    new URLSearchParams(location.search).get("scope") === "review"
-      ? "review"
-      : "all",
+    state === "active" && params.get("scope") === "review" ? "review" : "all",
   );
   const launch = useLaunchAction("new");
   const [creating, create] = useState(launch);

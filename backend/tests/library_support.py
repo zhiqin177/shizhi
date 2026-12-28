@@ -75,8 +75,11 @@ def sync(user, source, expected="done"):
     return result["stats"]
 
 
-def write_export(path, rows):
-    path.write_text(json.dumps({"messages": rows}, ensure_ascii=False), encoding="utf-8")
+def write_export(path, rows, *, inventory=None):
+    data = {"messages": rows}
+    if inventory is not None:
+        data["project_inventory"] = inventory
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     return path
 
 

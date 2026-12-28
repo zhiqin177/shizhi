@@ -29,7 +29,16 @@ def source(db, owner, reference):
     row = owned(db, Entry, owner, ref.id, ref.version)
     proof = provenance.evidence(db, owner, ref.id, version=ref.version)
     kind = proof.body.kind
-    if row.missing or kind not in ("manual", "original") or proof.body.edition_id != ref.edition_id:
+    if kind not in ("manual", "original") or proof.body.edition_id != ref.edition_id:
+        raise conflict()
+    # The absence of an imported answer survives a personal correction.
+    # Only the verified manual edition can support a note in that case.
+    if row.missing and not (
+        row.category == "question"
+        and not row.body
+        and kind == "manual"
+        and row.edits.get("body", "").strip()
+    ):
         raise conflict()
     link = None
     if isinstance(ref, ReferenceQuery):

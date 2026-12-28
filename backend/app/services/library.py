@@ -359,10 +359,8 @@ def put_research(db, owner, source, record: Research, *, filename="", on_ambiguo
         or (row and row.missing == "ambiguous" and record.missing != "ambiguous")
     ):
         on_ambiguous(record)
-    if row and outcome != "ignored" and record.project and source.kind.endswith("_export"):
-        from app.services.projects import candidate_hint
-
-        candidate_hint(db, owner, record.project, source.identity, record.thread)
+    # Chat labels and session IDs are not project evidence. The collector handles
+    # independently supplied folder inventories once per authorized export.
     return outcome
 
 
@@ -425,13 +423,27 @@ def put_daily(db, owner, source, report, now):
             key = old
     if not daily.parts(text, report.at, now):
         return "filtered"
+    if report.generated_heading:
+        # Earlier JSON imports synthesized a branded heading in the stored
+        # body. Respect their deletion marks and unchanged, same-grant
+        # replays without rewriting the text, revisions or pin identities.
+        old = ReportIdentity("# " + daily.LEGACY_TITLE + "\n" + text.partition("\n")[2])
+        if suppressed(db, owner, old.removal_keys):
+            return "removed"
+        receipt = db.scalar(
+            select(Origin).where(
+                Origin.owner_id == owner, Origin.source_id == source.id, Origin.fingerprint == key
+            )
+        )
+        if receipt and old.matches(db, receipt):
+            text = old.body
     outcome, row = put(
         db,
         owner,
         source_id=source.id,
         kind="grok_daily",
         identity=key,
-        locator="Grok Bot · " + daily.day(report.at) + " · " + key[:7],
+        locator=provenance.daily_locator(source.kind, daily.day(report.at), key[:7]),
         category="report",
         title=report.title,
         body=text,
@@ -465,12 +477,12 @@ def cards(db, owner, entries, query=""):
     ids = [row.id for row in entries]
     groups = {row.group_id for row in entries if row.group_id}
     origins, projects, related = defaultdict(list), defaultdict(list), defaultdict(list)
-    for r in all_for(db, Origin, owner, Origin.entry_id.in_(ids)):
+    for r, locator in provenance.traces(db, owner, Origin.entry_id.in_(ids)):
         origins[r.entry_id].append(
             # Undated answers have no ordering clock. Show the local receipt
             # time without writing that fallback back into the source.
             Trace(
-                source=r.kind, locator=r.locator, observed_at=r.observed_at or r.created_at, size=r.size
+                source=r.kind, locator=locator, observed_at=r.observed_at or r.created_at, size=r.size
             )
         )
     for r in all_for(db, ProjectLink, owner, ProjectLink.entry_id.in_(ids)):

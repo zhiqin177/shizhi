@@ -169,7 +169,7 @@ def tags_for(title, text):
     return list(dict.fromkeys(tags))[:12]
 
 
-def _filtered_question(raw: str, context=False) -> str:
+def _filtered_question(raw: str, context=False, *, legacy_cursor=False) -> str:
     if not raw or len(raw) > 12000:
         return ""
     normalized_raw = unicodedata.normalize("NFKC", raw)
@@ -180,6 +180,7 @@ def _filtered_question(raw: str, context=False) -> str:
         or INJECTION.search(raw)
         or INJECTION.search(normalized_raw)
         or quality.envelope(raw)
+        or (not legacy_cursor and quality.agent_mail(raw))
         or "```" in normalized_raw
     ):
         return ""
@@ -189,7 +190,12 @@ def _filtered_question(raw: str, context=False) -> str:
         part = part.strip(" \r\n，,；;")
         part = GREETING.sub("", part)
         clean = quality.RESEARCH_INTRO.sub("", FILLER.sub("", part).strip())
-        if not clean or quality.administrative(clean) or CONTACT.fullmatch(clean):
+        if (
+            not clean
+            or quality.administrative(clean)
+            or (not legacy_cursor and quality.coordination(clean))
+            or CONTACT.fullmatch(clean)
+        ):
             continue
         request = REQUEST.match(clean)
         if request:
@@ -307,7 +313,7 @@ def _message_replays(copies):
     return [editions[t] for t in sorted(editions)]
 
 
-def pair(messages: list[Message], origin: str, *, state=None, issue=None):
+def pair(messages: list[Message], origin: str, *, state=None, issue=None, legacy_cursor=False):
     """Exact request joins first. Legacy Orca permits one unambiguous adjacent answer."""
     by_thread = defaultdict(list)
     seen = set()
@@ -379,7 +385,7 @@ def pair(messages: list[Message], origin: str, *, state=None, issue=None):
             # These are alternatives within one turn, not follow-ups to
             # one another. Classify each against the context before the group.
             before = prior_context.setdefault(group, context) if repeated else context
-            question = _filtered_question(m.text, before)
+            question = _filtered_question(m.text, before, legacy_cursor=legacy_cursor)
             title = _display_title(question, issue if m.complete else None)
             context = bool(title) or (repeated and group in pending)
             following = []
@@ -430,6 +436,12 @@ def pair(messages: list[Message], origin: str, *, state=None, issue=None):
                     missing = "unlinked"
                     continue
                 text, reason = usable_answer(candidate)
+                if (
+                    text
+                    and not legacy_cursor
+                    and (quality.agent_mail(text) or quality.coordination(text))
+                ):
+                    text, reason = "", "incomplete"
                 if text:
                     answers.append((text, candidate.at))
                 else:

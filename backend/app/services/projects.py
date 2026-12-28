@@ -1,7 +1,6 @@
 """A source can propose fields. Only a versioned human action can change the calendar."""
 
 import json
-import re
 from datetime import date, datetime
 
 from pydantic import ValidationError
@@ -157,16 +156,29 @@ def change_fields(row, fields, evidence):
     row.provenance = source_map
 
 
-def candidate_hint(db, owner, name, identity, thread):
-    if re.search(r"(?i)workshop|agent.?workshop|idea.?to.?launch|工坊|开发容器", name):
-        return
-    key = digest("candidate", identity, thread, name)
-    if db.scalar(select(Project.id).where(Project.owner_id == owner, Project.hint_key == key)):
-        return
-    project = Project(owner_id=owner, name=name, state="candidate", hint_key=key)
-    db.add(project)
-    db.flush()
-    event(db, project, "candidate", None, [])
+def inventory_candidates(db, source, folders):
+    """Register scoped observations once, never follow, link or update a prior decision."""
+    keys = {digest("project-inventory-v1", source.identity, normalized(name)): name for name in folders}
+    existing = set(
+        db.scalars(
+            select(Project.hint_key).where(
+                Project.owner_id == source.owner_id, Project.hint_key.in_(keys)
+            )
+        )
+    )
+    for key, name in keys.items():
+        if key in existing:
+            continue
+        project = Project(owner_id=source.owner_id, name=name, state="candidate", hint_key=key)
+        db.add(project)
+        db.flush()
+        evidence = Evidence(
+            kind="progress_file",
+            source_id=source.id,
+            label="导出清单列出独立文件夹和非空源码文件，尚未核实本机文件或跟进状态。",
+            observed_at=now_ms(),
+        )
+        event(db, project, "candidate", None, [evidence.model_dump()])
 
 
 def create(db, owner, data):

@@ -1,4 +1,5 @@
 "use client";
+import { DeskLink, useDeskQuery } from "./desk-navigation";
 import Link from "next/link";
 import { journal } from "@/lib/journal";
 import { forIssue } from "@/lib/editions";
@@ -6,13 +7,14 @@ import { deskLink, readLocation } from "@/lib/reading-links";
 import { dateLabel, iso } from "@/lib/calendar";
 import { Workspace, ReadState, Heading } from "./work";
 import { useRead } from "./use-work";
-import { EditionBody, Shelf, IssueTabs } from "./edition";
+import { DesktopReceipt, EditionBody, Shelf, IssueTabs } from "./edition";
+import { BriefReceipt } from "./brief-receipt";
 import { ClockCounterClockwise, DeviceMobile, ArrowUpRight } from "./icons";
 
 type LocationProps = { cutoff?: string; archive?: boolean };
 function Journal({ cutoff, archive = false }: LocationProps) {
   // Mounted after the workspace session has been checked.
-  const search = new URLSearchParams(window.location.search);
+  const search = useDeskQuery();
   const q = readLocation(search, cutoff, archive);
   const latest =
     !archive && !cutoff && !search.has("live") && !q?.news_offset && !q?.offset;
@@ -54,7 +56,15 @@ function Journal({ cutoff, archive = false }: LocationProps) {
     <>
       <div className="edition-heading">
         <h1>每日简报</h1>
-        <IssueTabs data={data} link={deskLink} />
+        <IssueTabs
+          data={data}
+          link={deskLink}
+          navigate={(href, current, children) => (
+            <DeskLink href={href} current={current}>
+              {children}
+            </DeskLink>
+          )}
+        />
         <div>
           <a className="outline-action" href={deskLink({}, true)}>
             <ClockCounterClockwise size={18} aria-hidden />
@@ -67,19 +77,25 @@ function Journal({ cutoff, archive = false }: LocationProps) {
           还没有出刊。先看看已确认的安排和实时收录。
         </p>
       )}
-      <EditionBody
-        data={data}
-        link={deskLink}
-        extra={
-          <div className="edition-desk-foot">
-            <span>{dateLabel(iso(data.issue?.cutoff ?? data.as_of))}</span>
-            <Link prefetch={false} href="/devices" className="text-link">
-              <DeviceMobile aria-hidden size={18} />
-              在手机上读 <ArrowUpRight aria-hidden />
-            </Link>
-          </div>
-        }
-      />
+      <DesktopReceipt.Provider
+        value={(note) => (
+          <BriefReceipt key={JSON.stringify(note)} note={note} />
+        )}
+      >
+        <EditionBody
+          data={data}
+          link={deskLink}
+          extra={
+            <div className="edition-desk-foot">
+              <span>{dateLabel(iso(data.issue?.cutoff ?? data.as_of))}</span>
+              <Link prefetch={false} href="/devices" className="text-link">
+                <DeviceMobile aria-hidden size={18} />
+                在手机上读 <ArrowUpRight aria-hidden />
+              </Link>
+            </div>
+          }
+        />
+      </DesktopReceipt.Provider>
     </>
   );
 }

@@ -9,8 +9,9 @@ from sqlalchemy import and_, delete, func, literal, select
 
 from app.core.errors import AppError, conflict
 from app.models.briefs import Phone
+from app.models.insights import Article
 from app.models.library import Entry, Project, Proposal, now_ms
-from app.models.phone_scope import PhoneScope, PhoneSummary
+from app.models.phone_scope import PhonePublicCopy, PhoneScope, PhoneSummary
 from app.models.reading_index import ProjectIntro
 from app.repositories.owned import owned
 from app.schemas import phone_progress as progress
@@ -34,6 +35,9 @@ class Scope:
     research_items: list[ReadingItem] = field(default_factory=list)
     project_items: list[Action] = field(default_factory=list)
     progress_cards: list[progress.PhoneProgressCard] = field(default_factory=list)
+    # Internal only. Never include this mapping or key in the device response.
+    original_grants: dict[str, str] = field(default_factory=dict)
+    original_device: str = ""
 
 
 def scope_row(db, phone):
@@ -140,11 +144,103 @@ def view(db, row):
     )
 
 
+def candidates(db, row, data):
+    if row.legacy or not getattr(row, data.kind):
+        raise conflict()
+    if data.kind == "research":
+        model = Entry
+        title = func.coalesce(func.json_extract(Entry.edits, "$.title"), Entry.title)
+        query = select(Entry.id, Entry.version, title, literal(0), Entry.updated_at).where(
+            Entry.missing == "",
+            Entry.category.in_(("report", "question", "investigation", "competitor")),
+        )
+    elif data.kind == "projects":
+        model = Project
+        title = Project.name
+        query = (
+            select(
+                Project.id,
+                Project.version,
+                title,
+                func.coalesce(ProjectIntro.version, 0),
+                Project.updated_at,
+            )
+            .outerjoin(
+                ProjectIntro,
+                and_(ProjectIntro.project_id == Project.id, ProjectIntro.owner_id == row.owner_id),
+            )
+            .where(Project.state == "active")
+        )
+    else:
+        model = Article
+        title = Article.title
+        query = select(Article.id, Article.version, title, literal(0), Article.updated_at).where(
+            Article.reviewed.is_(False)
+        )
+    query = query.where(model.owner_id == row.owner_id)
+    if data.query:
+        query = query.where(title.icontains(data.query, autoescape=True))
+    # Bound the number of receipts verified per page, including sparse/invalid pages.
+    rows = db.execute(
+        query.order_by(model.updated_at.desc(), model.id).offset(data.offset).limit(13)
+    ).all()
+    visible = rows[:12]
+    if data.kind == "public_news":
+        from app.services.phone_copies import verified
+
+        checked = verified(db, row.owner_id, [item.id for item in visible])
+        visible = [
+            item
+            for item in visible
+            if item.id in checked
+            and checked[item.id][1].text.replace("\n", " ") != checked[item.id][0].excerpt
+        ]
+    return spec.Candidates(
+        version=row.version,
+        kind=data.kind,
+        offset=data.offset,
+        more=len(rows) > 12 and data.offset <= 9_999_988,
+        items=[
+            spec.Candidate(id=key, version=version, title=label, intro_version=intro, updated_at=at)
+            for key, version, label, intro, at in visible
+            if label and label.strip() and not private_text(label)
+        ],
+    )
+
+
+def original_grants(db, row):
+    if row.legacy or not row.public_news:
+        return {}
+    return dict(
+        db.execute(
+            select(PhonePublicCopy.article_id, PhonePublicCopy.approval).filter_by(
+                phone_id=row.phone_id, owner_id=row.owner_id
+            )
+        ).all()
+    )
+
+
+def clear_originals(db, owner, key):
+    db.execute(delete(PhonePublicCopy).filter_by(phone_id=key, owner_id=owner))
+
+
 def clear(db, owner, key):
+    clear_originals(db, owner, key)
     db.execute(delete(PhoneSummary).filter_by(phone_id=key, owner_id=owner))
 
 
 def change(db, row, data):
+    # active() has already checked ownership, expiry and the submitted version.
+    # Moving off legacy read is an actual policy change even with identical switches.
+    if (
+        not row.legacy
+        and row.public_news == data.public_news
+        and row.research == data.research
+        and row.projects == data.projects
+    ):
+        return view(db, row)
+    if row.legacy or not row.public_news or not data.public_news:
+        clear_originals(db, row.owner_id, row.phone_id)
     row.legacy = False
     row.public_news = data.public_news
     row.research = data.research
@@ -155,6 +251,23 @@ def change(db, row, data):
     row.touch()
     db.flush()
     return view(db, row)
+
+
+def single_setting(db, row, data):
+    # A legacy brief cannot silently become a set of grants. Moving to the
+    # new policy and enabling a category are always separate owner decisions.
+    settings = dict(public_news=False, research=False, projects=False)
+    if data.setting == "upgrade":
+        if not row.legacy or data.enabled:
+            raise conflict()
+    else:
+        if row.legacy or getattr(row, data.setting) == data.enabled:
+            raise conflict()
+        settings = {name: getattr(row, name) for name in settings}
+        settings[data.setting] = data.enabled
+    return change(
+        db, row, spec.PhoneScopeChange(version=data.version, confirm=data.confirm, **settings)
+    )
 
 
 def withdraw_project_summaries(db, owner, key):
@@ -310,6 +423,9 @@ def resolve(db, phone):
     result = Scope(row.legacy, row.public_news, row.research, row.projects, row.version)
     if row.legacy:
         return result
+    result.original_grants = original_grants(db, row)
+    if result.original_grants:
+        result.original_device = row.phone_id
     for item in current(db, row):
         if item.progress is not None:
             result.progress_cards.append(
@@ -417,7 +533,7 @@ def progress_view(db, row):
     )
 
 
-def progress_review(db, row, data):
+def _selected_project(db, row, data):
     if row.legacy or not row.projects:
         raise conflict()
     source = owned(db, Project, row.owner_id, data.source_id, data.source_version)
@@ -426,6 +542,16 @@ def progress_review(db, row, data):
         raise conflict()
     views = projects.pending_views(db, row.owner_id, source.id)
     versions = reading_index._scope_versions(source, [c for c, _ in views.values()])
+    return source, intro, versions
+
+
+def progress_selection(db, row, data):
+    _, _, versions = _selected_project(db, row, data)
+    return spec.ProgressSelection(**data.model_dump(), scope_versions=versions)
+
+
+def progress_review(db, row, data):
+    source, intro, versions = _selected_project(db, row, data)
     if versions != data.scope_versions.model_dump():
         raise conflict()
     originals = (

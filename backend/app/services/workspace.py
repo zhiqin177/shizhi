@@ -349,6 +349,11 @@ class Register:
             capture = self.source() if mode == "current" else sample_capture(scenario)
             if scope != capture.scope:
                 raise ReadIssue("wrong_project")
+            # The trusted current-product producer is bound to the running code's
+            # folder and its three handoff files. A session-only capture adds no proof.
+            facts = capture.facts
+            if not row and not (facts.phase or facts.origins or facts.last or facts.direction):
+                raise ReadIssue("no_fields")
         except (ReadIssue, OSError) as exc:
             code = getattr(exc, "code", "unavailable")
             warning = code if code in get_args(Problem) else "unavailable"
@@ -474,7 +479,9 @@ def activity_answer(activity):
     elif notices <= {"index_busy", "partial", "scope_only"}:
         parts.append("已读部分未找到匹配的会话。")
     basis = "工作区和产品标识" if activity.workspace_match else "当前产品标识和交接记录"
-    return "".join(parts) + f"以{basis}识别项目，进度另看项目文件。"
+    return "".join(parts) + (
+        f"以{basis}核对当前产品目录和交接文件。会话或任务请求本身不能证明项目存在。"
+    )
 
 
 def answer(card, text):

@@ -2,11 +2,12 @@
 
 from datetime import datetime
 
-from sqlalchemy import func, literal_column, select, tuple_
+from sqlalchemy import and_, func, literal_column, select, tuple_
 
 from app.core.errors import AppError, conflict
 from app.models.companion import ReadingPlace
 from app.models.library import Project, ProjectEvent
+from app.models.reading import FavoriteRun
 from app.models.reading_index import ProjectIntro, Visit
 from app.repositories.owned import owned
 from app.schemas import reading_index as spec
@@ -212,8 +213,30 @@ def decide(db, owner, key, data, now):
     return timeline(db, owner, key, spec.ReadingPage(), now)
 
 
-def _visit(row, item):
-    changed = row.source_version != item.version
+def _visits(owner):
+    # Match the saved-selection exception in reading.current, without fetching
+    # a run per entry. It is read-only and never relaxes mark's version checks.
+    return (
+        select(Visit, FavoriteRun.end_version)
+        .outerjoin(
+            FavoriteRun,
+            and_(
+                FavoriteRun.owner_id == Visit.owner_id,
+                FavoriteRun.entry_id == Visit.entry_id,
+                FavoriteRun.start_version <= Visit.source_version,
+                Visit.source_version < FavoriteRun.end_version,
+            ),
+        )
+        .where(Visit.owner_id == owner)
+    )
+
+
+def _changed(visit, item, favorite_end):
+    return item.version not in (visit.source_version, favorite_end)
+
+
+def _visit(row, item, favorite_end=None):
+    changed = _changed(row, item, favorite_end)
     return spec.Seen(
         id=row.id,
         version=row.version,
@@ -245,18 +268,18 @@ def mark(db, owner, data, now):
 
 
 def history(db, owner, data, now):
-    query = select(Visit).filter_by(owner_id=owner)
+    query = _visits(owner)
     if data.before:
         row = owned(db, Visit, owner, data.before)
         query = query.where(tuple_(Visit.updated_at, Visit.id) < (row.updated_at, row.id))
-    rows = list(
-        db.scalars(query.order_by(Visit.updated_at.desc(), Visit.id.desc()).limit(data.limit + 1))
-    )
+    rows = db.execute(
+        query.order_by(Visit.updated_at.desc(), Visit.id.desc()).limit(data.limit + 1)
+    ).all()
     page = rows[: data.limit]
-    cards = reading_feed.current_many(db, owner, [v.key for v in page], now) if page else {}
+    cards = reading_feed.current_many(db, owner, [v.key for v, _ in page], now) if page else {}
     return spec.Footprints(
-        items=[_visit(v, cards[v.key]) for v in page if v.key in cards],
-        next_before=page[-1].id if len(rows) > data.limit else None,
+        items=[_visit(v, cards[v.key], end) for v, end in page if v.key in cards],
+        next_before=page[-1][0].id if len(rows) > data.limit else None,
     )
 
 
@@ -266,8 +289,9 @@ def locate(db, owner, data, now):
     if not item or data.source_version is not None and item.version != data.source_version:
         raise conflict()
     kind, key = data.key.split(":")
-    visit = db.scalar(select(Visit).filter_by(owner_id=owner, **{kind + "_id": key}))
-    changed = visit is not None and visit.source_version != item.version
+    target = Visit.entry_id if kind == "entry" else Visit.article_id
+    visit, favorite_end = db.execute(_visits(owner).where(target == key)).one_or_none() or (None, None)
+    changed = visit is not None and _changed(visit, item, favorite_end)
     place = pin = None
     if kind == "entry":
         place = db.scalar(select(ReadingPlace).filter_by(owner_id=owner, entry_id=key))

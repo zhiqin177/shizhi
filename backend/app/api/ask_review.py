@@ -44,7 +44,7 @@ def submit(request: Request, owner: Owner, data: spec.AskReviewSubmit) -> spec.A
             if row:
                 return review.view(row, state.ask_instance, plan)
             selector = state.ask_selector
-            if not review.eligible(state, plan.binding):
+            if not review.eligible(state, plan.binding) or not review.permits_review(db, owner, state):
                 raise AppError("ask_disabled", "没有获准发送本次问题和原文。", 403)
             reserved = state.ask_capacity.acquire(blocking=False)
             if not reserved:

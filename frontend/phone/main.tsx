@@ -3,7 +3,8 @@ import { flushSync } from "react-dom";
 import { Reader } from "./session";
 import { parseOffer } from "./transport";
 import { pageFor } from "./route";
-import { Phone, Unavailable } from "./phone";
+import { PhoneReader, Unavailable } from "./reader-screen";
+import { LocalCompanion } from "./local-reading";
 import "./mobile.css";
 import "./stream.css";
 
@@ -33,7 +34,7 @@ function run() {
   channel?.addEventListener("message", (e) => {
     if (typeof e.data === "string") reader.invalidate(e.data);
   });
-  root.render(<Phone reader={reader} />);
+  root.render(<PhoneReader reader={reader} companion={LocalCompanion} />);
   window.addEventListener("hashchange", () => {
     if (location.hash.startsWith("#pair=")) {
       location.reload();

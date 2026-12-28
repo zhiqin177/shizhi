@@ -1,98 +1,117 @@
-import { useRef, useState } from "react";
-import { Modal } from "@/components/dialog";
-import { ArrowsClockwise, MoonStars, Sun } from "@/components/icons";
+import type { ArticleCompanion } from "./article-companion";
+import { useRef, useState, useSyncExternalStore } from "react";
+import { iso } from "@/lib/calendar";
 import { Stream, defaults, type ReturnPoint } from "./feed";
-import { ProjectList } from "./projects";
-import { ReaderNav } from "./navigation";
+import { ProgressContent } from "./progress/ProjectProgress";
+import { DisplaySettings, paperDefaults, type Paper } from "./room-settings";
+import type { Slot } from "./projection";
 import type { Reader, Snapshot } from "./session";
 
-export function Room({ reader, state }: { reader: Reader; state: Snapshot }) {
+const shanghaiYear = () => iso(Date.now()).slice(0, 4);
+
+export function Room({
+  reader,
+  state,
+  companion,
+}: {
+  reader: Reader;
+  state: Snapshot;
+  companion?: ArticleCompanion;
+}) {
   const [filters, change] = useState(defaults);
-  const [settings, setSettings] = useState(false);
-  const [dark, night] = useState(false);
-  const [large, enlarge] = useState(false);
+  const [settings, open] = useState<Slot | true | null>(null);
+  // A reader may remain open across midnight. Refresh the year on the
+  // existing session ticks, with no extra network request or date inference.
+  const year = useSyncExternalStore(reader.subscribe, shanghaiYear);
+  const [paper, setPaper] = useState<Paper>(paperDefaults);
+  const daylight = useRef<Exclude<Paper["paper"], "dark">>("white");
+  function changePaper(next: Paper) {
+    if (next.paper !== "dark") daylight.current = next.paper;
+    setPaper(next);
+  }
   const positionRef = useRef<ReturnPoint>({ offset: 0 });
+  const fromList = useRef(false);
   const {
     feed,
     projects,
     page: { view },
   } = state;
-  const fromList = useRef(false);
-  function backToList() {
-    if (
-      (view === "feed" && location.hash === "#article") ||
-      (view === "projects" && fromList.current)
-    ) {
+  const canPreview =
+    view === "feed" &&
+    feed &&
+    settings &&
+    (settings === true || feed.some((p) => p.items.includes(settings)));
+  if (settings && !canPreview) open(null);
+  function back() {
+    if (fromList.current) {
       fromList.current = false;
       history.back();
-      return true;
+    } else {
+      location.replace(state.supportsFeed ? "#feed" : "#home");
     }
-    return false;
   }
+
   return (
     <div
-      className={
-        "pocket phone-reader reading-room" +
-        (dark ? " room-dark" : "") +
-        (large ? " room-large" : "")
-      }
+      className="pocket phone-reader reading-room"
+      data-paper={paper.paper}
+      data-size={paper.size}
+      data-font={paper.font}
+      data-leading={paper.leading}
+      data-view={view}
     >
-      {feed ? (
+      {view === "projects" ? (
+        <ProgressContent
+          back={back}
+          reload={reader.refresh}
+          state={
+            projects
+              ? { phase: "ready", page: projects, year }
+              : { phase: "loading" }
+          }
+        />
+      ) : feed ? (
         <Stream
           pages={feed}
+          companion={state.supportsNews ? companion : undefined}
           reader={reader}
           filters={filters}
           change={change}
           positionRef={positionRef}
           loading={!!state.loadingMore}
-          settings={() => setSettings(true)}
+          settings={(item) => open(item ?? true)}
+          dark={paper.paper === "dark"}
+          toggleNight={() =>
+            changePaper({
+              ...paper,
+              paper: paper.paper === "dark" ? daylight.current : "dark",
+            })
+          }
+          projects={
+            state.supportsProjects
+              ? () => {
+                  fromList.current = true;
+                  location.hash = "projects";
+                }
+              : undefined
+          }
         />
-      ) : projects ? (
-        <>
-          <ProjectList data={projects} backToList={backToList} />
-          <div className="stream-tools">
-            <button
-              className="text-link"
-              type="button"
-              onClick={reader.refresh}
-            >
-              <ArrowsClockwise aria-hidden />
-              刷新项目进度
-            </button>
-          </div>
-        </>
       ) : (
         <p role="status" className="stream-empty">
           正在读取…
         </p>
       )}
-      <ReaderNav
-        view={view}
-        settings={() => setSettings(true)}
-        backToList={backToList}
-        rememberList={() => {
-          fromList.current = location.hash !== "#article";
-        }}
-      />
-      {settings && (
-        <Modal title="阅读设置" onClose={() => setSettings(false)}>
-          <div className="room-options">
-            <button
-              type="button"
-              aria-pressed={large}
-              onClick={() => enlarge(!large)}
-            >
-              <strong aria-hidden>大</strong>放大文字
-            </button>
-            <button
-              type="button"
-              aria-pressed={dark}
-              onClick={() => night(!dark)}
-            >
-              {dark ? <Sun size={21} /> : <MoonStars size={21} />}夜间模式
-            </button>
-          </div>
-        </Modal>
+      {settings && canPreview && (
+        <DisplaySettings
+          paper={paper}
+          change={changePaper}
+          close={() => open(null)}
+          sample={
+            settings === true
+              ? undefined
+              : settings.original?.text || settings.story.excerpt
+          }
+        />
       )}
     </div>
   );

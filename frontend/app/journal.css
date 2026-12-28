@@ -512,3 +512,29 @@
     gap: 14px;
   }
 }
+
+/* Each news page is already bounded. Keep all eight themes in the page flow. */
+.news-index {
+  position: static;
+}
+.news-index .journal-options {
+  max-height: none;
+  overflow: visible;
+  scrollbar-gutter: auto;
+}
+.news-index .journal-eyebrow {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.news-receipt h2 {
+  margin-block: 10px;
+  overflow-wrap: anywhere;
+}
+.news-receipt p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 16px;
+  line-height: 1.85;
+}

@@ -1,7 +1,10 @@
 """In-process phone and desktop endpoints, with a shared virtual clock and fictitious daily."""
 
+import hashlib
+import json
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
 
@@ -234,6 +237,43 @@ def test_later_field_convergence_cannot_merge_two_earlier_proposals(paths, tmp_p
         check_pending(t, phone, 1, 1, cutoff=EVENING)
 
 
+_FIXTURES = Path(__file__).with_name("fixtures") / "legacy_0006_issues.json"
+
+
+def previous_issue(sample: str, cutoff: int) -> dict:
+    """Complete synthetic read replies captured from 0006, never inferred from the desk."""
+    history = json.loads(_FIXTURES.read_text(encoding="utf-8"))
+    expected_digest = "1810e4ce9b50c1070eea7e3e53679bf50202efa16c191e8c9f9649a66a535267"
+    assert hashlib.sha256(_FIXTURES.read_bytes()).hexdigest() == expected_digest
+    assert history["schema"] == "0006_scan_permission"
+    expected = history["issues"][sample][str(cutoff)]
+    assert expected["issue"]["cutoff"] == cutoff
+    assert expected["news"] and all("stated_time" not in row for row in expected["news"])
+    return expected
+
+
+def assert_exact_reading(actual: dict, expected: dict) -> None:
+    # Compare every field, duplicate, position and type. Python equality alone
+    # treats False and 0 as interchangeable, unlike the JSON wire protocol.
+    assert actual == expected
+    assert json.dumps(actual, sort_keys=True, allow_nan=False) == json.dumps(
+        expected, sort_keys=True, allow_nan=False
+    )
+
+
+def assert_previous_issue(t, actual: dict, cutoff: int, *, sample: str) -> None:
+    expected = previous_issue(sample, cutoff)
+    assert_exact_reading(actual, expected)
+    # These nine public fixtures have no minute precision. Separately assert
+    # the whole desktop response, never using it to build a phone expectation.
+    desktop = call(t, "briefs", cutoff=cutoff)
+    assert desktop["news"] and all(row["stated_time"] is False for row in desktop["news"])
+    assert_exact_reading(
+        desktop,
+        expected | {"news": [row | {"stated_time": False} for row in expected["news"]]},
+    )
+
+
 def test_two_issue_refresh_revoke_restart_and_independent_pairing(paths, tmp_path, monkeypatch):
     moment = SimpleNamespace(now=NINE)
     with endpoints(paths, moment, monkeypatch) as t:
@@ -265,7 +305,7 @@ def test_two_issue_refresh_revoke_restart_and_independent_pairing(paths, tmp_pat
             for _ in range(3):
                 for cutoff, topics in ((NOON, ["弦音-2.0", "弦音-2.0"]), (EVENING, ["弦音-2.1"])):
                     report = send(t, first, cutoff=cutoff)
-                    assert report == call(t, "briefs", cutoff=cutoff)
+                    assert_previous_issue(t, report, cutoff, sample="two-editions")
                     assert [v["topic"] for v in report["news"]] == topics
                     assert [v["cutoff"] for v in report["history"]] == [EVENING, NOON]
                 assert not send(t, second)["news"]
@@ -278,7 +318,7 @@ def test_two_issue_refresh_revoke_restart_and_independent_pairing(paths, tmp_pat
         call(t, "phones/" + first.id, "DELETE", confirm=True)
         for cutoff in (NOON, EVENING):
             send(t, first, status=401, cutoff=cutoff)
-            assert send(t, second, cutoff=cutoff) == call(t, "briefs", cutoff=cutoff)
+            assert_previous_issue(t, send(t, second, cutoff=cutoff), cutoff, sample="two-editions")
 
     with endpoints(paths, moment, monkeypatch) as t:
         send(t, first, "status", 401)

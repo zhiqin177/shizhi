@@ -1,0 +1,155 @@
+.options,
+.bar,
+.check,
+.item {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.options {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.dialog.dialog {
+  width: min(630px, calc(100vw - 36px));
+  text-align: left;
+}
+.body {
+  padding-bottom: 18px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.dialog .context {
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+.dialog .success {
+  margin-block: 12px;
+  padding: 10px 14px;
+  color: var(--access-green);
+  background: var(--access-active);
+  border-radius: 8px;
+}
+.body h3 {
+  margin: 5px 0 14px;
+  font-size: 19px;
+  color: var(--access-text);
+  line-height: 1.5;
+}
+.body h3:focus {
+  outline: 0;
+}
+.section {
+  padding: 12px 0;
+  border-top: 1px solid var(--access-rule);
+}
+.body .section:first-of-type {
+  margin-top: 14px;
+}
+.bar {
+  flex-wrap: wrap;
+  margin: 10px 0;
+}
+.bar:last-child {
+  margin-bottom: 0;
+}
+.bar > input {
+  flex: 1 1 140px;
+}
+.body button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.remove {
+  color: var(--access-dark);
+  min-height: 40px;
+  font-size: 14px;
+  margin-left: auto;
+}
+.remove:hover {
+  text-decoration: underline;
+}
+.item {
+  text-align: left;
+  width: 100%;
+  padding: 14px 6px;
+  border-bottom: 1px solid var(--access-rule);
+}
+.item:hover {
+  background: var(--access-active);
+}
+.item > span:last-child {
+  color: var(--access-green);
+  font-size: 14px;
+}
+.body .text,
+.body .text p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  line-height: 1.8;
+  color: var(--access-text);
+}
+.form,
+.field,
+.grid,
+.history {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+.form {
+  margin: 16px 0;
+  border: none;
+  padding: 0;
+}
+.field {
+  gap: 6px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--access-text);
+  font-weight: 500;
+}
+.input {
+  border: 1px solid var(--access-rule);
+  background: var(--access-dialog);
+  min-width: 0;
+  width: 100%;
+  border-radius: 9px;
+  padding: 10px 11px;
+  font-size: 16px;
+  font-weight: 400;
+  color: var(--access-text);
+  min-height: 44px;
+}
+.input:focus-visible {
+  outline: 2px solid var(--access-green);
+  outline-offset: 1px;
+}
+.grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.history {
+  grid-template-columns: minmax(150px, 1fr) minmax(0, 2fr) auto;
+  align-items: end;
+}
+.check {
+  cursor: pointer;
+  min-height: 42px;
+  font-size: 15px;
+}
+.check input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  accent-color: var(--access-green);
+}
+@media (max-width: 620px) {
+  .grid,
+  .history {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .options {
+    flex-direction: column;
+  }
+}

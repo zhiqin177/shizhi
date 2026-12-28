@@ -1,10 +1,9 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
 import { Steps } from "./steps";
-import { DeviceAccess } from "./device-access";
-import "@/app/device-access.css";
+import { ManageDevice } from "./device-policy";
+import policy from "./device-policy.module.css";
 import { useState } from "react";
 import { stamp, hm } from "@/lib/calendar";
 import { journal, type Device, type Devices } from "@/lib/journal";
@@ -35,7 +34,11 @@ const modes = {
   relay: "临时中继 · 虚构体验",
   trusted: "独立阅读入口",
 };
-const status = { active: "可阅读", expired: "已过期", revoked: "已撤销" };
+const status = {
+  active: "已配对 · 只读",
+  expired: "已过期",
+  revoked: "已撤销",
+};
 
 function Access({
   device,
@@ -89,9 +92,7 @@ function Pairing({
           手机阅读入口未开启
         </h2>
         <p>
-          当前只有电脑端。在项目目录运行{" "}
-          <code>backend/.venv/bin/python scripts/demo_journal.py</code>
-          ，即可在本机用虚构资料体验配对和阅读。
+          当前只有电脑端。运行 <code>backend/.venv/bin/python scripts/demo_journal.py</code> 可用虚构资料体验配对和阅读。
         </p>
         <p>
           真机阅读需要单独开启本人信任的 HTTPS
@@ -141,6 +142,11 @@ function Pairing({
             />
           </label>
           {!canIssue && (
+            <div className="error-line">
+              请填写简短的名称，去掉斜杠和空白名称。
+            </div>
+          )}
+          {!canIssue && (
             <p className="error-line" role="status">
               请填写设备名，不要使用斜杠或换行。
             </p>
@@ -165,15 +171,15 @@ function Pairing({
                 if (digits.length !== 6) return;
                 void action.submit(
                   () => journal.approve(grant.id, digits),
-                  () =>
-                    done("已配对。默认只看公开资讯，可在下方调整可见内容。"),
+                  () => done("已配对。请在手机上打开简报。"),
                 );
                 input("");
               }}
             >
               <p role="status">
                 请确认这是你正在使用的手机。填入手机上显示的六位数字，确认后这台手机可阅读
-                30 天。
+                30
+                天。新配对可看公开资讯标题、摘录和可用出处。研究摘要、项目内容和超出摘录的单条正文都须另行核准。
               </p>
               <label className="work-field">
                 手机上的六位数字
@@ -270,7 +276,6 @@ function Pairing({
 function Manager() {
   const { data, install, error, reload } = useRead("devices", journal.devices);
   const [selected, select] = useState<Device>();
-  const [sharing, manage] = useState<Device>();
   const [message, notice] = useState("");
   const grant = data?.grant;
   const poll = usePolling(grant?.id ?? null, journal.devices, (fresh) => {
@@ -281,7 +286,6 @@ function Manager() {
   });
   function done(msg: string) {
     select(undefined);
-    manage(undefined);
     notice(msg);
     reload();
   }
@@ -290,7 +294,7 @@ function Manager() {
     <>
       <Heading
         title="手机访问"
-        subtitle="扫码后在电脑上确认。每台手机都可以单独设置可见内容。"
+        subtitle="用手机读同一份简报。扫码后，还要在电脑上确认。"
       >
         <button className="outline-action" onClick={() => done("")}>
           <ArrowsClockwise size={18} aria-hidden />
@@ -312,10 +316,7 @@ function Manager() {
             {data.devices.length ? (
               <div className="work-list">
                 {data.devices.map((device) => (
-                  <div
-                    className="work-row device-row device-managed"
-                    key={device.id}
-                  >
+                  <div className="work-row device-row" key={device.id}>
                     <span className="work-symbol">
                       <DeviceMobile aria-hidden size={21} />
                     </span>
@@ -328,7 +329,9 @@ function Manager() {
                             (device.state === "active" ? "" : " plain")
                           }
                         >
-                          {status[device.state]}
+                          {device.state === "active" && data.mode === "disabled"
+                            ? "入口未开启"
+                            : status[device.state]}
                         </span>
                       </div>
                       <div className="work-meta">
@@ -341,14 +344,13 @@ function Manager() {
                       </div>
                     </div>
                     {device.state === "active" && (
-                      <div className="work-actions device-tools">
-                        <button
-                          type="button"
-                          className="outline-action"
-                          onClick={() => manage(device)}
-                        >
-                          可见内容
-                        </button>
+                      <div className={policy.options}>
+                        <ManageDevice
+                          phone={device}
+                          closed={data.mode === "disabled"}
+                          recheck={reload}
+                          desk
+                        />
                         <button
                           type="button"
                           className="outline-action"
@@ -373,7 +375,7 @@ function Manager() {
               <DeviceMobile size={19} />
               <p>
                 <strong>随身阅读</strong>
-                新配对的手机默认只看公开资讯。研究和项目要先开启，再逐条确认。
+                在「管理授权」里为每台设备选择公开资讯、脱敏摘要和项目进度。
               </p>
               <Laptop size={19} />
               <p>
@@ -391,23 +393,9 @@ function Manager() {
                 手机联网核对后清空当前内容。丢失设备时请立即撤销。
               </p>
             </div>
-            <Link prefetch={false} className="desk-cta" href="/briefs">
-              查看每日简报 <CaretRight aria-hidden />
-            </Link>
           </section>
         </aside>
       </div>
-      {sharing &&
-        data.devices.some(
-          (d) => d.id === sharing.id && d.state === "active",
-        ) && (
-          <DeviceAccess
-            key={sharing.id}
-            device={sharing}
-            refreshDevices={() => done("")}
-            close={() => manage(undefined)}
-          />
-        )}
       {selected && (
         <Access
           device={selected}

@@ -206,6 +206,19 @@
   padding-bottom: 52px;
   outline: none !important;
 }
+.today-grid.without-aside {
+  grid-template-columns: minmax(0, 1fr);
+}
+.today-grid.without-aside > .today-right {
+  display: none;
+}
+@media (min-width: 961px) {
+  .today-right > .worth:first-child {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+}
 .today-grid > .read-problem {
   grid-column: 1/-1;
 }

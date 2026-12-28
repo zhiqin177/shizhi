@@ -17,7 +17,7 @@ from app.repositories.database import database
 
 OLD = "0014_reading_translations"
 REVIEWS = "0015_topic_reviews"
-NEW = "0024_app_profiles"
+NEW = "0026_skill_authoring"
 
 
 def seed(db, owner="fictional"):

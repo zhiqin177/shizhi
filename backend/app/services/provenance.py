@@ -1,12 +1,15 @@
 """Read-only evidence for a displayed text. A collection trace is not a citation."""
 
+import re
+
 from sqlalchemy import LargeBinary, and_, case, cast, func, literal_column, or_, select
 
 from app.core.errors import AppError
 from app.models.library import Edition, Entry, Origin, Source
-from app.repositories.owned import all_for, owned
+from app.repositories.owned import owned
 from app.schemas.library import EntryEvidence, FieldEvidence, SourceEvidence
 from app.services.report_identity import ReportIdentity, report_digest
+from app.tools import daily
 
 
 def _content_key(question, original, body):
@@ -132,6 +135,31 @@ def _field(name, value, original, manual, edited, latest_manual):
     return FieldEvidence(kind="manual" if known else "unknown", edition_id=manual.id)
 
 
+def daily_locator(kind, day, code):
+    label = daily.CHANNEL_NAMES.get(kind, daily.DEFAULT_TITLE).removesuffix(" 日报")
+    return f"{label} · {day} · {code}"
+
+
+def traces(db, owner, *scope):
+    # Never use the shared format tag or a historical locator as proof of
+    # a publisher. Keep the original date and short code without a migration.
+    rows = (
+        select(Origin, Source.kind)
+        .outerjoin(Source, (Source.id == Origin.source_id) & (Source.owner_id == owner))
+        .where(Origin.owner_id == owner, *scope)
+    )
+    for origin, kind in db.execute(rows):
+        locator = origin.locator
+        if origin.kind == "grok_daily":
+            match = re.fullmatch(r".+ · ([0-9]{4}-[0-9]{2}-[0-9]{2}) · ([0-9a-f]{7})", locator)
+            locator = (
+                daily_locator(kind, *match.groups())
+                if match
+                else daily.CHANNEL_NAMES.get(kind, daily.DEFAULT_TITLE)
+            )
+        yield origin, locator
+
+
 def _sources(db, owner, key, source_id):
     scope = [Origin.entry_id == key]
     if source_id is not None:
@@ -142,7 +170,7 @@ def _sources(db, owner, key, source_id):
                 select(Source.id).where(Source.owner_id == owner, Source.id == source_id)
             )
         )
-    return all_for(db, Origin, owner, *scope)
+    return traces(db, owner, *scope)
 
 
 def _disambiguate(sources):
@@ -197,7 +225,7 @@ def evidence(db, owner, key, *, edition_id=None, version=None, source_id=None):
     content_key = _content_key(question, original, body)
     sources = []
     legacy = None
-    for origin in _sources(db, owner, key, source_id):
+    for origin, locator in _sources(db, owner, key, source_id):
         if content_key is None:
             relation = "unknown"
         elif origin.digest == content_key:
@@ -214,7 +242,7 @@ def evidence(db, owner, key, *, edition_id=None, version=None, source_id=None):
         sources.append(
             SourceEvidence(
                 source=origin.kind,
-                locator=origin.locator,
+                locator=locator,
                 observed_at=origin.observed_at or origin.created_at,
                 size=origin.size,
                 relation=relation,

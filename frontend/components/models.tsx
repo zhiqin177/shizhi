@@ -40,6 +40,7 @@ import {
 } from "./work";
 import { Steps, modelSteps } from "./steps";
 import { AccountInfo, ApiSettings } from "./model-accounts";
+import { TextModelPreference } from "./model-preference";
 import {
   ArrowRight,
   CaretRight,
@@ -86,7 +87,9 @@ function JobRow({ initial }: { initial: Task }) {
         <span
           className={
             "work-badge" +
-            (expired || job.error || job.usage.structure === "omissions" ? " warm" : "")
+            (expired || job.error || job.usage.structure === "omissions"
+              ? " warm"
+              : "")
           }
         >
           {expired ? "预览已失效" : serviceState(job)}
@@ -115,6 +118,11 @@ function Models() {
   );
   const [selected, select] = useState<Category[]>([]);
   const [provider, choose] = useState<Provider>("local");
+  const [chosenPreference, bindPreference] = useState<number>();
+  function selectProvider(value: Provider, version?: number) {
+    choose(value);
+    bindPreference(version);
+  }
   const [service, connection] = useState<Exclude<Provider, "local">>("chatgpt");
   const [info, saveInfo] = useState<ReturnType<typeof accounts.parse>>();
   const [message, notify] = useState("");
@@ -156,12 +164,21 @@ function Models() {
     const kinds = purpose === "summary" ? choices : [];
     if (purpose === "summary" && !kinds.length) return;
     void op.submit(
-      () => preview(target, kinds, purpose),
+      () =>
+        preview(
+          target,
+          kinds,
+          purpose,
+          purpose === "summary" ? chosenPreference : undefined,
+        ),
       (job) => open(job.id),
     );
   }
   function saved(next: Settings, msg: string) {
-    if (next.revision !== cfg.revision && list.jobs.some((j) => j.state === "waiting"))
+    if (
+      next.revision !== cfg.revision &&
+      list.jobs.some((j) => j.state === "waiting")
+    )
       reload();
     else install([next, items, list]);
     notify(msg);
@@ -338,7 +355,7 @@ function Models() {
                   <select
                     value={provider}
                     disabled={locked}
-                    onChange={(e) => choose(e.target.value as Provider)}
+                    onChange={(e) => selectProvider(e.target.value as Provider)}
                   >
                     <option value="local">仅本机</option>
                     <option value="chatgpt">ChatGPT · 已有订阅</option>
@@ -346,6 +363,15 @@ function Models() {
                     <option value="api">自填 API · 按量</option>
                   </select>
                 </label>
+              )}
+              {!demo && (
+                <TextModelPreference
+                  cfg={cfg}
+                  provider={provider}
+                  choose={selectProvider}
+                  applied={chosenPreference}
+                  locked={locked || op.blocked}
+                />
               )}
               <dl className="model-facts">
                 <div>

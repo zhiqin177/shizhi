@@ -33,3 +33,17 @@ class PhoneSummary(Owned, Base):
     intro_version: Mapped[int] = mapped_column(default=0, server_default="0")
     progress: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     summary: Mapped[str] = mapped_column(String(140))
+
+
+class PhonePublicCopy(Base):
+    """A device-bound approval receipt, without article text or enclosing edition."""
+
+    __tablename__ = "phone_public_copies"
+    phone_id: Mapped[str] = mapped_column(
+        ForeignKey("phone_devices.id", ondelete="CASCADE"), primary_key=True
+    )
+    article_id: Mapped[str] = mapped_column(
+        ForeignKey("public_articles.id", ondelete="CASCADE"), primary_key=True
+    )
+    owner_id: Mapped[str] = mapped_column(String(48))
+    approval: Mapped[str] = mapped_column(String(64))

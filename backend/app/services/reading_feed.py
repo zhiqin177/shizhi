@@ -12,9 +12,10 @@ from app.models.insights import Article, ArticleOrigin, Bookmark
 from app.models.library import Entry, Origin, Project, ProjectLink
 from app.repositories.owned import owned
 from app.schemas import reading_feed as spec
-from app.services import library, news, organizer, provenance
+from app.services import daily_original, library, news, organizer, provenance
 from app.services.reading_time import reading_time
 from app.services.research import SHANGHAI
+from app.services.research_visibility import eligible
 from app.tools import daily
 
 _SECTIONS = {
@@ -51,6 +52,19 @@ def _day_start(d):
     return int(datetime.combine(d, time.min, SHANGHAI).timestamp() * 1000)
 
 
+def _scope_id(owner, data, *, previous=False):
+    view = "favorites.v1" if data.favorites_only else "feed.v1"
+    if data.daily_only:
+        view += ".daily" if previous else ".daily.press.v2"
+    return sha256(
+        f"{view}\0{owner}\0{data.section}\0{data.project_id}\0{data.day}\0{data.q}".encode()
+    ).hexdigest()[:24]
+
+
+def _public_order(owner, data, meta):
+    return data.daily_only and meta["snapshot"].endswith("." + _scope_id(owner, data))
+
+
 def _query(db, owner, data, now, *, keys=None):
     """Freeze arrival bounds, not ownership or current edition checks."""
     today = daily.local(now).date()
@@ -58,9 +72,9 @@ def _query(db, owner, data, now, *, keys=None):
         raise AppError("invalid_day", "请选择已有资料的日期。", 422)
     if data.project_id:
         owned(db, Project, owner, data.project_id)
-    scope = sha256(
-        f"feed.v1\0{owner}\0{data.section}\0{data.project_id}\0{data.day}\0{data.q}".encode()
-    ).hexdigest()[:24]
+    # Leave old snapshot strings valid. A saved-only cursor is bound to
+    # its narrower view, never usable to traverse the unrestricted list.
+    scope = _scope_id(owner, data)
     cursor = getattr(data, "cursor", None)
     snapshot = data.snapshot
     after = None
@@ -73,7 +87,12 @@ def _query(db, owner, data, now, *, keys=None):
         after = (int(pos[1]), pos[2])
     if snapshot:
         match = _TOKEN.fullmatch(snapshot)
-        if not match or match[4] != scope or int(match[1]) > now:
+        # Honor in-flight daily cursors from the previous reader. Never
+        # reinterpret their descending tie-break as an ascending one.
+        scopes = {scope}
+        if data.daily_only:
+            scopes.add(_scope_id(owner, data, previous=True))
+        if not match or match[4] not in scopes or int(match[1]) > now:
             raise _invalid()
         at, entry_limit, article_limit = map(int, match.groups()[:3])
     else:
@@ -107,19 +126,24 @@ def _query(db, owner, data, now, *, keys=None):
                 ]
             )
         if model is Article:
-            if data.section == "research":
+            if data.section == "research" and not data.daily_only:
                 continue
-            # Reuse current publication/withdrawal rules. Do not expose the enclosing digest.
-            filters.append(news.active_article(owner, before=at + 1))
+            # Search checks publication and withdrawal in the same subquery
+            # as the matching fields, without re-reading the enclosing report.
+            if not data.q:
+                filters.append(news.active_article(owner, before=at + 1))
             section = case(
                 (Article.kind == "practice", "product"),
                 (and_(Article.kind == "benchmark", news.topic_clause() == Article.topic), "tech"),
                 else_="news",
             )
             title = Article.title
-            current_title, body = news.local_columns()
-            fields = (title, current_title, body, Article.topic)
-            meta_values = Article.facts
+            # A local review can replace the topic and all structured facts.
+            # Its personal fields cannot supply a public search hit. Original
+            # wording remains searchable through the verified delivery below.
+            unedited = Article.reviewed.is_(False)
+            fields = (title, Article.excerpt, case((unedited, Article.topic), else_=""))
+            meta_values = case((unedited, Article.facts), else_="{}")
             if data.project_id:
                 filters.append(
                     select(Bookmark.id)
@@ -131,7 +155,7 @@ def _query(db, owner, data, now, *, keys=None):
                     .exists()
                 )
         else:
-            if data.section == "news":
+            if data.daily_only or data.section == "news":
                 continue
             trace = select(Origin.id).where(
                 Origin.owner_id == owner, Origin.entry_id == Entry.id, Origin.kind == "grok_daily"
@@ -145,6 +169,9 @@ def _query(db, owner, data, now, *, keys=None):
             title = func.coalesce(func.json_extract(Entry.edits, "$.title"), Entry.title)
             tags = func.coalesce(func.json_extract(Entry.edits, "$.tags"), Entry.tags)
             fields = (title, library.effective_body())
+            # Apply the same rule to lists, calendar, history and keyed detail.
+            # Genuine unanswered questions stay visible with their missing reason.
+            filters.append(eligible(category, *fields))
             meta_values = tags
             if data.project_id:
                 filters.append(
@@ -156,6 +183,14 @@ def _query(db, owner, data, now, *, keys=None):
                     )
                     .exists()
                 )
+        if data.favorites_only:
+            filters.append(
+                Entry.favorite.is_(True)
+                if model is Entry
+                else select(Bookmark.id)
+                .where(Bookmark.owner_id == owner, Bookmark.article_id == Article.id)
+                .exists()
+            )
         if data.section != "all":
             filters.append(section == data.section)
         if data.q:
@@ -166,7 +201,10 @@ def _query(db, owner, data, now, *, keys=None):
                 .where(values.c.value.icontains(data.q, autoescape=True))
                 .exists()
             )
-            filters.append(or_(match, *(field.icontains(data.q, autoescape=True) for field in fields)))
+            direct = or_(match, *(field.icontains(data.q, autoescape=True) for field in fields))
+            filters.append(
+                daily_original.matches(owner, data.q, at, direct=direct) if model is Article else direct
+            )
         pieces.append(
             select(
                 model.published_at.label("at"),
@@ -181,14 +219,23 @@ def _query(db, owner, data, now, *, keys=None):
     return union_all(*pieces).subquery(), dict(snapshot=snapshot, today=today), after
 
 
-def _window(db, src, limit, position=None, *, newer=False, inclusive=False):
+def _window(db, src, limit, position=None, *, newer=False, inclusive=False, public_order=False):
     stmt = select(src)
     at, key = src.c.at, src.c.key
-    if position:
-        point = tuple_(at, key)
-        bound = point > position if newer else point <= position if inclusive else point < position
-        stmt = stmt.where(bound)
-    order = (at.asc(), key.asc()) if newer else (at.desc(), key.desc())
+    if public_order:
+        # Match press.articles for a tied public timestamp. Use the same
+        # boundary for lists, the anchor and both directions of navigation.
+        if position:
+            stamp, identity = position
+            tied = key < identity if newer else key >= identity if inclusive else key > identity
+            stmt = stmt.where(or_(at > stamp if newer else at < stamp, and_(at == stamp, tied)))
+        order = (at.asc(), key.desc()) if newer else (at.desc(), key.asc())
+    else:
+        if position:
+            point = tuple_(at, key)
+            bound = point > position if newer else point <= position if inclusive else point < position
+            stmt = stmt.where(bound)
+        order = (at.asc(), key.asc()) if newer else (at.desc(), key.desc())
     return db.execute(stmt.order_by(*order).limit(limit)).all()
 
 
@@ -200,7 +247,7 @@ def _position(db, owner, data, now, key):
     return row
 
 
-def _load(db, owner, rows):
+def _load(db, owner, rows, *, originals_at=None):
     """Only the visible slice may materialize source bodies and matching AI notes."""
     articles = [r.key[8:] for r in rows if r.key.startswith("article:")]
     entries = [r.key[6:] for r in rows if r.key.startswith("entry:")]
@@ -250,11 +297,16 @@ def _load(db, owner, rows):
         for uid, b in saved.items():
             if b.project_id in active:
                 projects["article:" + uid].append(b.project_id)
-    return objects, notes, projects, sources, saved
+    originals, daily_sources = {}, {}
+    if articles and originals_at is not None:
+        originals, daily_sources = daily_original.attributed(
+            db, owner, [objects["article:" + uid] for uid in articles], originals_at
+        )
+    return objects, notes, projects, sources, originals, daily_sources, saved
 
 
 def _card(row, loaded, today, following):
-    objects, notes, projects, sources, saved = loaded
+    objects, notes, projects, sources, originals, daily_sources, saved = loaded
     raw = objects[row.key]
     note, model = notes.get(row.key, (None, ""))
     if isinstance(raw, Article):
@@ -267,7 +319,7 @@ def _card(row, loaded, today, following):
         risk = raw.facts.get("limitation") or _RISKS[kind]
         if kind in ("lead", "feedback") and risk != _RISKS[kind]:
             risk = _RISKS[kind] + risk
-        source = "Grok Bot 日报 · " + news.LABELS[kind]
+        source = daily_sources.get(raw.id, daily.DEFAULT_TITLE) + " · " + news.LABELS[kind]
         missing = ""
         links = projects[row.key]
         favorite = raw.id in saved
@@ -315,6 +367,7 @@ def _card(row, loaded, today, following):
         project_ids=links,
         favorite=favorite,
         corrected=corrected,
+        daily_original=originals.get(raw.id) if isinstance(raw, Article) else None,
     )
 
 
@@ -325,9 +378,16 @@ def page(db, owner, data, now):
             db, owner, data.model_copy(update={"snapshot": meta["snapshot"]}), now, data.anchor
         )
         pos = pivot.at, pivot.key
-    window = _window(db, src, data.limit + 1, pos, inclusive=bool(data.anchor))
+    window = _window(
+        db,
+        src,
+        data.limit + 1,
+        pos,
+        inclusive=bool(data.anchor),
+        public_order=_public_order(owner, data, meta),
+    )
     visible = window[: data.limit]
-    loaded = _load(db, owner, visible)
+    loaded = _load(db, owner, visible, originals_at=int(meta["snapshot"].partition(".")[0]))
     items = [
         _card(r, loaded, meta["today"], window[i + 1] if i + 1 < len(window) else None)
         for i, r in enumerate(visible)
@@ -353,16 +413,18 @@ def detail(db, owner, data, now):
         raise conflict()
     if data.anchor and data.anchor != row.key:
         _position(db, owner, data, now, data.anchor)
-    loaded = _load(db, owner, [row])
+    loaded = _load(db, owner, [row], originals_at=int(meta["snapshot"].partition(".")[0]))
     point = (row.at, row.key)
-    prev = _window(db, src, 1, point, newer=True)
-    nxt = _window(db, src, 1, point)
+    public_order = _public_order(owner, data, meta)
+    prev = _window(db, src, 1, point, newer=True, public_order=public_order)
+    nxt = _window(db, src, 1, point, public_order=public_order)
     item = _card(row, loaded, meta["today"], nxt[0] if nxt else None)
     raw = loaded[0][row.key]
-    entry = article = None
+    entry = article = daily_edition = None
     url = ""
     if isinstance(raw, Article):
-        article = news.evidence(raw, loaded[-1].get(raw.id), db)
+        daily_sources, bookmarks = loaded[-2:]
+        article = news.evidence(raw, bookmarks.get(raw.id), db, source=daily_sources[raw.id])
         if article.archived or not article.origin_ids:
             raise _not_found()
         body = article.excerpt
@@ -370,6 +432,20 @@ def detail(db, owner, data, now):
         url = daily.public_link(raw.url)
         article.url = url
         article.project_id = item.project_ids[0] if item.project_ids else None
+        saved = item.daily_original
+        if (
+            saved
+            and saved.state == "available"
+            and saved.report
+            and saved.report.id in article.origin_ids
+        ):
+            # The enclosing edition is needed for the existing pin contract.
+            # Never bind an excerpt, a personal rewrite or an old locator.
+            proof = provenance.evidence(db, owner, saved.report.id, version=saved.report.version)
+            if proof.body.kind == "original" and any(
+                p.source == "grok_daily" and p.relation == "supports" for p in proof.sources
+            ):
+                daily_edition = proof.body.edition_id
     else:
         entry = provenance.evidence(db, owner, raw.id, version=raw.version)
         body = library.effective(raw)["body"]
@@ -386,6 +462,7 @@ def detail(db, owner, data, now):
         return_key=data.anchor or data.key,
         entry_evidence=entry,
         article_evidence=article,
+        daily_edition_id=daily_edition,
     )
 
 

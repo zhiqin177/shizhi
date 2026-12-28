@@ -98,6 +98,26 @@ export const run = z.object({
   reason: text,
   message: text,
 });
+const collectionPlan = z.discriminatedUnion("mode", [
+  z.strictObject({ mode: z.literal("manual") }),
+  z.strictObject({
+    mode: z.literal("interval"),
+    hours: z.int().min(1).max(9999),
+  }),
+  z.strictObject({
+    mode: z.literal("fixed"),
+    days: z
+      .array(z.int().min(1).max(7))
+      .min(1)
+      .max(7)
+      .refine((values) => new Set(values).size === values.length),
+    times: z
+      .array(z.string().regex(/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/))
+      .min(1)
+      .max(1440)
+      .refine((values) => new Set(values).size === values.length),
+  }),
+]);
 export const source = z
   .object({
     id: uid,
@@ -123,7 +143,6 @@ export const source = z
     ]),
     label: text,
     location: text,
-    managed_by_profile: z.boolean().optional(),
     app_key: z
       .string()
       .regex(/^[a-z][a-z0-9_]{0,47}$/)
@@ -132,6 +151,10 @@ export const source = z
     version,
     enabled: flag,
     automatic: flag,
+    managed_by_profile: z.boolean().optional(),
+    profile_access: z.enum(["granted", "revoked"]).nullish(),
+    schedule: collectionPlan.nullish(),
+    next_collection_at: time.nullish(),
     last_attempt: time.nullable(),
     last_success: time.nullable(),
     recent: run.nullable(),
@@ -142,7 +165,15 @@ export const source = z
   })
   .refine(
     (s) =>
-      (!s.recent || s.recent.source_id === s.id) && (!s.automatic || s.enabled),
+      (!s.recent || s.recent.source_id === s.id) &&
+      (!s.automatic || s.enabled) &&
+      (s.next_collection_at == null || s.automatic) &&
+      (!s.schedule ||
+        !s.enabled ||
+        s.automatic === (s.schedule.mode !== "manual")) &&
+      (!s.profile_access || !s.app_key) &&
+      (s.profile_access !== "granted" || !!s.schedule) &&
+      (s.profile_access !== "revoked" || !s.enabled),
   );
 export const sources = z.array(source);
 // Only the inline Finder thumbnail can be used. Never load a path or URL from the snapshot.

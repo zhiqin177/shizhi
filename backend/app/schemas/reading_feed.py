@@ -3,7 +3,7 @@
 from datetime import date
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, StrictInt, StringConstraints, model_validator
+from pydantic import Field, StrictBool, StrictInt, StringConstraints, model_validator
 
 from app.schemas.contracts import Model
 from app.schemas.insights import Evidence
@@ -18,6 +18,8 @@ Limit = Annotated[StrictInt, Field(ge=1, le=50)]
 
 class Scope(Model):
     section: Section = "all"
+    favorites_only: StrictBool = False
+    daily_only: StrictBool = False
     q: Annotated[str, StringConstraints(max_length=140, pattern=r"^[^\x00-\x1f]*$")] = ""
     day: date | None = None
     project_id: Identifier | None = None
@@ -53,6 +55,22 @@ class FeedLink(Model):
     version: Version
 
 
+class DailyReport(Model):
+    id: Identifier
+    version: Version
+    title: str
+    position: Annotated[StrictInt, Field(ge=1)]
+
+
+class DailyOriginal(Model):
+    """Text retained in the delivery, never a fetched copy of an external article."""
+
+    state: Literal["available", "missing", "ambiguous"]
+    text: Annotated[str, StringConstraints(strip_whitespace=False)] = ""
+    url: str = ""
+    report: DailyReport | None = None
+
+
 class FeedItem(FeedLink):
     id: Identifier
     section: Section
@@ -74,6 +92,7 @@ class FeedItem(FeedLink):
     project_ids: list[Identifier]
     favorite: bool
     corrected: bool
+    daily_original: DailyOriginal | None = None
 
 
 class Window(Model):
@@ -95,6 +114,8 @@ class FeedDetail(Window):
     url: str
     entry_evidence: EntryEvidence | None = None
     article_evidence: Evidence | None = None
+    # Desktop only. Never add an entry identifier to a phone projection.
+    daily_edition_id: Identifier | None = None
     previous: FeedLink | None
     next: FeedLink | None
     return_key: Key

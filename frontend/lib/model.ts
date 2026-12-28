@@ -2,8 +2,17 @@ import { useEffect, useState } from "react";
 import { ReadError } from "./client";
 import { write, type Category, type Task, task } from "./operations";
 
-export const providers = { local: "仅本机", chatgpt: "ChatGPT", deepseek: "DeepSeek", api: "自填 API" };
-export const categoryNames = { public: "公开资讯", research: "脱敏研究摘录", project: "脱敏项目摘要" };
+export const providers = {
+  local: "仅本机",
+  chatgpt: "ChatGPT",
+  deepseek: "DeepSeek",
+  api: "自填 API",
+};
+export const categoryNames = {
+  public: "公开资讯",
+  research: "脱敏研究摘录",
+  project: "脱敏项目摘要",
+};
 export const descriptions = {
   public: "标题、来源类型和必要的事实摘录",
   research: "去掉姓名与客户信息，只保留有回答的记录",
@@ -11,7 +20,11 @@ export const descriptions = {
 };
 export const categories = Object.keys(categoryNames) as Category[];
 export function sameSet(a: Category[], b: Category[]) {
-  return a.length === b.length && new Set(a).size === a.length && a.every((k) => b.includes(k));
+  return (
+    a.length === b.length &&
+    new Set(a).size === a.length &&
+    a.every((k) => b.includes(k))
+  );
 }
 // A rejected account preflight has no model turn. A transport error after a
 // turn started must never get the same reassurance.
@@ -27,11 +40,17 @@ export const previewLifetime = 30 * 60 * 1000;
 
 // Both callers are keyed by task ID. A waiting preview cannot be renewed in place.
 export function useExpiredPreview(job?: Task) {
-  const deadline = job?.state === "waiting" ? job.created_at + previewLifetime : null;
-  const [expired, expire] = useState(() => deadline !== null && Date.now() >= deadline);
+  const deadline =
+    job?.state === "waiting" ? job.created_at + previewLifetime : null;
+  const [expired, expire] = useState(
+    () => deadline !== null && Date.now() >= deadline,
+  );
   useEffect(() => {
     if (deadline === null || expired) return;
-    const timer = setTimeout(() => expire(true), Math.max(0, deadline - Date.now()));
+    const timer = setTimeout(
+      () => expire(true),
+      Math.max(0, deadline - Date.now()),
+    );
     return () => clearTimeout(timer);
   }, [deadline, expired]);
   return deadline !== null && (expired || job?.error?.code === "stale_preview");
@@ -44,7 +63,8 @@ export function serviceState(job: Task) {
       : job.purpose === "connection"
         ? "连接成功"
         : "摘要完成";
-  if (job.state === "fallback") return job.purpose === "connection" ? "连接未完成" : "保留本机摘录";
+  if (job.state === "fallback")
+    return job.purpose === "connection" ? "连接未完成" : "保留本机摘录";
   return {
     queued: "已排队",
     running: "正在处理",
@@ -63,8 +83,12 @@ export async function preview(
   provider: Task["provider"],
   chosen: Category[],
   purpose: Task["purpose"],
+  preferenceVersion?: number,
 ) {
   const result = await write("jobs", task, "POST", {
+    ...(preferenceVersion === undefined
+      ? {}
+      : { preference_version: preferenceVersion }),
     purpose,
     provider,
     categories: chosen,

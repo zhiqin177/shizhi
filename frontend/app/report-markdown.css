@@ -1,0 +1,146 @@
+.collected-title {
+  min-width: 0;
+  margin-block: 0.25rem 0.8rem;
+  overflow-wrap: anywhere;
+}
+.collected-title > button + button {
+  margin-inline-start: 1.15em;
+}
+.collected-title > p {
+  white-space: pre-wrap;
+  line-height: 1.75;
+  margin-block: 0.5em;
+}
+.report-reader {
+  min-width: 0;
+  max-width: 100%;
+}
+.report-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 1.15em;
+}
+.report-reader .report-markdown.original {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  line-height: 1.85;
+  margin-top: 0;
+}
+.report-markdown > :not(:first-child) {
+  margin-block-start: 0.85em;
+}
+.report-markdown > .report-title {
+  display: block;
+  margin-block: 1.25em 0.45em;
+  font-family: var(--serif);
+  font-size: 1.06em;
+  font-weight: 700;
+  line-height: 1.5;
+  color: var(--deep);
+  text-wrap: pretty;
+}
+.report-reader .report-markdown h3.report-title {
+  font-size: 1.32em;
+}
+.report-reader .report-markdown h4.report-title {
+  font-size: 1.15em;
+}
+.report-reader .report-markdown > :first-child {
+  margin-top: 0;
+}
+.report-markdown > .report-title + * {
+  margin-block-start: 0;
+}
+.report-reader .report-markdown p {
+  color: inherit;
+  font-size: inherit;
+}
+.report-markdown p,
+.report-markdown blockquote {
+  white-space: pre-wrap;
+}
+.report-markdown a {
+  color: var(--link);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+.report-markdown a:hover {
+  color: var(--deep);
+}
+.report-markdown ol,
+.report-markdown ul {
+  padding-inline-start: 1.55em;
+  list-style: decimal;
+}
+.report-markdown ul {
+  list-style: disc;
+}
+.report-markdown li + li {
+  margin-top: 0.3em;
+}
+.report-markdown blockquote {
+  border-inline-start: 3px solid #90b7aa;
+  padding-inline-start: 0.9em;
+  color: var(--deep);
+}
+.report-markdown pre,
+.report-markdown code {
+  background: #f0f1eb;
+  border-radius: 5px;
+  font-size: 0.93em;
+  white-space: pre-wrap;
+}
+.report-markdown code {
+  padding: 0.08em 0.27em;
+}
+.report-markdown pre {
+  padding: 0.8em 1em;
+  line-height: 1.6;
+}
+.report-markdown pre code {
+  padding: 0;
+  font-size: inherit;
+}
+.report-markdown hr {
+  border-color: var(--rule);
+}
+.report-markdown .report-table {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--paper);
+}
+.report-markdown table {
+  width: 100%;
+  font-size: 0.92em;
+  line-height: 1.6;
+  border-collapse: collapse;
+}
+.report-markdown :is(th, td) {
+  min-width: 5.5em;
+  max-width: 24em;
+  padding: 0.62em 0.8em;
+  text-align: start;
+  vertical-align: top;
+  white-space: normal;
+}
+.report-markdown th {
+  color: var(--deep);
+  background: var(--leaf);
+  font-weight: 600;
+}
+.report-markdown td {
+  border-top: 1px solid var(--rule);
+}
+.report-markdown [data-align="right"] {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.report-markdown [data-align="center"] {
+  text-align: center;
+}

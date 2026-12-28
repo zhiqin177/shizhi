@@ -100,7 +100,16 @@ def test_late_answer_updates_in_place_preserves_edits(user, tmp_path, kind):
         answer_message(DELAY, "other"),
         answer_message("另一个会话。", session_id="elsewhere"),
     ]
-    path = write_export(tmp_path / "sample.json", rows)
+    inventory = [
+        {
+            "folder": "陶艺观察",
+            "files": [
+                {"path": "陶艺观察/src/main.ts", "kind": "source", "bytes": 128},
+                {"path": "陶艺观察/PRD.md", "kind": "document", "bytes": 321},
+            ],
+        }
+    ]
+    path = write_export(tmp_path / "sample.json", rows, inventory=inventory)
     source = grant(user, kind, path)
     assert sync(user, source)["missing"] == 1
     initial = call(user, "library", missing=True)["items"][0]

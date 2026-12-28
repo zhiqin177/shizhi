@@ -1,4 +1,5 @@
 """The desktop demo is limited to fictional data and explicit local actions."""
+
 from types import SimpleNamespace
 
 from conftest import FakeAccounts, open_client, sign_in

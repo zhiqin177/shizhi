@@ -39,7 +39,7 @@ CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069
 MESSAGES = {
     "missing_history": "所选范围未找到可读取的会话。可先在应用中保留本机记录，或添加导出文件。",
     "history_format": "只支持已适配的对话格式，未识别的记录已跳过。可选择兼容的导出文件。",
-    "daily_missing": "尚未收到当日 Grok Bot 日报，旧资料仍可查阅。",
+    "daily_missing": "尚未收到当日资讯，旧资料仍可查阅。",
     "daily_format": "未识别有效日报，请检查标题、日期和正文。",
     "invalid_path": "请选择本机的单一文件或专用文件夹，不能使用隐藏路径、链接或宽泛目录。",
     "unsafe_file": "文件名称、链接或实际格式不安全，已跳过。",

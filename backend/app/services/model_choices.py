@@ -1,4 +1,4 @@
-"""Read cached capabilities, never trigger a provider check or authorize execution."""
+"""Resolve saved selections without probing accounts, granting access or incurring cost."""
 
 from hashlib import sha256
 
@@ -12,7 +12,7 @@ TASKS = {
     "text": ("文本整理", "本机摘录", "只显示原文与出处，无需模型"),
     "vision": ("图像阅读", "本机原图回查", "回看原图和选区，不能推断图意"),
     "retrieval": ("资料检索", "本机全文检索", "只检索本人范围内的现行原文"),
-    "rerank": ("证据重排", "本机逐问补查", "本机比对候选，不把问题发给模型"),
+    "rerank": ("证据重排", "本机逐问补查", "逐问比对原句，按相关度排列，不把问题发给模型"),
 }
 
 
@@ -111,6 +111,32 @@ def view(db, owner, state, cfg, task, vision):
         options=options_list,
         needs_confirmation=stale,
     )
+
+
+def resolve(db, owner, state, cfg, task, *, vision=False, expected=None):
+    """Bind the choice again at use. An unavailable selection never picks another provider."""
+    current = view(db, owner, state, cfg, task, vision)
+    if current.needs_confirmation or expected is not None and expected != current.version:
+        raise conflict()
+    return current
+
+
+def choice_stamp(db, owner, *tasks):
+    """Private DB state for binding a pending action, never a token authorizing it."""
+    return tuple(
+        (task, row.version, row.choice, row.binding)
+        for task in tasks
+        if (row := db.get(ModelChoice, (owner, task))) is not None
+    )
+
+
+def local_selected(db, owner, task):
+    row = db.get(ModelChoice, (owner, task))
+    if row is None or row.choice != "local":
+        return False
+    # The local option is versioned independently of any account or endpoint.
+    expected = sha256("\0".join((task, "local", TASKS[task][1], "")).encode()).hexdigest()
+    return expected == row.binding
 
 
 def save(db, owner, state, cfg, task, data, vision):

@@ -1,4 +1,4 @@
-"""Read local, explicitly scoped Grok Bot deliveries. Never dereference material or start a client."""
+"""Read local, explicitly scoped daily deliveries. Never dereference material or start a client."""
 
 import json
 import re
@@ -21,7 +21,12 @@ from app.tools.documents import (
     text_bytes,
 )
 
-KINDS = ("grok_daily", "grok_file", "grok_folder")
+# The shared Origin.kind is an internal format tag. Only the actual
+# owner-scoped grant can identify the delivery channel.
+CHANNEL_NAMES = {"grok_daily": "Grok Bot 日报", "grok_file": "指定文件", "grok_folder": "专用文件夹"}
+KINDS = tuple(CHANNEL_NAMES)
+DEFAULT_TITLE = "每日资讯"
+LEGACY_TITLE = "Grok Bot 每日资讯"
 TIMES = (540, 550, 570, 600)
 EXTENSIONS = {".md", ".txt", ".json", ".jsonl"}
 MARKER = re.compile(
@@ -88,6 +93,7 @@ class Report:
     part: int = 0
     total: int = 0
     legacy_ref: str = ""
+    generated_heading: bool = False
 
 
 @dataclass(frozen=True)
@@ -102,6 +108,19 @@ class Item:
     prior_anchor: "Item | None" = field(default=None, repr=False, compare=False)
     stated_time: bool = False
     prior_time: "Item | None" = field(default=None, repr=False, compare=False)
+    prior_fragments: tuple["Item", ...] = field(default=(), repr=False, compare=False)
+
+    def prior_versions(self):
+        """Earlier projections are deletion candidates only, never evidence."""
+        for item in (self, *self.prior_fragments):
+            if item is not self:
+                yield item
+            if item.prior_time:
+                yield item.prior_time
+            if item.prior_anchor:
+                yield item.prior_anchor
+                if item.prior_anchor.prior_time:
+                    yield item.prior_anchor.prior_time
 
 
 def local(ms):
@@ -285,7 +304,7 @@ def deliveries(messages, issue=None):
             for line in lines
         ):
             continue
-        title = heading[:150] if marker else "Grok Bot 每日资讯"
+        title = heading[:150] if marker else DEFAULT_TITLE
         try:
             at = report_time(title, msg.at)
         except ReadIssue:
@@ -324,7 +343,8 @@ def structured(data, stamp, ref):
         if not isinstance(raw, str) or not DATE.fullmatch(raw):
             raise ReadIssue("daily_format")
         stamp = report_time(raw, stamp)
-    title = string(data.get("title")) or "Grok Bot 每日资讯"
+    heading = string(data.get("title"))
+    title = heading or DEFAULT_TITLE
     items = data.get("items")
     if not isinstance(items, list) or not items:
         raise ReadIssue("daily_format")
@@ -358,7 +378,7 @@ def structured(data, stamp, ref):
         )
         fields.extend([date, string(row.get("url"))])
         lines.append("- " + "｜".join(x for x in fields if x))
-    return Report(ref, title[:150], clean_text("\n".join(lines)), stamp)
+    return Report(ref, title[:150], clean_text("\n".join(lines)), stamp, generated_heading=not heading)
 
 
 def parse_file(raw, path, ref, stamp, issue, *, selected=False):
@@ -380,7 +400,7 @@ def parse_file(raw, path, ref, stamp, issue, *, selected=False):
         raise ReadIssue("daily_format")
     if INJECTION.search(text):
         raise ReadIssue("sensitive")
-    title = first if MARKER.search(first) or text.startswith("# ") else path.stem
+    title = first if MARKER.search(first) or text.startswith("# ") else DEFAULT_TITLE
     at = report_time(title + " " + path.stem, stamp)
     return [Report(ref, title[:150], text, at)]
 
@@ -469,26 +489,41 @@ NUMBERED_TOPIC = re.compile(r"^\d{1,6}[.)、）]\s+\*\*(.+?)\*\*(.*)$")
 SUBPOINT = re.compile(r"^[ \t]+[-+*•]\s+(.+)$")
 
 
-def grouped_topics(lines):
+def grouped_topics(lines, *, fields=False):
     """Keep a numbered headline, nested details and source links in one evidence unit."""
-    if not lines or not MARKER.search(lines[0][:150]):
+    # Source admission happens in deliveries() and parse_file(). A selected
+    # file or an exact reply to a daily request need not repeat a magic heading.
+    if not any("**" in line for line in lines):
         return []
     topics = []
     current = None
-    for raw in lines[1:]:
+    for i, raw in enumerate(lines):
+        line = raw.strip()
+        if not line:
+            continue
         if match := NUMBERED_TOPIC.match(raw):
+            if not match[1].strip():
+                return []
             current = [(match[1] + match[2]).strip()]
             topics.append(current)
         elif current and (child := SUBPOINT.match(raw)):
-            current.append(child[1].replace("**", "").strip())
-        elif raw.strip() and START.match(raw.strip()):
+            point = child[1].replace("**", "").strip()
+            if not point or (ROLE.match(point) and ("｜" in point or "|" in point)):
+                return []
+            current.append(point)
+        elif not topics and (
+            line.startswith("#")
+            or (i == 0 and MARKER.search(line[:150]) and not START.match(line) and not ROLE.match(line))
+        ):
+            continue
+        elif START.match(line) or ROLE.match(line) or "｜" in line or "|" in line:
             # A flat or mixed digest still uses the general Markdown parser.
             return []
-        elif raw.strip():
+        else:
             current = None
     if not topics or any(len(group) < 2 for group in topics):
         return []
-    return ["｜".join(group) for group in topics]
+    return topics if fields else ["｜".join(group) for group in topics]
 
 
 def blocks(text):
@@ -532,10 +567,8 @@ _REFERENCE = re.compile(
 )
 
 
-def _item(plain, url, stamp, now, *, clocks=True):
-    original = plain
-    if not plain or len(plain) < 4 or private_text(plain) or quality.envelope(plain):
-        return None
+def labeled(plain):
+    """Use the same leading warning and role for attribution and desktop reading."""
     role = ROLE.match(plain)
     label = role[1].replace(" ", "") if role else ""
     plain = ROLE.sub("", plain).strip("｜ |")
@@ -550,6 +583,46 @@ def _item(plain, url, stamp, now, *, clocks=True):
                     label = nested[1]
                 plain = plain[pos:].strip("｜ |")
                 break
+    return label, plain
+
+
+# Apply this to a whole delivery field before forming the 360-character excerpt.
+# Do not edit the parent report, strip code examples from prose, or treat
+# technical terms / an occasional replacement character as corruption.
+_MACHINE_LINE = re.compile(
+    r"^(?:\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d(?:[.,]\d+)?(?:Z|[+-]\d\d:?\d\d)?\s+"
+    r"(?:DEBUG|INFO|WARNING|WARN|ERROR|TRACE)\b.*\w+=\S+"
+    r"|(?:\\u[0-9a-fA-F]{4}){4,}\s*$|data:[\w.+-]+/[\w.+-]+;base64,[A-Za-z0-9+/]{32,}={0,2}\s*$)"
+)
+_MOJIBAKE = re.compile(r"[ÃÂâãäåæçèé][\x80-\xbf“”‘’–—€˜™šŒ›œžŸƒ]")
+
+
+def _non_story(field):
+    if quality.agent_mail(field) or quality.work_request(field) or quality.coordination(field):
+        return True
+    value = re.sub(r"^(?:原文|正文|摘要|摘录|data)\s*[:：]\s*", "", field, count=1)
+    if _MACHINE_LINE.match(value):
+        return True
+    if value.count("\ufffd") >= 3 and value.count("\ufffd") * 12 >= len(value):
+        return True
+    if len(value) >= 8 and _MOJIBAKE.search(value):
+        hits = len(_MOJIBAKE.findall(value))
+        if hits >= 3 and hits * 6 >= len(value):
+            return True
+    if value.startswith(("{", "[")) and value.endswith(("}", "]")):
+        try:
+            return isinstance(json.loads(value), (dict, list))
+        except (ValueError, RecursionError):
+            # Ordinary bracketed headlines are not machine records.
+            return False
+    return False
+
+
+def _item(plain, url, stamp, now, *, clocks=True):
+    original = plain
+    if not plain or len(plain) < 4 or private_text(plain) or quality.envelope(plain):
+        return None
+    label, plain = labeled(plain)
     channel = next((k for k, v in CHANNEL.items() if label in v.split()), "unknown")
     fields = [x.strip() for x in re.split(r"[｜|]", plain) if x.strip()]
     facts = {}
@@ -586,7 +659,7 @@ def _item(plain, url, stamp, now, *, clocks=True):
                 channel = "unknown"
         elif value not in ("原文", "来源", "链接", "原文：", "来源：", "链接："):
             content.append(value)
-    if not content:
+    if not content or any(_non_story(field) for field in content):
         return None
     if label in REVIEW:
         content[0] = "【" + label + "】" + content[0]
@@ -609,11 +682,11 @@ def _item(plain, url, stamp, now, *, clocks=True):
     )
 
 
-def parts(text, stamp, now):
+def resolved_parts(text, stamp, now):
+    """Pair each parsed item with its untruncated block, in source order."""
     if INJECTION.search(text) or private_text(text) or instructions(text):
-        return []
-    items = []
-    for block in blocks(text):
+        return
+    for position, block in enumerate(blocks(text), 1):
         links = LINK.findall(block)
         url = public_link(links[0].rstrip(".,;")) if len(links) == 1 else ""
         stripped = LINK.sub("", block)
@@ -630,5 +703,27 @@ def parts(text, stamp, now):
             previous = re.sub(r"\[[^\]]{0,12}\]\(\)", "", previous).strip()
             if previous != plain:
                 item = replace(item, prior_anchor=_item(previous, url, stamp, now))
-        items.append(item)
-    return items
+        yield position, plain, item
+
+
+def parts(text, stamp, now):
+    return [item for _, _, item in resolved_parts(text, stamp, now)]
+
+
+def projection_parts(text, stamp, now):
+    """Only on intake, retain the old flat identities of a newly grouped story."""
+    if not isinstance(text, str) or "**" not in text:
+        return parts(text, stamp, now)
+    lines = text.splitlines()
+    if MARKER.search(lines[0][:150]) and not NUMBERED_TOPIC.match(lines[0]):
+        return parts(text, stamp, now)
+    groups = grouped_topics(lines, fields=True)
+    if not groups:
+        return parts(text, stamp, now)
+    projected = []
+    for position, _, item in resolved_parts(text, stamp, now):
+        # The old parser took each headline and indented bullet separately.
+        # Keep each field intact, including any original separators and links.
+        prior = "\n".join("- " + field for field in groups[position - 1])
+        projected.append(replace(item, prior_fragments=tuple(parts(prior, stamp, now))))
+    return projected

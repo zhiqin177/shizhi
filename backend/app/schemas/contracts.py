@@ -155,6 +155,7 @@ class Material(Model):
 
 class NewJob(Model):
     provider: Provider
+    preference_version: int | None = Field(default=None, strict=True, ge=1, le=2**53 - 1)
     categories: list[Category] = Field(default_factory=list, max_length=3)
     purpose: Literal["summary", "connection"] = "summary"
     label: str = Field(
@@ -165,7 +166,9 @@ class NewJob(Model):
     def check(self):
         if len(set(self.categories)) != len(self.categories):
             raise ValueError("duplicate categories")
-        if self.purpose == "connection" and (self.categories or self.provider == Provider.LOCAL):
+        if self.purpose == "connection" and (
+            self.categories or self.provider == Provider.LOCAL or self.preference_version is not None
+        ):
             raise ValueError("connection carries no categories")
         return self
 

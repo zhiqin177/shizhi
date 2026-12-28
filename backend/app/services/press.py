@@ -7,10 +7,13 @@ from sqlalchemy import func, select
 from app.models.insights import Article, PressLine
 from app.models.library import ProjectEvent
 from app.schemas.insights import PressItem
-from app.services import methods, news, preferences
+from app.services import daily_original, methods, news, preferences
 from app.services.research import SHANGHAI
 
 PAGE = 12
+# An old transport marker checked by phone_projection._news, never a
+# desktop label. Preserve the allowlist before projecting the mobile feed.
+_PHONE_PUBLIC = "Grok Bot 日报"
 
 
 def articles(owner, start, end, options):
@@ -88,7 +91,20 @@ def advice(row, kind):
     return method.title, method.steps[0]
 
 
-def projection(db, owner, start, end, issue, events, options, offset, *, local_review=False):
+def projection(
+    db,
+    owner,
+    start,
+    end,
+    issue,
+    events,
+    options,
+    offset,
+    *,
+    local_review=False,
+    legacy_receipts=False,
+    news_refs=None,
+):
     if issue is None:
         query = articles(owner, start, end, options)
         alerts = near(db, owner, events, end - 1, options)
@@ -102,6 +118,10 @@ def projection(db, owner, start, end, issue, events, options, offset, *, local_r
         alerts = set(db.scalars(select(PressLine.event_id).where(*filters, PressLine.kind == "near")))
     total = db.scalar(select(func.count()).select_from(query.order_by(None).subquery()))
     ids = list(db.execute(query.offset(offset).limit(PAGE)))
+    if news_refs is not None:
+        # In-process references to these exact slots only. They are never
+        # fields on a response object, including a desktop Reading.
+        news_refs.extend((key, version, end - 1) for key, version in ids)
     if not ids:
         return [], total, alerts
     # An unchanged article can outlive its original daily. A later copy
@@ -114,6 +134,13 @@ def projection(db, owner, start, end, issue, events, options, offset, *, local_r
             )
         )
     }
+    sources = {}
+    if local_review:
+        versions = dict(ids)
+        available = [
+            row for row, active in lookup.values() if active and row.version == versions[row.id]
+        ]
+        _, sources = daily_original.cited(db, owner, available, end - 1)
     items = []
     for key, version in ids:
         row, active = lookup.get(key, (None, False))
@@ -125,15 +152,22 @@ def projection(db, owner, start, end, issue, events, options, offset, *, local_r
             kind, topic = news.attribution(row)
             method, step = advice(row, kind)
             title, excerpt = news.local_copy(row, topic)
-            source = "Grok Bot 日报"
+            source = sources[key] if local_review else _PHONE_PUBLIC
             if row.reviewed and topic:
-                source += " · 本人核对"
+                # Scoped phones need the internal review flag to suppress
+                # this row. It is personal metadata on the older read wire.
+                if local_review or not legacy_receipts:
+                    source += " · 本人核对"
                 if not local_review:
                     # The pairing covers the public item, not personal review fields.
                     if topic not in news.topics(row.title + "。" + row.excerpt):
                         topic = ""
-                    title = topic or "资讯已核对"
-                    excerpt = "原摘录已更新，请在电脑查看核对结果。"
+                    if legacy_receipts:
+                        title = topic or "资讯"
+                        excerpt = "请在电脑上核对这条资讯。"
+                    else:
+                        title = topic or "资讯已核对"
+                        excerpt = "原摘录已更新，请在电脑查看核对结果。"
                     method, step = "", ""
             items.append(
                 PressItem(

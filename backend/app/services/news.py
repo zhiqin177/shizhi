@@ -265,14 +265,9 @@ def _reconcile_chunk(db, owner, entry_id, items, now):
         folded = legacy_key(item)
         key = exact_key(folded, item.title, item.excerpt)
         removals = {key, folded}
-        for previous in (
-            item.prior_anchor,
-            item.prior_time,
-            item.prior_anchor.prior_time if item.prior_anchor else None,
-        ):
-            if previous is not None:
-                old = legacy_key(previous)
-                removals.update((old, exact_key(old, previous.title, previous.excerpt)))
+        for previous in item.prior_versions():
+            old = legacy_key(previous)
+            removals.update((old, exact_key(old, previous.title, previous.excerpt)))
         keys.update(removals)
         candidates.append((item, key, folded, removals))
     blocked = set(
@@ -407,13 +402,21 @@ def reconcile(db, owner, entry, body, now):
     if "body" not in entry.edits or (
         entry.edits["body"] == entry.body and db.scalar(_delivery(owner, entry.id, entry.digest))
     ):
-        for chunk in batched(daily.parts(body, entry.published_at, now), _CHUNK):
+        for chunk in batched(daily.projection_parts(body, entry.published_at, now), _CHUNK):
             keep.update(_reconcile_chunk(db, owner, entry.id, chunk, now))
     detach(db, owner, entry.id, keep)
     return len(keep)
 
 
-def evidence(article, saved=None, db=None):
+def source_labels(db, owner, rows, at=None):
+    # Reuse the exact original check once per slice. A channel label
+    # cannot authorize a read or substitute for a missing receipt.
+    from app.services import daily_original
+
+    return daily_original.attributed(db, owner, rows, at)[1] if rows else {}
+
+
+def evidence(article, saved=None, db=None, *, source=None):
     kind, topic = attribution(article)
     title, excerpt = local_copy(article, topic)
     eligible = public_origin(article.owner_id).label("eligible")
@@ -437,11 +440,13 @@ def evidence(article, saved=None, db=None):
     )
     archived = bool(refs and not refs[0][1])
     origins = [k for k, current in refs if archived or current]
+    if origins and not archived and source is None:
+        source = source_labels(db, article.owner_id, [article])[article.id]
     return Evidence(
         archived=archived,
         id=article.id,
         version=article.version,
-        source="旧版日报 · 仅供回查" if archived else "Grok Bot 日报",
+        source="旧版日报 · 仅供回查" if archived else source or daily.DEFAULT_TITLE,
         channel=article.channel,
         kind=kind,
         topic=topic,
@@ -581,7 +586,8 @@ def group(db, owner, topic_key, offset=0):
     rows = db.execute(query.offset(offset).limit(PER_GROUP)).all()
     if not rows:
         raise AppError("not_found", "此页没有可用资料。", 404)
-    entries = [evidence(row, mark, db) for row, mark, _ in rows]
+    labels = source_labels(db, owner, [row for row, _, _ in rows])
+    entries = [evidence(row, mark, db, source=labels[row.id]) for row, mark, _ in rows]
     first = entries[0]
     gaps, suggestion, refs = (
         guidance(first.topic, entries) if not offset else ([], "请结合首屏的各类证据判断。", [])

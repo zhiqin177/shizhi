@@ -1,5 +1,6 @@
 import type { Article, Card, Project } from "@/lib/contracts";
 import { answerGap } from "@/lib/library";
+import { readableTitle } from "@/lib/readable";
 import { dueText, kindNames, labels, originNames, stamp, type View } from "@/lib/today";
 import {
   ArrowRight,
@@ -120,12 +121,17 @@ export function Entries({
         const project = projects.find((p) => c.project_ids.includes(p.id));
         const source = c.sources[0]?.source;
         return (
-          <button className="row entry-row" key={c.id} onClick={() => open(`entry:${c.id}`)}>
+          <button
+            className="row entry-row"
+            key={c.id}
+            data-entry={c.id}
+            onClick={() => open(`entry:${c.id}`)}
+          >
             <span className="badge-icon">
               <Icon size={19} weight="light" aria-hidden />
             </span>
             <span className="row-copy">
-              <strong>{c.title}</strong>
+              <strong>{readableTitle(c.title, c.missing ? "" : c.excerpt)}</strong>
               <span>
                 {labels[c.category]}
                 {source && (
@@ -163,7 +169,7 @@ export function Highlights({ items, open }: { items: Article[]; open: Open }) {
               <Icon size={17} aria-hidden />
               {method ? "方法库" : "AI 观察"} <i>·</i> {item.kind ? kindNames[item.kind] : "资料线索"}
             </span>
-            <strong>{item.title}</strong>
+            <strong>{readableTitle(item.title, item.excerpt)}</strong>
             <ArrowRight size={15} weight="light" aria-hidden />
           </button>
         );

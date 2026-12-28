@@ -14,6 +14,9 @@ import { useRead, useAction, useDirty } from "./use-work";
 import { Confirm, Heading, ReadState, Result, Workspace } from "./work";
 import { CaretRight, Pause, SlidersHorizontal, Trash, X } from "./icons";
 
+import { PersonalOptions, TopicEditor } from "./reading-settings-personal";
+import s from "./reading-settings.module.css";
+
 const transitions = {
   save: {
     title: "确认保存并启用？",
@@ -59,13 +62,16 @@ function Summary({ choices, days }: { choices: PrefInput; days: number }) {
 function Form({
   data,
   done,
+  embedded,
 }: {
   data: Choices;
+  embedded: boolean;
   done: (value: Choices, msg: string) => void;
 }) {
   const original = preferencesDraft(data);
   const [draft, edit] = useState<Draft>(original);
   const [plan, select] = useState<Operation>();
+  const [adding, add] = useState(false);
   const dirty =
     draft.days !== original.days ||
     draft.prefer !== original.prefer ||
@@ -119,6 +125,33 @@ function Form({
   }
   return (
     <>
+      {embedded && (
+        <Heading
+          title="个人偏好"
+          subtitle="只保存经你确认的主题和提醒设置。临时要求不会加入长期偏好。"
+        >
+          <button
+            type="button"
+            className="work-button"
+            disabled={dirty || action.disabled}
+            aria-haspopup="dialog"
+            onClick={() => add(true)}
+          >
+            ＋ 添加偏好
+          </button>
+        </Heading>
+      )}
+      {adding && (
+        <TopicEditor
+          data={data}
+          close={() => add(false)}
+          apply={(next) => {
+            edit(next);
+            add(false);
+            select("save");
+          }}
+        />
+      )}
       <div className="work-cols">
         <form
           className="work-panel work-stack"
@@ -295,7 +328,9 @@ function Form({
               ? "将删除这些偏好，恢复默认排序和临期范围。项目、知识库和简报会保留。"
               : plan === "pause"
                 ? "暂停后按默认顺序阅读，已有偏好留在本机，随时可恢复。"
-                : "这些设置将影响实时阅读、AI 观察和以后出刊的内容顺序与临期提示。明确搜索仍按原规则进行。"}
+                : embedded
+                  ? "确认后启用整组偏好，用于推荐和临期提示。不会更改项目期限、已发布的简报或明确搜索的排序。"
+                  : "这些设置将影响实时阅读、AI 观察和以后出刊的内容顺序与临期提示。明确搜索仍按原规则进行。"}
           </p>
           <Summary
             choices={plan === "save" && "value" in parsed ? parsed.value : data}
@@ -306,21 +341,27 @@ function Form({
     </>
   );
 }
-function Settings() {
+export function PreferenceSettings({
+  embedded = false,
+}: { embedded?: boolean } = {}) {
   const { data, error, install, reload } = useRead(
     "preferences",
     journal.preferences,
   );
   const [message, notice] = useState("");
-  if (!data) return <ReadState error={error} reload={reload} />;
-  return (
+  const content = !data ? (
+    <ReadState error={error} reload={reload} />
+  ) : (
     <>
-      <Heading
-        title="偏好与记忆"
-        subtitle="决定先读什么，随时查看、更正或清空你确认过的偏好。"
-      />
+      {!embedded && (
+        <Heading
+          title="偏好与记忆"
+          subtitle="决定先读什么，随时查看、更正或清空你确认过的偏好。"
+        />
+      )}
       <Result>{message}</Result>
       <Form
+        embedded={embedded}
         key={data.version}
         data={data}
         done={(value, msg) => {
@@ -330,11 +371,19 @@ function Settings() {
       />
     </>
   );
+  return embedded ? (
+    <section className={s.personal}>
+      {content}
+      <PersonalOptions />
+    </section>
+  ) : (
+    content
+  );
 }
 export function PreferencesPage() {
   return (
     <Workspace section="preferences">
-      <Settings />
+      <PreferenceSettings />
     </Workspace>
   );
 }

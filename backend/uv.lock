@@ -531,7 +531,7 @@ wheels = [
 
 [[package]]
 name = "shizhi-local"
-version = "2.0.0"
+version = "2.0.0+rc10"
 source = { virtual = "." }
 dependencies = [
     { name = "alembic" },

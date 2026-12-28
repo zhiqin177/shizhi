@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { client, explain, ReadError } from "@/lib/client";
 import { answerGap } from "@/lib/library";
+import { excerptText, readableTitle } from "@/lib/readable";
 import type { Article, Detail, Job, Project, Reading } from "@/lib/contracts";
 import {
   fieldNames,
@@ -15,7 +16,9 @@ import {
   type Part,
 } from "@/lib/today";
 import { ArrowRight, Clock, Quotes, ShieldCheck } from "./icons";
-import { Original, Matched } from "./matched";
+import { ArticleReader, type Sequence } from "./desktop-reader/article";
+import { Matched } from "./matched";
+import { CollectedTitle, ReportMarkdown } from "./report-markdown";
 import { Problem } from "./lists";
 import { RecordLink } from "./library-journey";
 
@@ -66,8 +69,12 @@ export function EntryInfo({
   id,
   authLost,
   term = "",
+  sequence,
+  back,
 }: {
   term?: string;
+  sequence?: Sequence;
+  back?: () => void;
   id: string;
   authLost: (reason: ReadError) => void;
 }) {
@@ -104,13 +111,39 @@ export function EntryInfo({
   const c = entry.data;
   const gap = c.missing && answerGap(c.missing);
   return (
-    <>
-      <div className="eyebrow">
-        {labels[c.category]} · {c.corrected ? "已修订" : "本机收录"}
-      </div>
-      <h3 className="sheet-title">
-        <Matched value={c.title} term={term} />
-      </h3>
+    <ArticleReader
+      label={labels[c.category] + " · " + (c.corrected ? "已修订" : "本机收录")}
+      sequence={sequence}
+      back={back}
+      heading={
+        <>
+          <h3 className="sheet-title">
+            <Matched value={readableTitle(c.title, gap ? "" : c.excerpt, term)} term={term} />
+          </h3>
+          <CollectedTitle key={c.id} title={c.title} question={c.category === "question"} term={term} />
+        </>
+      }
+      sources={
+        <>
+          <h4>出处</h4>
+          {c.sources.length ? (
+            c.sources.map((item, i) => (
+              <div key={i} className="trace">
+                <strong>{originNames[item.source]}</strong> {item.locator}
+                <small>收录于 {stamp(item.observed_at)}</small>
+              </div>
+            ))
+          ) : (
+            <p>暂缺出处信息。</p>
+          )}
+        </>
+      }
+      footer={
+        <RecordLink className="desk-cta" id={c.id}>
+          在知识库打开 <ArrowRight />
+        </RecordLink>
+      }
+    >
       {gap ? (
         <p className="notice">
           {gap.label} · {gap.note}
@@ -119,59 +152,57 @@ export function EntryInfo({
         <section className="excerpt">
           <h4>
             <Quotes weight="fill" />
-            {c.corrected ? "当前内容" : c.category === "question" ? "同轮回答" : "原文"}
+            {c.corrected
+              ? "当前内容"
+              : c.category === "question"
+                ? "同轮回答"
+                : "原文"}
           </h4>
-          <Original value={c.body || "暂无可读原文"} term={term} />
+          <ReportMarkdown
+            key={c.id}
+            text={c.body || "暂无可读原文"}
+            term={term}
+          />
         </section>
       )}
-      <h4>出处</h4>
-      {c.sources.length ? (
-        c.sources.map((item, i) => (
-          <div key={i} className="trace">
-            <strong>{originNames[item.source]}</strong> {item.locator}
-            <small>收录于 {stamp(item.observed_at)}</small>
-          </div>
-        ))
-      ) : (
-        <p>暂缺出处信息。</p>
-      )}
-      <RecordLink className="desk-cta" id={c.id}>
-        在知识库打开 <ArrowRight />
-      </RecordLink>
-    </>
+    </ArticleReader>
   );
 }
 
-export function ArticleInfo({ item }: { item: Article }) {
+export function ArticleInfo({ item, sequence }: { item: Article; sequence?: Sequence }) {
   if (item.state !== "available")
     return <p>{item.state === "withdrawn" ? "原文已撤回" : "原文已更正"}</p>;
   return (
-    <>
-      <div className="eyebrow">
-        {item.kind ? kindNames[item.kind] : "待核线索"}
-        {item.topic && " · " + item.topic}
-      </div>
-      <h3 className="sheet-title">{item.title}</h3>
-      <p className="original">{item.excerpt}</p>
+    <ArticleReader
+      label={(item.kind ? kindNames[item.kind] : "待核线索") + (item.topic ? " · " + item.topic : "")}
+      sequence={sequence}
+      heading={<h3 className="sheet-title">{readableTitle(item.title, item.excerpt)}</h3>}
+      sources={
+        <>
+          <h4>出处</h4>
+          <div className="trace">
+            <strong>{item.source || "来源待补充"}</strong>
+            <small>
+              {item.stated_date ? "原文时间" : "日报时间"}{" "}
+              {item.published_at ? stamp(item.published_at) : "未注明"}
+            </small>
+          </div>
+          <p className="quiet">
+            本机日报摘录，未联网核验原文。
+            {item.kind === "feedback" && "个别体验仅供参考。"}
+          </p>
+        </>
+      }
+    >
+      <h4 data-chapter>资讯摘录</h4>
+      <p className="original">{excerptText(item.excerpt)}</p>
       {item.method && (
         <section className="excerpt">
-          <h4>{item.method}</h4>
-          <p>{item.step}</p>
+          <h4 data-chapter>{item.method}</h4>
+          <p className="original">{item.step}</p>
         </section>
       )}
-      <h4>出处</h4>
-      <div className="trace">
-        <strong>{item.source || "来源待补充"}</strong>
-        <small>
-          {item.stated_date ? "原文时间" : "日报时间"}{" "}
-          {item.published_at ? stamp(item.published_at) : "未注明"}
-        </small>
-      </div>
-      <p className="quiet">
-        本机日报摘录，未联网核验原文。
-        {item.kind === "feedback" && "个别体验仅供参考。"}
-      </p>
-    </>
+    </ArticleReader>
   );
 }
 
@@ -307,12 +338,15 @@ export function BriefInfo({
           <section className="brief-part" key={i}>
             <h4>
               {"kind" in item && item.kind === "lead" && kindNames.lead + " · "}
-              {item.title || "未命名资料"}
+              {readableTitle(
+                item.title,
+                "missing" in item && item.missing ? "" : item.excerpt,
+              )}
             </h4>
             {"missing" in item && item.missing ? (
               <p className="notice">暂无可靠回答。</p>
             ) : (
-              <p>{item.excerpt}</p>
+              <p>{excerptText(item.excerpt)}</p>
             )}
             <small>
               {source || "来源待补充"}

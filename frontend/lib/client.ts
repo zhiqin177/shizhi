@@ -13,16 +13,16 @@ import {
 } from "./contracts";
 
 const problems: Record<string, string> = {
-  invalid_name: "请使用不含账号和地址的简短应用名。",
-  invalid_export: "请选择受支持的导出文件或资料目录。",
-  invalid_target: "所选位置与用途不符，请重新核对。",
-  already_classified: "这个应用已经归类，请在原有应用上调整。",
-  permission_required: "请先核对并允许读取指定位置。",
-  scope_exists: "该位置已设置，请重新读取现有授权。",
   profile_required: "请从应用归类设置中重新核对授权。",
   scan_enabled: "请先关闭扫描，再调整位置。",
   bad_invite: "邀请码不正确。请回到运行中的终端按回车，或重新复制本机邀请码。",
   scan_consent_required: "请先选择位置并打开扫描开关。",
+  already_classified: "这个工具已有归类或来源，请在权限管理或资料来源中核对。",
+  invalid_name: "请只填写工具名称，不要包含路径、账号或凭据。",
+  invalid_export: "请选择一份 JSON、JSONL 或 NDJSON 问答导出文件。",
+  invalid_target: "只有项目进度需要选择一个跟进中的项目。",
+  permission_required: "请先允许读取一个具体位置。",
+  scope_exists: "请先撤销原有读取范围，再选择新位置。",
   login_required: "登录已过期，请重新登录。",
   rate_limited: "尝试过多，请稍等一分钟再试。",
   invalid_input: "请检查输入的内容。",
@@ -35,7 +35,7 @@ const problems: Record<string, string> = {
   stale: "数据已变化，请重新读取。",
   stale_version: "另一处已更新这条记录，未覆盖新版本。",
   timeout: "本机服务响应较慢，请重新读取。",
-  demo_only: "虚构体验已关闭添加位置、文件导入、账号检查和模型操作。",
+  demo_only: "此操作未在虚构预览中开放，资料没有变更。",
   request_too_large: "内容过长，请缩小文件或精简正文。",
   metered_disabled: "按量调用未授权，已保留本机摘录。",
   no_selection: "未选定位置，可重新选择或手动填写完整路径。",
@@ -83,12 +83,18 @@ const problems: Record<string, string> = {
   wrong_version: "版本与原文不符，请核对原始记录。",
   wrong_role: "请核对原文链接和证据类别。",
   missing_version: "请重新打开原文，核对版本。",
+  model_not_ready: "模型暂不可用，请在模型与服务中核对偏好。",
+  check_required: "请先在模型与授权中核对账号与额度。",
+  skill_inactive: "所属类别已停用或版本已变化，请重新核对。",
+  author_busy: "待处理的预览较多，请先关闭旧预览。",
+  author_failed: "助写未能完成，未自动重发。",
   unexpected: "暂时无法读取，请稍后再试。",
 };
 export class ReadError extends Error {
   constructor(
     readonly code: string,
     readonly status = 0,
+    readonly explicitCode = false,
   ) {
     super(Object.hasOwn(problems, code) ? problems[code] : problems.unexpected);
   }
@@ -107,7 +113,7 @@ function fromStatus(status: number, value: unknown) {
   const code =
     fault && typeof fault === "object" && "code" in fault ? fault.code : "";
   if (typeof code === "string" && Object.hasOwn(problems, code))
-    return new ReadError(code, status);
+    return new ReadError(code, status, true);
   const map: Record<number, string> = {
     401: "login_required",
     403: "permission_denied",
@@ -192,7 +198,7 @@ export async function call<T>(
       code: clean.code,
       status: clean.status,
       recoverable: !clean.unauthorized,
-      version: "2.0.0",
+      version: "2.0.0+rc10",
     });
     if (events.length > 10) events.shift();
     throw clean;

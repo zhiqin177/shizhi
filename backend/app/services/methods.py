@@ -13,8 +13,10 @@ from app.models.library import Project
 from app.repositories.audit import log
 from app.repositories.owned import owned
 from app.schemas.insights import Method, MethodPage, SavedPage, SavedView
+from app.services import daily_original
 from app.services.news import active_article, evidence
 from app.services.research import normalized
+from app.tools.daily import DEFAULT_TITLE
 from app.tools.documents import private_text
 
 PAGE = 20
@@ -47,12 +49,12 @@ def score(q, method):
     return 0
 
 
-def as_method(mark, article=None, *, archived=False):
+def as_method(mark, article=None, *, archived=False, source=DEFAULT_TITLE):
     if mark.recipe and article:
         return Method(
             key=mark.target,
             terms=[mark.recipe["title"]],
-            source="旧版日报 · 本人整理，仅供回查" if archived else "Grok Bot 日报 · 本人整理",
+            source="旧版日报 · 本人整理，仅供回查" if archived else source + " · 本人整理",
             url=article.url,
             saved_version=mark.version,
             project_id=mark.project_id,
@@ -74,12 +76,17 @@ def methods(db, owner, q):
         .where(Bookmark.owner_id == owner)
         .order_by(Bookmark.updated_at.desc())
     )
-    for mark, article, active in db.execute(query):
-        if article and not active:
-            archived.add(mark.target)
-        item = as_method(mark, article, archived=not active)
-        if item:
-            available[item.key] = item
+    for batch in db.execute(query).partitions(PAGE):
+        recipes = [a for m, a, active in batch if m.recipe and a and active]
+        _, labels = daily_original.cited(db, owner, recipes)
+        for mark, article, active in batch:
+            if article and not active:
+                archived.add(mark.target)
+            item = as_method(
+                mark, article, archived=not active, source=labels.get(mark.article_id, DEFAULT_TITLE)
+            )
+            if item:
+                available[item.key] = item
     items = list(available.values())
     if q.strip():
         ranked = [(score(q, item), item) for item in items]
@@ -94,9 +101,17 @@ def methods(db, owner, q):
     return MethodPage(items=items, note=note)
 
 
-def card(db, mark, article, project):
-    doc = evidence(article, mark, db) if article else None
-    method = as_method(mark, article, archived=bool(doc and doc.archived))
+def card(db, mark, article, project, *, sources=None):
+    channels, citations = sources or daily_original.cited(
+        db, mark.owner_id, [article] if article else []
+    )
+    doc = evidence(article, mark, db, source=channels[article.id]) if article else None
+    method = as_method(
+        mark,
+        article,
+        archived=bool(doc and doc.archived),
+        source=citations.get(mark.article_id, DEFAULT_TITLE),
+    )
     if not doc and not method:
         raise AppError("not_found", "这条收藏的来源已不可用。", 404)
     return SavedView(
@@ -115,6 +130,14 @@ def card(db, mark, article, project):
     )
 
 
+def _cards(db, owner, query):
+    for batch in db.execute(query).partitions(PAGE):
+        sources = daily_original.cited(db, owner, [a for _, a, _ in batch if a])
+        for mark, article, project in batch:
+            if not mark.article_id or article:
+                yield card(db, mark, article, project, sources=sources)
+
+
 def saved(db, owner, q, project_id, offset):
     query = (
         select(Bookmark, Article, Project)
@@ -128,10 +151,7 @@ def saved(db, owner, q, project_id, offset):
         query = query.where(Bookmark.project_id == project_id)
     items = []
     count = 0
-    for mark, article, project in db.execute(query):
-        if mark.article_id and article is None:
-            continue
-        row = card(db, mark, article, project)
+    for row in _cards(db, owner, query):
         if q.strip():
             words = [row.title, row.excerpt, row.source, row.project_name or ""]
             if row.evidence:

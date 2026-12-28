@@ -24,6 +24,7 @@ from app.api.reading_index import router as reading_index_router
 from app.api.reading_notes import router as reading_notes_router
 from app.api.reading_space import router as reading_space_router
 from app.api.routes import router
+from app.api.skill_authoring import router as skill_authoring_router
 from app.api.skill_drafts import router as skill_drafts_router
 from app.api.skill_receiving import router as skill_receiving_router
 from app.api.skill_tasks import router as skill_router
@@ -33,7 +34,7 @@ from app.core.errors import AppError
 from app.core.web import HEADERS, error, handle_errors
 from app.models.library import now_ms, uid
 from app.repositories.database import database
-from app.services import discovery
+from app.services import discovery, skill_authoring
 from app.services.agent import Agent
 from app.services.desktop_entry import ENTRY_PATH
 from app.services.organizer import InformationOrganizer
@@ -53,9 +54,7 @@ def _sample_operation(method: str, path: str) -> bool:
             "/api/v1/reading/history",
             "/api/v1/reading/history/locate",
         } or bool(re.fullmatch(r"/api/v1/reading/projects/[0-9a-f]{32}/(decision|timeline)", path))
-    return method == "PUT" and bool(
-        re.fullmatch(r"/api/v1/reading/projects/[0-9a-f]{32}/intro", path)
-    )
+    return method == "PUT" and bool(re.fullmatch(r"/api/v1/reading/projects/[0-9a-f]{32}/intro", path))
 
 
 class LocalOnly(BaseHTTPMiddleware):
@@ -222,6 +221,7 @@ def create_app(
                 state.discovery_lock = threading.Lock()
                 discovery.initialize(state, OWNER)
             state.accounts = accounts or AccountMonitor()
+            skill_authoring.startup(state)
             state.agent = Agent(db, config, state.accounts, generate)
             try:
                 state.organizer = InformationOrganizer(state.agent)
@@ -244,7 +244,7 @@ def create_app(
 
     instance = FastAPI(
         title="拾知",
-        version="2.0.0",
+        version="2.0.0+rc10",
         lifespan=lifespan,
         docs_url=None,
         redoc_url=None,
@@ -265,6 +265,7 @@ def create_app(
     instance.include_router(topic_review_router)
     instance.include_router(brief_router)
     instance.include_router(insights_router)
+    instance.include_router(skill_authoring_router)
     instance.include_router(skill_drafts_router)
     instance.include_router(skill_router)
     instance.include_router(model_choices_router)

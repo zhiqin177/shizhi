@@ -14,7 +14,7 @@ from app.repositories.audit import log
 from app.repositories.owned import owned, writing
 from app.schemas.collection import parse_plan
 from app.schemas.library import Counts
-from app.services import briefs, library, projects, sources
+from app.services import app_profiles, briefs, library, projects, sources
 from app.services.collection import reserve_slot
 from app.services.ingest_resume import FolderRetries
 from app.services.research import digest, pair
@@ -47,7 +47,9 @@ RESEARCH_PAGE = 2000
 # v3 preserves literal Unicode separators in JSONL and rejects unfinished text blocks.
 # v4 groups conflicting prompts in one request, changing subsequent question offsets.
 # v5 groups message IDs without a request. Conflicts can shrink a group and dated revisions grow it.
-RESEARCH_CURSOR_VERSION = 5
+# v6 skips coordination and agent mail. Only finish an in-flight v5 cursor
+# with its original parser, never reinterpret its offset in the shorter list.
+RESEARCH_CURSOR_VERSION = 6
 
 
 def restore_slot(task, source):
@@ -64,7 +66,12 @@ def restore_slot(task, source):
 def require_active(db, owner, job):
     task = owned(db, SyncRun, owner, job)
     source = owned(db, Source, owner, task.source_id)
-    if task.state not in sources.ACTIVE or not source.enabled or source.version != task.source_version:
+    if (
+        task.state not in sources.ACTIVE
+        or not source.enabled
+        or source.version != task.source_version
+        or not app_profiles.current_grant(db, source)
+    ):
         raise ReadIssue("paused")
     if source.project_id and owned(db, Project, owner, source.project_id).state != "active":
         raise ReadIssue("paused")
@@ -176,13 +183,15 @@ class Collector:
     def research_pages(self, source, key, sig, messages, kind, filename=""):
         cursor = source.checkpoint.get(key)
         resume = 0
+        parser_version = RESEARCH_CURSOR_VERSION
         if (
             isinstance(cursor, dict)
-            and cursor.get("qa") == RESEARCH_CURSOR_VERSION
+            and cursor.get("qa") in (5, RESEARCH_CURSOR_VERSION)
             and cursor.get("signature") == sig
             and cursor.get("grant") == source.version
         ):
             resume = cursor["next"]
+            parser_version = cursor["qa"]
             if resume and "unknown_pair" in source.checkpoint.get("gaps", {}).get(key, ()):
                 self.issue("unknown_pair")
 
@@ -201,7 +210,9 @@ class Collector:
         basis = messages.basis if stream else 0
         for rows in messages.pages if stream else (messages,):
             self.active(force=True)
-            found, filtered, unmatched = pair(rows, kind, state=context, issue=self.issue)
+            found, filtered, unmatched = pair(
+                rows, kind, state=context, issue=self.issue, legacy_cursor=parser_version == 5
+            )
             self.stats.filtered += filtered
             if unmatched:
                 self.issue("unknown_pair")
@@ -210,7 +221,7 @@ class Collector:
                 self.active(force=True)
                 page = found[i : i + RESEARCH_PAGE]
                 mark = {
-                    "qa": RESEARCH_CURSOR_VERSION,
+                    "qa": parser_version,
                     "signature": sig,
                     "grant": source.version,
                     "next": position + i + len(page),
@@ -236,7 +247,13 @@ class Collector:
         final = {"reviewed": sig} if "incomplete" in self.gaps else sig
         if basis:
             final = {"reviewed": sig, "basis": basis}
-        self.commit_page(key, final, lambda db, grant: [])
+
+        def finish(db, grant):
+            if stream and messages.folders and grant.kind in ("orca_export", "grok_export"):
+                projects.inventory_candidates(db, grant, messages.folders)
+            return []
+
+        self.commit_page(key, final, finish)
         self.gaps.clear()
 
     def chats(self, source, path):
@@ -597,7 +614,11 @@ class Scheduler:
     def prepare(self, db, owner, key, version, *, automatic=False):
         """Reserve the job inside the transaction that granted access."""
         source = owned(db, Source, owner, key, version)
-        if not source.enabled or (automatic and not source.automatic):
+        if (
+            not source.enabled
+            or (automatic and not source.automatic)
+            or not app_profiles.current_grant(db, source)
+        ):
             raise AppError("paused", MESSAGES["paused"], 409)
         sources.check_project(db, owner, source.project_id)
         if db.scalar(

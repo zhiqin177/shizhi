@@ -1,3 +1,4 @@
+import { useDeskQuery } from "./desk-navigation";
 import { useEffect, useState } from "react";
 import { Modal } from "./dialog";
 import { Find } from "./find";
@@ -16,12 +17,8 @@ export function useLaunchAction(
   action: "new" | "source" | "import",
   enabled = true,
 ) {
-  const [requested] = useState(
-    () =>
-      enabled &&
-      typeof window !== "undefined" &&
-      new URLSearchParams(location.search).get("action") === action,
-  );
+  const params = useDeskQuery();
+  const [requested] = useState(enabled && params.get("action") === action);
   useEffect(() => {
     if (!requested) return;
     const url = new URL(location.href);

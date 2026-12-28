@@ -1,67 +1,245 @@
-import { describe, it, expect } from "vitest";
-import { allowed } from "@/lib/gateway";
-import { bodyLimit } from "@/lib/management";
-const id = "a".repeat(32);
-function ok(method: string, url: string) {
-  const [path, query] = url.split("?");
-  return allowed("/api/v1/" + path, method, new URLSearchParams(query));
+// @vitest-environment node
+import { once } from "node:events";
+import { createServer } from "node:http";
+import { describe, expect, it } from "vitest";
+import { allowed, gateway } from "@/lib/gateway";
+import { bodyLimit, deadline } from "@/lib/management";
+
+const id = "ac".repeat(16);
+const root = "/api/v1/";
+const sessions = "reading/space/sessions/";
+const project = "reading/projects/" + id;
+const resources = {
+  GET: [
+    sessions + "current",
+    sessions + "topics",
+    "reading/space/permissions",
+    "reading/space/settings",
+    "reading/projects",
+    "reading/notes",
+    "settings/skills",
+    "settings/models",
+  ],
+  POST: [
+    sessions + "input",
+    sessions + "open",
+    "reading/feed",
+    "reading/feed/detail",
+    "reading/feed/days",
+    "reading/pins",
+    "reading/history",
+    "reading/history/locate",
+    "reading/notes",
+    "reading/space/settings/preview",
+    "reading/space/settings/reset",
+    "library/ask",
+    "library/ask/reference",
+    project + "/timeline",
+    project + "/decision",
+    "settings/skills",
+    "settings/skills/" + id + "/preview",
+    "settings/skills/assist",
+  ],
+  PUT: [
+    "reading/space/settings",
+    "reading/places/by-entry/" + id,
+    "reading/history",
+    "reading/notes/" + id,
+    project + "/intro",
+    "settings/skills/" + id,
+    "settings/skills/" + id + "/enabled",
+    "skills/model-evaluation",
+    "settings/models/text",
+    "settings/models/retrieval",
+    "settings/models/rerank",
+    "settings/models/vision",
+  ],
+  DELETE: [
+    "reading/notes/" + id,
+    "reading/history/" + id,
+    "settings/skills/" + id,
+  ],
+};
+function route(method: string, name: string, query = "", prefix = "desk/") {
+  return allowed(root + prefix + name, method, new URLSearchParams(query));
 }
-describe("desktop reader limits", () => {
-  it("preserves each exact path and method", () => {
-    for (const name of [
-      "reading/feed",
-      "reading/feed/detail",
-      "reading/feed/days",
-      "reading/space/sessions/input",
-      "library/ask",
-      "library/ask/reference",
-      "reading/projects/" + id + "/timeline",
-      "reading/projects/" + id + "/decision",
-      "collection/preview",
-    ]) {
-      expect(ok("POST", "desk/" + name), name).toBe(true);
-      expect(ok("POST", name)).toBe(false);
-      expect(ok("POST", "desk/" + name + "?q=x")).toBe(false);
-      expect(ok("DELETE", "desk/" + name)).toBe(false);
+
+describe("continuous reading stays inside the authenticated desktop", () => {
+  for (const [verb, paths] of Object.entries(resources)) {
+    it.each(paths)(
+      "allows only the exact route for " + verb + " %s",
+      (path) => {
+        expect(route(verb, path)).toBe(true);
+        for (const prefix of ["", "journal/", "phone/"])
+          expect(route(verb, path, "", prefix)).toBe(false);
+        expect(route(verb, path + "/")).toBe(false);
+        expect(route(verb, path, "force=1")).toBe(false);
+        expect(route("PATCH", path)).toBe(false);
+        if (verb !== "GET")
+          expect(route(verb, path, "offset=0&limit=12")).toBe(false);
+      },
+    );
+  }
+  it.each([
+    sessions + "current",
+    sessions + "topics",
+    "reading/notes",
+    "settings/skills",
+  ])("checks pagination, including older answers on %s", (path) => {
+    for (const q of [
+      "offset=20&limit=20",
+      "offset=0&limit=12",
+      "limit=50&offset=1000000",
+    ])
+      expect(route("GET", path, q), q).toBe(true);
+    for (const q of [
+      "offset=-1",
+      "offset=1000001",
+      "offset=01",
+      "offset=0&offset=20",
+      "limit=10&limit=10",
+      "offset=0&limit=0",
+      "limit=51",
+      "limit=1.0",
+      "limit=+1",
+      "q=x",
+      "version=1",
+      "limit=20&unknown=1",
+    ])
+      expect(route("GET", path, q), q).toBe(false);
+  });
+  it.each(["reading/notes/", "reading/pins/"])(
+    "requires a single revision for %s",
+    (path) => {
+      expect(route("GET", path + id, "version=1")).toBe(true);
+      for (const q of [
+        "",
+        "version=0",
+        "version=-1",
+        "version=1&version=2",
+        "version=1&offset=0",
+      ])
+        expect(route("GET", path + id, q), q).toBe(false);
+      expect(route("GET", path + id.toUpperCase(), "version=1")).toBe(false);
+    },
+  );
+  it.each([
+    ["GET", "reading/feed"],
+    ["GET", "reading/feed%2Fdetail"],
+    ["GET", sessions + "input"],
+    ["GET", sessions + "current", "next=https://example.org"],
+    ["POST", sessions + "current"],
+    ["POST", "reading/feed/detail/other"],
+    ["POST", "reading/pins/" + id + "/translation"],
+    ["POST", "reading/pins/" + id + "/figures"],
+    ["POST", "reading/projects/" + id.toUpperCase() + "/timeline"],
+    ["POST", "reading/projects/" + id.slice(1) + "/decision"],
+    ["POST", "reading/projects/" + id + "/decision/force"],
+    ["POST", "library/ask/review"],
+    ["POST", "settings/skills/" + id + "/queue"],
+    ["POST", "skill-tasks"],
+    ["POST", "workspace/ask"],
+    ["PUT", "reading/space/permissions"],
+    ["PUT", "discovery/profiles/" + id + "/permission"],
+    ["PUT", "phones/" + id + "/scope"],
+    ["PUT", "settings/models/custom"],
+    ["PUT", "skills/other"],
+    ["DELETE", "reading/projects/" + id],
+    ["constructor", "reading/space/settings"],
+  ])("does not add %s %s", (verb: string, path: string, query?: string) => {
+    expect(route(verb, path, query)).toBe(false);
+  });
+  it("does not widen existing limits", () => {
+    expect(bodyLimit(sessions + "input", "POST")).toBe(8192);
+    expect(deadline(sessions + "input")).toBe(9000);
+  });
+});
+
+describe("desk proxy with a temporary loopback responder", () => {
+  it("preserves 401/409 and strips unrelated credentials and forward headers", async () => {
+    const seen: object[] = [];
+    const server = createServer((req, res) => {
+      seen.push({
+        url: req.url,
+        cookie: req.headers.cookie,
+        auth: req.headers.authorization,
+        forwarded: req.headers["x-forwarded-host"],
+        action: req.headers["x-shizhi-action"],
+      });
+      req.resume();
+      res.writeHead(req.method === "GET" ? 401 : 409, {
+        "Content-Type": "application/json",
+      });
+      res.end(
+        JSON.stringify({ error: { code: "stale", message: "请重新读取。" } }),
+      );
+    }).listen(0, "127.0.0.1");
+    try {
+      await once(server, "listening");
+      const address = server.address();
+      if (!address || typeof address === "string")
+        throw new Error("未创建隔离接口");
+      const dest = {
+        demo: true,
+        port: "1",
+        base: "http://127.0.0.1:" + address.port,
+      };
+      const host = "127.0.0.1:1";
+      const origin = "http://" + host;
+      const headers = {
+        host,
+        origin,
+        cookie: "shizhi_demo=test-sample; shizhi_session=test-other",
+        authorization: "test-only",
+        "x-forwarded-host": "example.org",
+      };
+      const url = origin + root + "desk/" + sessions;
+      const query = "current?offset=20&limit=20";
+      const response = await gateway(
+        new Request(url + query, { headers }),
+        dest,
+      );
+      expect(response.status).toBe(401);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      const send = (extra: Record<string, string>) =>
+        gateway(
+          new Request(url + "input", {
+            method: "POST",
+            headers: {
+              ...headers,
+              "x-shizhi-action": "1",
+              "content-type": "application/json",
+              "content-length": "2",
+              ...extra,
+            },
+            body: "{}",
+          }),
+          dest,
+        );
+      expect((await send({ origin: "https://example.org" })).status).toBe(403);
+      expect((await send({ "sec-fetch-site": "cross-site" })).status).toBe(403);
+      expect((await send({ "x-shizhi-action": "0" })).status).toBe(403);
+      expect((await send({ "content-length": "8193" })).status).toBe(413);
+      expect((await send({})).status).toBe(409);
+      expect(seen).toStrictEqual([
+        {
+          url: root + sessions + query,
+          cookie: "shizhi_demo=test-sample",
+          auth: undefined,
+          forwarded: undefined,
+          action: undefined,
+        },
+        {
+          url: root + sessions + "input",
+          cookie: "shizhi_demo=test-sample",
+          auth: undefined,
+          forwarded: undefined,
+          action: "1",
+        },
+      ]);
+    } finally {
+      server.close();
+      await once(server, "close");
     }
-    for (const p of [
-      "reading/notes?limit=20&offset=0",
-      "reading/notes/" + id + "?version=2",
-      "reading/space/sessions/current",
-      "reading/projects",
-      "reading/space/permissions",
-      "settings/skills",
-      "settings/models",
-    ])
-      expect(ok("GET", "desk/" + p), p).toBe(true);
-  });
-  it("limits the new view to defined operations", () => {
-    for (const [m, n] of [
-      ["GET", "reading/notes?limit=0"],
-      ["GET", "reading/notes?limit=3&limit=5"],
-      ["GET", "reading/notes?other=3"],
-      ["GET", "reading/notes/" + id + "?version=1&offset=0"],
-      ["GET", "settings/models?name=x"],
-      ["POST", "reading/feed/days/x"],
-      ["PUT", "settings/models/custom"],
-      ["POST", "library/ask/review"],
-      ["POST", "reading/space/sessions"],
-      ["POST", "skill-tasks"],
-      ["GET", "reading/pins/" + id],
-      ["PUT", "reading/history/" + id],
-      ["DELETE", "reading/projects/" + id],
-      ["PUT", "skills/test"],
-    ])
-      expect(ok(m, "desk/" + n), n).toBe(false);
-  });
-  it("uses the full fixed timetable size only on applicable routes", () => {
-    expect(bodyLimit("collection/preview", "POST")).toBe(65536);
-    expect(bodyLimit("discovery/profiles/" + id + "/schedule", "PUT")).toBe(
-      65536,
-    );
-    expect(bodyLimit("discovery/profiles/" + id + "/permission", "PUT")).toBe(
-      8192,
-    );
-    expect(bodyLimit("reading/space/sessions/input", "POST")).toBe(8192);
   });
 });

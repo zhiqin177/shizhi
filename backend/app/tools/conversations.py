@@ -18,7 +18,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from app.services.research import Message, digest, timestamp, usable_answer
-from app.tools.documents import ReadIssue, direct_files, private_text, read_bytes, text_bytes
+from app.tools.documents import ReadIssue, direct_files, read_bytes, text_bytes
+from app.tools.project_inventory import project_folders
 
 ORCA_INDEX = "Orca/ai-vault/session-search.sqlite"
 GROK_CACHE = "Grok Bot/sand-client-persistence"
@@ -411,14 +412,6 @@ def _events(numbered, namespace, fallback, issue, native_daily, basis=0, cuts=()
         seq = row.get("seq", n)
         if not isinstance(seq, int) or isinstance(seq, bool):
             seq = n
-        hint = row.get("project_hint", "")
-        if (
-            not isinstance(hint, str)
-            or private_text(hint)
-            or len(hint) > 100
-            or any(c in hint for c in "\r\n\t")
-        ):
-            hint = ""
         complete = (
             bool(text)
             and not _unfinished(row, native_daily=native_daily)
@@ -437,7 +430,6 @@ def _events(numbered, namespace, fallback, issue, native_daily, basis=0, cuts=()
                 seq,
                 str(request),
                 complete,
-                hint.strip(),
                 fallback_at=0 if when else fallback,
                 anonymous=anonymous,
                 legacy_first=digest(None, role, text, 0) if anonymous and basis == 0 else "",
@@ -471,6 +463,7 @@ class ResearchPages:
     pages: Iterable[list[Message]]
     # Old anonymous prompt IDs counted from the start of the former tail.
     basis: int = 0
+    folders: tuple[str, ...] = ()
 
 
 def _export_pages(rows, namespace, fallback, issue, active, basis, cuts=()):
@@ -578,12 +571,23 @@ def _export_pages(rows, namespace, fallback, issue, active, basis, cuts=()):
 
 
 def parse_export(
-    data, path, origin, namespace, stamp, issue, *, native_daily=False, research_active=None, basis=0
+    data,
+    path,
+    origin,
+    namespace,
+    stamp,
+    issue,
+    *,
+    native_daily=False,
+    research_active=None,
+    basis=0,
+    with_inventory=False,
 ):
     try:
         text = text_bytes(data)
         # Compact positions, not copies of the text or whole messages.
         cuts = array("I")
+        folders = ()
         if path.suffix.lower() == ".jsonl":
             rows = []
             gap = False
@@ -607,6 +611,8 @@ def parse_export(
         else:
             doc = json.loads(text)
             if isinstance(doc, dict):
+                if with_inventory and research_active and not native_daily:
+                    folders = project_folders(doc.get("project_inventory"))
                 data = doc.get("value", doc)
                 rows = data.get("entries", data.get("messages")) if isinstance(data, dict) else None
             else:
@@ -617,11 +623,14 @@ def parse_export(
             if basis is None:
                 basis = max(0, len(rows) - EXPORT_PAGE_ROWS)
             return ResearchPages(
-                _export_pages(rows, namespace, stamp, issue, research_active, basis, cuts), basis
+                _export_pages(rows, namespace, stamp, issue, research_active, basis, cuts),
+                basis,
+                folders,
             )
-        return extract_messages(
+        messages = extract_messages(
             rows, namespace, origin, stamp, issue, native_daily=native_daily, cuts=cuts
         )
+        return ResearchPages((messages,), folders=folders) if folders else messages
     except (ValueError, TypeError, RecursionError):
         raise ReadIssue("invalid_text") from None
 
@@ -692,6 +701,7 @@ def chat_batches(kind, path, checkpoint, issue, active, *, require_message_time=
                     native_daily=kind == "grok" and require_message_time,
                     research_active=None if require_message_time else active,
                     basis=basis,
+                    with_inventory=kind in ("orca_export", "grok_export"),
                 ),
             )
         except ReadIssue as exc:

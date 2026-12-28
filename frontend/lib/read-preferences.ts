@@ -97,11 +97,17 @@ export const catalog = z.object({
   total: z.number(),
   offset: z.number(),
   assistant_available: z.boolean(),
+  model_authoring: z
+    .strictObject({
+      state: z.enum(["ready", "off", "stale", "check", "blocked"]),
+      message: text.trim().min(1).max(160),
+    })
+    .nullish(),
 });
 export const proposal = z.object({
-  source: z.literal("template"),
-  draft,
-  notice: text,
+  source: z.enum(["template", "assistant"]),
+  draft: draft.strict(),
+  notice: text.trim().min(1).max(200),
   saved: z.literal(false),
   sent: z.literal(false),
 });
