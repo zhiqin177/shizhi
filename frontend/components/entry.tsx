@@ -1,5 +1,6 @@
 "use client";
 
+import { libraryReading } from "@/lib/reading-navigation";
 import { useRef, useState } from "react";
 import { NewsReceipt } from "./news-receipt";
 import { RecordReader } from "./desktop-reader/catalogue";
@@ -174,7 +175,7 @@ export function RecordView({ id }: { id: string }) {
       <>
         <Heading title="已从知识库移除" />
         <p>原工具和本机文件保持不变。相同资料不会因下次同步重新导回。</p>
-        <Link prefetch={false} className="desk-cta" href="/library">
+        <Link prefetch={false} className="desk-cta" href={libraryReading}>
           返回知识库 <CaretRight />
         </Link>
       </>
@@ -363,7 +364,7 @@ export function RecordView({ id }: { id: string }) {
                 关联项目
               </button>
             ) : (
-              <Link prefetch={false} className="desk-cta" href="/projects">
+              <Link prefetch={false} className="desk-cta" href="/projects?manage=1">
                 管理项目 <CaretRight />
               </Link>
             )}

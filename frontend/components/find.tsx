@@ -1,3 +1,4 @@
+import { libraryManagement } from "@/lib/reading-navigation";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { client } from "@/lib/client";
@@ -314,7 +315,7 @@ export function Find({
         <Link
           prefetch={false}
           className="text-link"
-          href="/library"
+          href={libraryManagement}
           onNavigate={(e) => {
             if (onApply) {
               e.preventDefault();

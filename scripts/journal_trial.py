@@ -1,16 +1,24 @@
 """Time-bounded formal phone trial. Forward the isolated formal reader only."""
 
 import argparse
+import sys
 import tempfile
 import time
 from pathlib import Path
 
+# Resolve the sibling backend even when this is the first script imported.
+_BACKEND = str(Path(__file__).resolve().parents[1] / "backend")
+if _BACKEND not in sys.path:
+    sys.path.insert(0, _BACKEND)
+
+from app.core.errors import AppError
 from demo_journal import application, prepare
 from desk_host import ensure_build, web_server
 from phone_trial import Trial, local_desktop, progress
 from playwright.sync_api import Error as BrowserError
 from playwright.sync_api import sync_playwright
 from relay import stop
+from sqlalchemy.exc import SQLAlchemyError
 
 CHROME = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 
@@ -39,7 +47,10 @@ def accompany(app, config, url, trial):
         page.goto(url + "/devices")
         page.get_by_text("生成配对二维码", exact=True).wait_for(timeout=10000)
         page.bring_to_front()
-        print("独立虚构体验已打开。请在电脑点「生成配对二维码」。关闭窗口立即停止。", flush=True)
+        print(
+            "独立虚构体验已打开。请在电脑点「生成配对二维码」。关闭窗口立即停止。",
+            flush=True,
+        )
         old = None
         start = progress(app)
         while trial.process.poll() is None and time.time() < trial.deadline - 5:
@@ -50,7 +61,11 @@ def accompany(app, config, url, trial):
                 raise RuntimeError("体验中出现意外的采集、出刊或模型任务。")
             if current != old:
                 old = current
-                print("期次、同步、模型任务、待配对、已配对、已撤销、待核对", current, flush=True)
+                print(
+                    "期次、同步、模型任务、待配对、已配对、已撤销、待核对",
+                    current,
+                    flush=True,
+                )
             page.wait_for_timeout(900)
 
 
@@ -79,7 +94,9 @@ def run(*, pinggy_only=False):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--confirmed-fiction-only", action="store_true")
-    parser.add_argument("--pinggy-only", action="store_true", help="仅限已获本轮授权的免费 Pinggy")
+    parser.add_argument(
+        "--pinggy-only", action="store_true", help="仅限已获本轮授权的免费 Pinggy"
+    )
     flags = parser.parse_args()
     if not flags.confirmed_fiction_only:
         print("需要本轮临时中继授权。本次未联网。")
@@ -88,7 +105,7 @@ def main():
         return run(pinggy_only=flags.pinggy_only)
     except KeyboardInterrupt:
         return 0
-    except Exception:
+    except (AppError, BrowserError, OSError, RuntimeError, SQLAlchemyError, ValueError):
         print("无法完成隔离体验，已停止。")
         return 1
     finally:

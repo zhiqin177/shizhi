@@ -5,18 +5,23 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
+# Resolve the sibling backend even when this is the first script imported.
+_BACKEND = str(Path(__file__).resolve().parents[1] / "backend")
+if _BACKEND not in sys.path:
+    sys.path.insert(0, _BACKEND)
+
+from app.core.config import Config, Paths
+from app.main import create_app
 from check_operations_ui import DeskProbe, button, source_state
 from check_today_ui import VIEWPORTS, browser_for, check, snapshot
 from demo_journal import AT, application, prepare
 from desk_host import FRONTEND, api_server, ensure_build, web_server
 from playwright.sync_api import expect
-
-from app.core.config import Config, Paths
-from app.main import create_app
 
 EVIDENCE = FRONTEND.parent / "docs/evidence/阶段3-3"
 
@@ -26,7 +31,9 @@ class JournalProbe(DeskProbe):
     def group(url):
         path = urlsplit(url).path
         if path.startswith("/api/v1/journal/"):
-            return re.sub(r"[a-f0-9]{32}", "{id}", path.removeprefix("/api/v1/journal/"))
+            return re.sub(
+                r"[a-f0-9]{32}", "{id}", path.removeprefix("/api/v1/journal/")
+            )
         return DeskProbe.group(url)
 
     def shot(self, name):
@@ -76,11 +83,18 @@ class Mobile(JournalProbe):
         req = route.request
         path = urlsplit(req.url).path
         if req.method == "POST":
-            if path not in ("/api/v1/reading", "/api/v1/pair") or req.headers.get("cookie"):
+            if path not in ("/api/v1/reading", "/api/v1/pair") or req.headers.get(
+                "cookie"
+            ):
                 self.errors.append("手机页面请求了未授权的功能")
                 route.abort()
                 return
-        elif path not in ("/", "/assets/reader.js", "/assets/reader.css", "/favicon.ico"):
+        elif path not in (
+            "/",
+            "/assets/reader.js",
+            "/assets/reader.css",
+            "/favicon.ico",
+        ):
             self.errors.append("手机页面引入了额外资源")
             route.abort()
             return
@@ -99,12 +113,18 @@ def confirm_noon(pr, widths):
     for item in clips:
         card = pr.page.locator(".edition-story").filter(has_text=item["text"])
         expect(card).to_have_count(1)
-        check(card.locator(":scope > p").text_content() == item["text"], "有一条午报摘录不符")
+        check(
+            card.locator(":scope > p").text_content() == item["text"],
+            "有一条午报摘录不符",
+        )
         source = card.get_by_role("button")
         pr.activate(source)
         expect(pr.dialog).to_contain_text("Grok Bot 日报")
         expect(pr.dialog).to_contain_text("09:00")
-        check(pr.dialog.locator(".edition-quote").text_content() == item["text"], "引用错位")
+        check(
+            pr.dialog.locator(".edition-quote").text_content() == item["text"],
+            "引用错位",
+        )
         if item["ref"] == "N2":
             platform = "手机" if isinstance(pr, Mobile) else "电脑"
             pr.inspect(platform + "午报评测出处", widths)
@@ -144,7 +164,11 @@ def read_tour(pr, widths):
     pr.contains(".edition-actions", "12 月 27 日")
     pr.contains(".edition-body", "迟到收录")
     pr.inspect("电脑晚报", widths)
-    source = p.locator(".edition-story").filter(has_text="录音环境补充说明").get_by_role("button")
+    source = (
+        p.locator(".edition-story")
+        .filter(has_text="录音环境补充说明")
+        .get_by_role("button")
+    )
     source.focus()
     source.press("Enter")
     expect(pr.dialog).to_contain_text("11:42")
@@ -207,6 +231,7 @@ def scan_rendered_code(desk, code, expected, widths):
             timeout=70,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            check=False,  # Validate the exit status with the result below.
         )
         check(result.returncode == 0, f"{width} px 的本机预览二维码未通过系统解码核对")
     desk.resize(1440)
@@ -252,7 +277,8 @@ def pair(desk, mobile, widths, *, capture=True):
     button(p, "撤销").first.wait_for()
     phone.locator(".phone-cover").wait_for(timeout=12000)
     check(
-        digits not in phone.locator("body").inner_text() and not phone.locator(".phone-digits").count(),
+        digits not in phone.locator("body").inner_text()
+        and not phone.locator(".phone-digits").count(),
         "核对数字未清空",
     )
     check(not mobile.context.cookies(), "手机获得电脑会话")
@@ -266,7 +292,9 @@ def phone_tour(pr, mobile, widths, app):
     before = snapshot(app), source_state(app)
     pair(pr, mobile, widths)
     check(
-        pr.log.count(("POST", "phones/code")) == pr.log.count(("POST", "phones/confirm")) == 1,
+        pr.log.count(("POST", "phones/code"))
+        == pr.log.count(("POST", "phones/confirm"))
+        == 1,
         "配对重复提交",
     )
     print("扫码对应的浏览器入口、双向核对、重复点击通过。", flush=True)
@@ -279,7 +307,11 @@ def phone_tour(pr, mobile, widths, app):
     mobile.contains(".edition-title", "拾知晚报")
     mobile.contains(".edition-body", "迟到收录")
     mobile.inspect("手机晚报", widths)
-    src = phone.locator(".edition-story").filter(has_text="录音环境补充说明").get_by_role("button")
+    src = (
+        phone.locator(".edition-story")
+        .filter(has_text="录音环境补充说明")
+        .get_by_role("button")
+    )
     mobile.activate(src)
     expect(mobile.dialog).to_contain_text("12:12")
     mobile.inspect("手机研究摘录", widths)
@@ -336,7 +368,10 @@ def phone_tour(pr, mobile, widths, app):
     if button(phone, "刷新").count():
         mobile.activate(button(phone, "刷新"))
     phone.get_by_text("配对已失效或被撤销").wait_for()
-    check(not phone.locator(".edition-actions,.phone-cover,.phone-digits").count(), "撤销后未清屏")
+    check(
+        not phone.locator(".edition-actions,.phone-cover,.phone-digits").count(),
+        "撤销后未清屏",
+    )
     mobile.fail_as_expected("POST", "reading", 401)
     mobile.verify()
     mobile.inspect("手机已失效", widths)
@@ -369,7 +404,10 @@ def cancel_tour(desk, mobile, widths):
     expect(button(p, "确认配对")).to_be_disabled()
     desk.inspect("电脑核对未通过", widths)
     expect(phone.locator(".phone-digits")).to_be_visible()
-    check(not phone.locator(".phone-cover,.edition-body").count(), "未核对成功就看到了简报")
+    check(
+        not phone.locator(".phone-cover,.edition-body").count(),
+        "未核对成功就看到了简报",
+    )
     desk.activate(button(p, "取消本次配对"))
     desk.contains(".work-note", "已取消")
     phone.get_by_text("配对已失效或被撤销").wait_for()
@@ -468,7 +506,9 @@ def item_tour(pr, widths):
     pr.activate(button(p, "复制模板"))
     check(p.evaluate("window.hasCopy"), "模板和复制内容不同")
     expect(button(p, "已复制")).to_be_visible()
-    p.evaluate("()=>{navigator.clipboard.writeText=async()=>{throw new Error('no clipboard')}}")
+    p.evaluate(
+        "()=>{navigator.clipboard.writeText=async()=>{throw new Error('no clipboard')}}"
+    )
     pr.activate(button(p, "已复制"))
     pr.contains(".method-body", "已选中模板")
     check(
@@ -549,10 +589,15 @@ def preference_tour(pr, widths):
     expect(p.locator(".journal-index")).not_to_contain_text("按偏好排序")
     pr.visit("/briefs?live=1")
     pr.contains(".edition-actions", "12 月 27 日")
-    check(p.locator(".edition-actions .press-near").count() == 1, "实时临期范围没有应用")
+    check(
+        p.locator(".edition-actions .press-near").count() == 1, "实时临期范围没有应用"
+    )
     pr.activate(p.locator(".edition-tabs a").filter(has_text="晚报"))
     pr.contains(".edition-title", "拾知晚报")
-    check(p.locator(".edition-actions .press-near").count() == 2, "已出刊内容受偏好修改影响")
+    check(
+        p.locator(".edition-actions .press-near").count() == 2,
+        "已出刊内容受偏好修改影响",
+    )
     pr.visit("/preferences")
     for title, confirm, check_word in [
         ("暂停使用", "确认暂停", "已暂停"),
@@ -607,7 +652,9 @@ def edit_tour(pr, widths):
 def check_reader_build():
     folder = FRONTEND / ".next/reader"
     files = {f.relative_to(folder).as_posix() for f in folder.rglob("*") if f.is_file()}
-    check(files == {"index.html", "assets/reader.js", "assets/reader.css"}, "阅读产物有误")
+    check(
+        files == {"index.html", "assets/reader.js", "assets/reader.css"}, "阅读产物有误"
+    )
     content = (folder / "assets/reader.js").read_text()
     forbidden = (
         "本机邀请码",
@@ -629,7 +676,11 @@ def empty_tour(browser, root, options, widths):
     app = create_app(config.paths, legacy_ui=False, clock=lambda: AT)
     with api_server(app) as api, web_server(api, demo=False) as (url, _):
         desk = JournalProbe(
-            browser, url, capture=options.evidence, audit=options.audit, touch=options.touch
+            browser,
+            url,
+            capture=options.evidence,
+            audit=options.audit,
+            touch=options.touch,
         )
         p = desk.login(config)
         before = snapshot(app), source_state(app)
@@ -646,16 +697,24 @@ def empty_tour(browser, root, options, widths):
             expect(p.locator(".work-main")).not_to_contain_text("语音笔记")
             desk.inspect(key, widths)
         check(before == (snapshot(app), source_state(app)), "只读空库产生了业务写入")
-        check(all(method == "GET" for method, name in desk.log if name != "session"), "空库发生写入")
+        check(
+            all(method == "GET" for method, name in desk.log if name != "session"),
+            "空库发生写入",
+        )
         desk.logout()
         desk.verify()
         desk.context.close()
-        print(f"{options.browser} 无中继、未出刊和无内容等初始状态核对 {desk.visits} 处。", flush=True)
+        print(
+            f"{options.browser} 无中继、未出刊和无内容等初始状态核对 {desk.visits} 处。",
+            flush=True,
+        )
 
 
 def run(options):
     if options.browser == "webkit":
-        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(FRONTEND / "node_modules/.cache/playwright")
+        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(
+            FRONTEND / "node_modules/.cache/playwright"
+        )
     ensure_build()
     check_reader_build()
     widths = [1440, 390] if options.quick else list(VIEWPORTS)
@@ -667,7 +726,11 @@ def run(options):
         app = application(config)
         with api_server(app) as api, web_server(api, demo=True) as (url, _):
             desk = JournalProbe(
-                browser, url, capture=options.evidence, audit=options.audit, touch=options.touch
+                browser,
+                url,
+                capture=options.evidence,
+                audit=options.audit,
+                touch=options.touch,
             )
             mobile = Mobile(
                 browser,

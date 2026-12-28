@@ -1,3 +1,4 @@
+import { cleanLaunch } from "@/lib/reading-navigation";
 import { useDeskQuery } from "./desk-navigation";
 import { isSkillLaunch, afterSkillLaunch } from "@/lib/model-task-targets";
 import { useEffect, useState } from "react";
@@ -33,13 +34,7 @@ export function useLaunchAction(
       if (clean) history.replaceState(history.state, "", clean);
       return;
     }
-    url.searchParams.delete("action");
-    if (action === "source") url.searchParams.delete("project");
-    history.replaceState(
-      history.state,
-      "",
-      url.pathname + url.search + url.hash,
-    );
+    history.replaceState(history.state, "", cleanLaunch(url, action));
   }, [requested, action]);
   return requested;
 }

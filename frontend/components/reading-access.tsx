@@ -378,7 +378,7 @@ function Snapshot({
           action={
             !demo && (
               <>
-                <Link className={s.action} href="/models" prefetch={false}>
+                <Link className={s.action} href="/models?tab=accounts" prefetch={false}>
                   选择示例材料
                 </Link>
                 <Link className={s.action} href={authorSkill} prefetch={false}>

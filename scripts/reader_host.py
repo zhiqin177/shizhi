@@ -1,12 +1,18 @@
 """Keep the phone listener physically separate from the desktop listener."""
 
 import socket
+import sys
 import threading
 import time
 from contextlib import contextmanager
+from pathlib import Path
+
+# Resolve the sibling backend even when this is the first script imported.
+_BACKEND = str(Path(__file__).resolve().parents[1] / "backend")
+if _BACKEND not in sys.path:
+    sys.path.insert(0, _BACKEND)
 
 import uvicorn
-
 from app.reader import reader_app
 from app.services.phone_keys import Vault
 from app.services.phones import Endpoint
@@ -60,7 +66,11 @@ def preview(state, *, formal=False):
     with (
         listener() as sock,
         run_reader(
-            state, sock, "preview", f"http://localhost:{sock.getsockname()[1]}", formal=formal
+            state,
+            sock,
+            "preview",
+            f"http://localhost:{sock.getsockname()[1]}",
+            formal=formal,
         ) as endpoint,
     ):
         yield endpoint

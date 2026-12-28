@@ -2,16 +2,19 @@
 
 import argparse
 import json
+import sys
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
-from fastapi.testclient import TestClient
-from offline_transport import accounts, dispatch, providers
-from smoke import PRODUCT, append_record, markdown, reserve
-from sqlalchemy import select
+# Resolve the sibling backend even when this is the first script imported.
+_BACKEND = str(Path(__file__).resolve().parents[1] / "backend")
+if _BACKEND not in sys.path:
+    sys.path.insert(0, _BACKEND)
 
 from app.api.workspace import COOKIE
 from app.core.config import ALLOWED_MODEL, OWNER, secret_in
+from app.core.errors import AppError
 from app.models.library import now_ms
 from app.models.workspace import ExampleRun
 from app.repositories import sessions
@@ -19,6 +22,12 @@ from app.repositories.owned import writing
 from app.schemas.contracts import Provider, State, Usage
 from app.schemas.workspace import Board
 from app.services import workspace_proof as proof
+from fastapi.testclient import TestClient
+from httpx import HTTPError
+from offline_transport import accounts, dispatch, providers
+from smoke import PRODUCT, append_record, markdown, reserve
+from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from workspace_trial.web import application, instance
 
 ROOT = PRODUCT / "backend/tests/fixtures/workspace"
@@ -35,9 +44,21 @@ REVISION_BATCH = "project-26-progress-revision"
 CHECKS = {
     BATCH: (None, "项目核对", None),
     CATALOG_BATCH: (BATCH, "清单修订后复核", "阶段2-6清单复核问答对照.md"),
-    READING_BATCH: (CATALOG_BATCH, "项目研读联动修订复核", "阶段2-6项目研读复核问答对照.md"),
-    PREVIEW_BATCH: (READING_BATCH, "长标题与正文预览修订复核", "阶段2-6正文预览复核问答对照.md"),
-    REVISION_BATCH: (PREVIEW_BATCH, "项目识别与进度核对修订复核", "阶段2-6进度修订问答对照.md"),
+    READING_BATCH: (
+        CATALOG_BATCH,
+        "项目研读联动修订复核",
+        "阶段2-6项目研读复核问答对照.md",
+    ),
+    PREVIEW_BATCH: (
+        READING_BATCH,
+        "长标题与正文预览修订复核",
+        "阶段2-6正文预览复核问答对照.md",
+    ),
+    REVISION_BATCH: (
+        PREVIEW_BATCH,
+        "项目识别与进度核对修订复核",
+        "阶段2-6进度修订问答对照.md",
+    ),
 }
 
 
@@ -59,13 +80,20 @@ def payload():
 
 def safe_model(cfg, model):
     return bool(
-        model and ALLOWED_MODEL.fullmatch(model) and not secret_in(model, cfg.api_key, cfg.invite)
+        model
+        and ALLOWED_MODEL.fullmatch(model)
+        and not secret_in(model, cfg.api_key, cfg.invite)
     )
 
 
 def choose_model(cfg, batch=BATCH):
     require(
-        not (cfg.api_key or cfg.public.has_key or cfg.public.enabled or cfg.public.metered_allowed),
+        not (
+            cfg.api_key
+            or cfg.public.has_key
+            or cfg.public.enabled
+            or cfg.public.metered_allowed
+        ),
         "拒绝按量设置。",
     )
     account = accounts.probe("chatgpt")
@@ -86,7 +114,11 @@ def choose_model(cfg, batch=BATCH):
 
 
 def saved(db, batch=BATCH):
-    return db.scalar(select(ExampleRun).where(ExampleRun.owner_id == OWNER, ExampleRun.batch == batch))
+    return db.scalar(
+        select(ExampleRun).where(
+            ExampleRun.owner_id == OWNER, ExampleRun.batch == batch
+        )
+    )
 
 
 def execute(db, config, job, batch=BATCH):
@@ -97,13 +129,20 @@ def execute(db, config, job, batch=BATCH):
         previous = CHECKS[batch][0]
         if previous:
             prior = saved(session, previous)
-            require(prior and prior.version == APPROVED and prior.state == State.DONE, "上一批未通过。")
+            require(
+                prior and prior.version == APPROVED and prior.state == State.DONE,
+                "上一批未通过。",
+            )
         require(saved(session, batch) is None, "此批次已经使用，请回看记录。")
     start = time.monotonic()
     job.model = choose_model(cfg, batch)
     with writing(db) as session:
         row = ExampleRun(
-            owner_id=OWNER, batch=batch, model=job.model, state=State.RUNNING, version=APPROVED
+            owner_id=OWNER,
+            batch=batch,
+            model=job.model,
+            state=State.RUNNING,
+            version=APPROVED,
         )
         session.add(row)
         session.flush()
@@ -111,7 +150,10 @@ def execute(db, config, job, batch=BATCH):
         reserve(ROOT, batch, job)
     result = []
     try:
-        require(cfg == config.read() and materials == payload(), "配置或文章发生变化，已停止。")
+        require(
+            cfg == config.read() and materials == payload(),
+            "配置或文章发生变化，已停止。",
+        )
         reply = dispatch(
             providers.SubscriptionBatch(job.model, materials),
             cfg,
@@ -125,10 +167,13 @@ def execute(db, config, job, batch=BATCH):
         )
         job.usage.structure = "invalid"
         points = proof.inspect(reply.text, cfg)
-        result = proof.Points.model_validate_json(reply.text.strip().lstrip("\ufeff")).model_dump()[
-            "points"
-        ]
-        require(len(points) == len(result) == 5 and cfg == config.read(), "回答未通过本机复核。")
+        result = proof.Points.model_validate_json(
+            reply.text.strip().lstrip("\ufeff")
+        ).model_dump()["points"]
+        require(
+            len(points) == len(result) == 5 and cfg == config.read(),
+            "回答未通过本机复核。",
+        )
         job.usage.structure = "valid"
         job.state = State.DONE
         job.summary = points
@@ -137,7 +182,8 @@ def execute(db, config, job, batch=BATCH):
         with writing(db) as session:
             record = saved(session, batch)
             require(
-                record and record.id == job.id and record.state == State.RUNNING, "任务状态已变化。"
+                record and record.id == job.id and record.state == State.RUNNING,
+                "任务状态已变化。",
             )
             record.usage = job.usage.model_dump()
             record.result = result if job.state == State.DONE else []
@@ -149,7 +195,9 @@ def replay(expected=None, *, export=False):
     payload()
     # With no current-product producer even an accidental current refresh is impossible.
     with TestClient(
-        application(None, ROOT), base_url="http://127.0.0.1:8477", client=("127.0.0.1", 48213)
+        application(None, ROOT),
+        base_url="http://127.0.0.1:8477",
+        client=("127.0.0.1", 48213),
     ) as c:
         state = c.app.state
         cfg = state.config.read()
@@ -177,7 +225,9 @@ def replay(expected=None, *, export=False):
                 usage.attempted and not usage.retries and usage.structure == "valid",
                 "没有有效用量记录。",
             )
-            points = proof.inspect(json.dumps({"points": row.result}, ensure_ascii=False), cfg)
+            points = proof.inspect(
+                json.dumps({"points": row.result}, ensure_ascii=False), cfg
+            )
             if expected:
                 require(
                     row.id == expected.id
@@ -186,14 +236,22 @@ def replay(expected=None, *, export=False):
                     and points == expected.summary,
                     "重启后恢复的结果有变化。",
                 )
-            require(not proof.public_samples(db, "different-owner")[1], "问答归属未隔离。")
+            require(
+                not proof.public_samples(db, "different-owner")[1], "问答归属未隔离。"
+            )
         target = "/api/v1/workspace/state"
-        require(c.get(target, params={"mode": "example"}).status_code == 401, "匿名请求未隔离。")
+        require(
+            c.get(target, params={"mode": "example"}).status_code == 401,
+            "匿名请求未隔离。",
+        )
         c.cookies.set(COOKIE, sessions.login(state.db, cfg.invite, cfg.invite))
         raw = c.get(target, params={"mode": "example"})
         require(raw.status_code == 200, "问答读取失败。")
         view = Board.model_validate(raw.json())
-        require(view.examples == points and view.model == row.model, "演练页面与真实回答不符。")
+        require(
+            view.examples == points and view.model == row.model,
+            "演练页面与真实回答不符。",
+        )
         if export:
             compare(view, batch=row.batch)
         return view
@@ -209,7 +267,9 @@ def compare(view, *, batch=BATCH):
         "| --- | --- | --- | --- |",
     ]
     for p in view.examples:
-        lines.append(f"| {markdown(p.question)} | {markdown(p.answer)} | {markdown(p.quote)} |  |")
+        lines.append(
+            f"| {markdown(p.question)} | {markdown(p.answer)} | {markdown(p.quote)} |  |"
+        )
     content = "\n".join(lines) + "\n"
     filename = CHECKS[batch][2]
     target = COMPARISON.with_name(filename) if filename else COMPARISON
@@ -232,7 +292,12 @@ def once(*, catalog=False, reading=False, preview=False, revision=False):
     require(len(chosen) <= 1, "只能指定一批复核。")
     batch = chosen[0] if chosen else BATCH
     job = SimpleNamespace(
-        provider=Provider.CHATGPT, model="", id="", usage=Usage(), state=State.FALLBACK, summary=None
+        provider=Provider.CHATGPT,
+        model="",
+        id="",
+        usage=Usage(),
+        state=State.FALLBACK,
+        summary=None,
     )
     verified = False
     try:
@@ -281,7 +346,16 @@ def main():
             )
         else:
             view = replay(export=True)
-    except Exception as exc:
+    except (
+        AppError,
+        AssertionError,
+        HTTPError,
+        LookupError,
+        OSError,
+        RuntimeError,
+        SQLAlchemyError,
+        ValueError,
+    ) as exc:
         if (
             type(exc) is RuntimeError
             and exc.args
@@ -294,5 +368,7 @@ def main():
             )
         ):
             print(exc.args[0])
-        raise SystemExit("核对未通过，保留已有记录。不自动重发，不改用按量服务。") from None
+        raise SystemExit(
+            "核对未通过，保留已有记录。不自动重发，不改用按量服务。"
+        ) from None
     print("已复核", len(view.examples), "组问答、逐字引用、重启读回和登录隔离。")

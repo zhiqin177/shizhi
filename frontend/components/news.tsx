@@ -110,7 +110,7 @@ function Reference({
               整理为方法
             </button>
           ) : (
-            <Link prefetch={false} href="/bookmarks" className="text-link">
+            <Link prefetch={false} href="/bookmarks?manage=1" className="text-link">
               到收藏整理方法
             </Link>
           ))}

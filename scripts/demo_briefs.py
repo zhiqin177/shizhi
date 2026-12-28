@@ -6,10 +6,10 @@ from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from example_data import MISSING, OTHER, invoke, seed
-from fastapi.testclient import TestClient
-from launch import serve
-from sqlalchemy import event, select
+# Resolve the sibling backend even when this is the first script imported.
+_BACKEND = str(Path(__file__).resolve().parents[1] / "backend")
+if _BACKEND not in sys.path:
+    sys.path.insert(0, _BACKEND)
 
 from app.core.config import OWNER, Config, Paths
 from app.main import create_app
@@ -27,6 +27,10 @@ from app.models.library import (
 from app.repositories.owned import writing
 from app.services import library
 from app.services.research import SHANGHAI
+from example_data import MISSING, OTHER, invoke, seed
+from fastapi.testclient import TestClient
+from launch import serve
+from sqlalchemy import event, select
 
 MINUTE = 60_000
 EVENING_OFFSET = 360 * MINUTE
@@ -37,7 +41,9 @@ LATE_REPORT = "录音环境补充说明"
 def recent_noon():
     now = datetime.now(SHANGHAI)
     day = now if now.hour >= 18 else now - timedelta(days=1)
-    return int(day.replace(hour=12, minute=0, second=0, microsecond=0).timestamp()) * 1000
+    return (
+        int(day.replace(hour=12, minute=0, second=0, microsecond=0).timestamp()) * 1000
+    )
 
 
 def materialize(client, root, noon, *, before_publish=None, through_evening=True):
@@ -49,7 +55,11 @@ def materialize(client, root, noon, *, before_publish=None, through_evening=True
         stamps = {}
         for row in db.scalars(select(Entry)):
             stamp = (
-                noon + {"competitor": -84, "investigation": -27, "question": -1}[row.category] * MINUTE
+                noon
+                + {"competitor": -84, "investigation": -27, "question": -1}[
+                    row.category
+                ]
+                * MINUTE
             )
             if row.title == OTHER:
                 stamp = noon
@@ -94,7 +104,9 @@ def materialize(client, root, noon, *, before_publish=None, through_evening=True
             )
             card.created_at = card.updated_at = arrived
             for model in (Origin, Edition):
-                db.scalar(select(model).where(model.entry_id == card.id)).created_at = arrived
+                db.scalar(
+                    select(model).where(model.entry_id == card.id)
+                ).created_at = arrived
     if before_publish:
         before_publish(client, root, noon)
     # Advance the application's clock, never the operating system clock.
@@ -133,7 +145,10 @@ def demo_app(config, noon, reader, *, at=None, legacy_ui=True):
     def replay_now():
         if at is not None:
             return at
-        return min(noon + 24 * 60 * MINUTE - 1, max(now_ms(), noon + EVENING_OFFSET + 8 * MINUTE))
+        return min(
+            noon + 24 * 60 * MINUTE - 1,
+            max(now_ms(), noon + EVENING_OFFSET + 8 * MINUTE),
+        )
 
     @contextmanager
     def attach(state):
@@ -155,7 +170,11 @@ def demo_app(config, noon, reader, *, at=None, legacy_ui=True):
             event.remove(state.db, "before_flush", stamp_events)
 
     return create_app(
-        config.paths, demonstration=True, reader=attach, clock=replay_now, legacy_ui=legacy_ui
+        config.paths,
+        demonstration=True,
+        reader=attach,
+        clock=replay_now,
+        legacy_ui=legacy_ui,
     )
 
 
@@ -165,7 +184,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix="shizhi-briefs-") as folder:
         noon = recent_noon()
         config = prepare(Path(folder).resolve(), noon)
-        print("本机体验 · 临时虚构资料。登录后打开「每日简报」。体验链接只在这台电脑上有效。")
+        print(
+            "本机体验 · 临时虚构资料。登录后打开「每日简报」。体验链接只在这台电脑上有效。"
+        )
         return serve(config, demo_app(config, noon, preview), port=0)
 
 

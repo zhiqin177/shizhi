@@ -1,4 +1,5 @@
 "use client";
+import { libraryReading } from "@/lib/reading-navigation";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Workspace, ReadState } from "./work";
@@ -450,7 +451,7 @@ function Reader() {
                   : "可按日期和项目筛选。打开资料后，选中一句原文即可提问或记下想法。"}
               </p>
               <div className="rd-links">
-                <Link prefetch={false} href="/library">
+                <Link prefetch={false} href={libraryReading}>
                   知识库 ↗
                 </Link>
                 <Link prefetch={false} href="/projects">

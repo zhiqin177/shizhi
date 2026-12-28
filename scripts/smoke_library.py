@@ -1,24 +1,35 @@
 """2-2 smoke runner. Default action is completely offline. A single-use consent is required to send."""
 
 import os
+import sys
 import tempfile
 import time
 from datetime import date, datetime
 from pathlib import Path
 
-from example_data import MISSING, OTHER, PENDING, A, B, C, invoke, seed
-from fastapi.testclient import TestClient
-from smoke import CLOCK, PRODUCT, append_record, markdown, reserve
+# Resolve the sibling backend even when this is the first script imported.
+_BACKEND = str(Path(__file__).resolve().parents[1] / "backend")
+if _BACKEND not in sys.path:
+    sys.path.insert(0, _BACKEND)
 
 from app.core.config import OWNER, Config, Paths, secret_in
 from app.main import create_app
 from app.schemas.contracts import JobView, Material, Provider, State
 from app.services.permissions import verified_examples
+from example_data import MISSING, OTHER, PENDING, A, B, C, invoke, seed
+from fastapi.testclient import TestClient
+from smoke import CLOCK, PRODUCT, append_record, markdown, reserve
 
 STAGE = "阶段2-2"
 EVIDENCE = PRODUCT / "docs/evidence" / STAGE
 BATCH = "library-2-2-once-20261223"
-NAMES = {"R1": "研究回答", "R2": "竞品报告", "R3": "项目调研", "P1": "已确认期限", "P2": "期限未定"}
+NAMES = {
+    "R1": "研究回答",
+    "R2": "竞品报告",
+    "R3": "项目调研",
+    "P1": "已确认期限",
+    "P2": "期限未定",
+}
 
 
 def service(paths):
@@ -40,9 +51,16 @@ def materials(client, ids):
     selection = {}
     for card in cards["items"]:
         item = get("library/" + card["id"])
-        if item["missing"] or not item["body"] or item["corrected"] or item["title"] == OTHER:
+        if (
+            item["missing"]
+            or not item["body"]
+            or item["corrected"]
+            or item["title"] == OTHER
+        ):
             continue
-        ref = {"question": "R1", "competitor": "R2", "investigation": "R3"}[item["category"]]
+        ref = {"question": "R1", "competitor": "R2", "investigation": "R3"}[
+            item["category"]
+        ]
         expected = ids[1 if ref == "R3" else 0]
         if item["project_ids"] != [expected] or ref in selection:
             raise ValueError("unexpected link")
@@ -53,7 +71,8 @@ def materials(client, ids):
         if project["state"] != "active":
             raise ValueError("only followed projects")
         if ref == "P1" and (
-            project["pending"] != 1 or project["changes"][0]["fields"] != {"due": PENDING}
+            project["pending"] != 1
+            or project["changes"][0]["fields"] != {"due": PENDING}
         ):
             raise ValueError("expected a separate pending proposal")
         # The source suggestion is deliberately not a field of the confirmed project snapshot.
@@ -65,7 +84,9 @@ def materials(client, ids):
         selection[ref] = Material(ref=ref, category="project", text=text)
     result = verified_examples([selection[ref] for ref in NAMES if ref in selection])
     if any(
-        value in item.text for item in result for value in (A, B, C, MISSING, OTHER, "27 日", PENDING)
+        value in item.text
+        for item in result
+        for value in (A, B, C, MISSING, OTHER, "27 日", PENDING)
     ):
         raise ValueError("disallowed content")
     return result
@@ -105,7 +126,9 @@ def preflight(view, settings, expected):
 
 
 def save_examples(job):
-    stamp = datetime.fromtimestamp(job.created_at / 1000, CLOCK).strftime("%Y%m%d-%H%M%S")
+    stamp = datetime.fromtimestamp(job.created_at / 1000, CLOCK).strftime(
+        "%Y%m%d-%H%M%S"
+    )
     path = PRODUCT / "docs/阶段文档" / f"{STAGE}样例对照-{stamp}.md"
     lines = [
         "# 拾知 · 五条虚构输入与真实摘要",
@@ -138,13 +161,18 @@ def once():
     data = Paths.local().data
     if data.is_symlink() or (data / "smoke").is_symlink():
         raise SystemExit("数据位置不安全，停止。")
-    if (data / "smoke" / (BATCH + ".json")).exists() or (EVIDENCE / "冒烟记录.md").exists():
+    if (data / "smoke" / (BATCH + ".json")).exists() or (
+        EVIDENCE / "冒烟记录.md"
+    ).exists():
         raise SystemExit("本次授权已使用，拒绝再次发送。")
     data.mkdir(exist_ok=True, mode=0o700)
     instance = Path(tempfile.mkdtemp(dir=data, prefix="check-library-"))
     paths = Paths(instance / "data", instance / ".env")
     settings = Config(paths).read()
-    with tempfile.TemporaryDirectory(prefix="shizhi-material-") as sample, service(paths) as client:
+    with (
+        tempfile.TemporaryDirectory(prefix="shizhi-material-") as sample,
+        service(paths) as client,
+    ):
         invoke(client, "POST", "session", invite_code=settings.invite)
         expected = materials(client, seed(client, Path(sample).resolve() / "虚构输入"))
         job = client.app.state.agent.library_check(OWNER, expected)
@@ -181,7 +209,8 @@ def once():
                 and stored.usage.structure == "valid"
                 and bool(stored.summary)
                 and len(stored.summary.items) == 5
-                and sorted(tuple(p.refs) for p in stored.summary.items) == sorted((r,) for r in NAMES)
+                and sorted(tuple(p.refs) for p in stored.summary.items)
+                == sorted((r,) for r in NAMES)
             )
             invoke(restarted, "DELETE", "session")
     finally:
@@ -193,7 +222,10 @@ def once():
             description="研究、报告与已确认进度虚构摘要",
         )
     if not passed:
-        print("本轮未通过，已停止。", result.error.code if result.error else "结果结构或复核不合格")
+        print(
+            "本轮未通过，已停止。",
+            result.error.code if result.error else "结果结构或复核不合格",
+        )
         return 1
     save_examples(result)
     print("一次真实请求，5 条独立引用均已校验。重启读回一致。")

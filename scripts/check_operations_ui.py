@@ -8,23 +8,28 @@ import json
 import os
 import re
 import secrets
+import sys
 import tempfile
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from check_today_ui import VIEWPORTS, Probe, browser_for, check
-from demo_today import AT, application, prepare
-from desk_host import FRONTEND, api_server, ensure_build, web_server
-from playwright.sync_api import expect
-from sqlalchemy import select
+# Resolve the sibling backend even when this is the first script imported.
+_BACKEND = str(Path(__file__).resolve().parents[1] / "backend")
+if _BACKEND not in sys.path:
+    sys.path.insert(0, _BACKEND)
 
 from app.core.config import Config, Paths
 from app.main import create_app
 from app.models.library import Source
 from app.schemas.contracts import Account, Accounts, Usage
 from app.tools.providers import ProviderError, Reply
+from check_today_ui import VIEWPORTS, Probe, browser_for, check
+from demo_today import AT, application, prepare
+from desk_host import FRONTEND, api_server, ensure_build, web_server
+from playwright.sync_api import expect
+from sqlalchemy import select
 
 EVIDENCE = FRONTEND.parent / "docs/evidence/阶段3-2"
 
@@ -125,7 +130,10 @@ def button(p, title):
 
 def source_state(app):
     with app.state.db() as db:
-        return {s.id: (s.kind, s.enabled, s.automatic, s.version) for s in db.scalars(select(Source))}
+        return {
+            s.id: (s.kind, s.enabled, s.automatic, s.version)
+            for s in db.scalars(select(Source))
+        }
 
 
 def navigation_tour(pr, widths):
@@ -161,7 +169,10 @@ def navigation_tour(pr, widths):
 def check_project_decisions(log, count):
     # Timeline reads also use POST. Only admitted, single-scope decisions
     # count as writes. No interaction may fall back to whole-proposal review.
-    check(log.count(("POST", "reading/projects/{id}/decision")) == count, "项目确认次数异常")
+    check(
+        log.count(("POST", "reading/projects/{id}/decision")) == count,
+        "项目确认次数异常",
+    )
     check(("POST", "changes/{id}/review") not in log, "新版页面回退到整条采纳")
 
 
@@ -262,7 +273,10 @@ def projects_tour(pr, widths):
             expect(button(p, name)).to_have_attribute("aria-pressed", "true")
         expect(p.locator(".progress-summary")).to_contain_text("核对报告的资料来源")
     pr.verify()
-    print("项目通过，含候选、两种宽度以上的弹窗、改期、双击、历史、暂停与完成。", flush=True)
+    print(
+        "项目通过，含候选、两种宽度以上的弹窗、改期、双击、历史、暂停与完成。",
+        flush=True,
+    )
 
 
 def source_tour(pr, widths, app):
@@ -282,7 +296,10 @@ def source_tour(pr, widths, app):
     updated = source_state(app)
     for uid, value in original.items():
         if value[0] == "grok_folder":
-            check(updated[uid] == ("grok_folder", False, False, value[3] + 1), "日报未同步关闭")
+            check(
+                updated[uid] == ("grok_folder", False, False, value[3] + 1),
+                "日报未同步关闭",
+            )
         else:
             check(updated[uid] == value, "其他来源授权被意外修改")
     switch.click()
@@ -311,7 +328,9 @@ def source_tour(pr, widths, app):
     expect(reports).to_contain_text("已切换为手动同步")
     check(("POST", "sources") not in pr.log, "演示新增来源")
     pr.verify()
-    print("来源通过，日报开关两次重载及隔离、暂停恢复、手动同步轮询与去重。", flush=True)
+    print(
+        "来源通过，日报开关两次重载及隔离、暂停恢复、手动同步轮询与去重。", flush=True
+    )
 
 
 def library_tour(pr, widths):
@@ -325,7 +344,9 @@ def library_tour(pr, widths):
         p.locator(".toggle-filters").click()
         pr.shot("窄屏筛选")
         pr.resize(1440)
-    expect(p.locator(".library-results")).not_to_contain_text("不应出现在资料库中的样例")
+    expect(p.locator(".library-results")).not_to_contain_text(
+        "不应出现在资料库中的样例"
+    )
     p.keyboard.press("Control+k")
     search = p.get_by_role("textbox", name="搜索知识库")
     expect(search).to_be_focused()
@@ -394,7 +415,9 @@ def library_tour(pr, widths):
     expect(pr.dialog.get_by_label("检索待归组资料")).to_be_focused()
     pr.dialog.get_by_label("检索待归组资料").fill("无障碍字幕项目调研")
     button(pr.dialog, "查找").click()
-    pr.dialog.locator(".group-choices button").filter(has_text="无障碍字幕项目调研").first.click()
+    pr.dialog.locator(".group-choices button").filter(
+        has_text="无障碍字幕项目调研"
+    ).first.click()
     pr.inspect("资料归组", widths)
     button(pr.dialog, "确认归组").click()
     expect(p.locator("aside a").filter(has_text="无障碍字幕项目调研")).to_have_count(1)
@@ -407,7 +430,10 @@ def library_tour(pr, widths):
     button(pr.dialog, "取消").click()
     expect(p.locator(".entry-copy")).to_contain_text("团队版价格")
     pr.verify()
-    print("知识库通过，含缺答、组合筛选、正文回查、收藏、修订、关联、归组和拆出。", flush=True)
+    print(
+        "知识库通过，含缺答、组合筛选、正文回查、收藏、修订、关联、归组和拆出。",
+        flush=True,
+    )
 
 
 def local_previews(pr, widths):
@@ -439,7 +465,10 @@ def local_previews(pr, widths):
         "演示尝试写入模型任务",
     )
     pr.verify()
-    print("演示材料选择通过，项目 P1、P2 单独显示，未核对 P3 跳过，无模型请求。", flush=True)
+    print(
+        "演示材料选择通过，项目 P1、P2 单独显示，未核对 P3 跳过，无模型请求。",
+        flush=True,
+    )
 
 
 class SyntheticAccounts:
@@ -459,7 +488,13 @@ class SyntheticAccounts:
                 state="available",
                 checked_at=at,
                 detail="模拟测试账号，无实际订阅查询。",
-                windows=[dict(minutes=300, used_percent=23, resets_at=int(at.timestamp()) + 7200)],
+                windows=[
+                    {
+                        "minutes": 300,
+                        "used_percent": 23,
+                        "resets_at": int(at.timestamp()) + 7200,
+                    }
+                ],
             ),
             deepseek=Account(
                 provider="deepseek",
@@ -480,13 +515,18 @@ class LocalReplies:
 
     def __call__(self, job, _, stats):
         self.calls.append(job.id)
-        check(job.provider == "chatgpt" and job.model == "ui-fixture", "测试发送目标不符")
+        check(
+            job.provider == "chatgpt" and job.model == "ui-fixture", "测试发送目标不符"
+        )
         if not self.release.wait(90):
             raise ProviderError("timeout")
         if self.failure:
             raise ProviderError(self.failure)
         notes = [{"text": m.text, "refs": [m.ref]} for m in job.materials]
-        return Reply(text=json.dumps({"items": notes}, ensure_ascii=False), usage=Usage(attempted=True))
+        return Reply(
+            text=json.dumps({"items": notes}, ensure_ascii=False),
+            usage=Usage(attempted=True),
+        )
 
 
 def isolated_tour(pr, widths, root, app):
@@ -512,7 +552,8 @@ def isolated_tour(pr, widths, root, app):
     pr.inspect("进度文件授权", widths)
     progress = root / "独立进度.md"
     progress.write_text(
-        "项目名称：验收记录\n当前阶段：正式体验\n下一步：核对进度\n截止日：2026-12-27", encoding="utf-8"
+        "项目名称：验收记录\n当前阶段：正式体验\n下一步：核对进度\n截止日：2026-12-27",
+        encoding="utf-8",
     )
     pr.dialog.get_by_placeholder("选择或粘贴本机完整路径").fill(str(progress))
     check(not source_state(app), "选择文件时已授权")
@@ -569,7 +610,10 @@ def isolated_tour(pr, widths, root, app):
     expect(p.locator(".work-heading")).to_contain_text("已暂停")
     check(all(not v[1] for v in source_state(app).values()), "暂停项目未停止读取")
     pr.verify()
-    print("空库新增进度与日报来源通过，只检查隔离目录、编辑采纳、项目暂停联动。", flush=True)
+    print(
+        "空库新增进度与日报来源通过，只检查隔离目录、编辑采纳、项目暂停联动。",
+        flush=True,
+    )
 
 
 def uploads_tour(pr, widths):
@@ -582,12 +626,18 @@ def uploads_tour(pr, widths):
     picker = pr.dialog.locator("input[type=file]")
     before = pr.log.count(("POST", "library/import"))
     picker.set_input_files(
-        {"name": "无效文件.txt", "mimeType": "text/plain", "buffer": b"x" * (5 * 1024 * 1024 + 1)}
+        {
+            "name": "无效文件.txt",
+            "mimeType": "text/plain",
+            "buffer": b"x" * (5 * 1024 * 1024 + 1),
+        }
     )
     expect(pr.dialog).to_contain_text("不能超过 5 MiB")
     expect(button(pr.dialog, "确认导入")).to_be_disabled()
     pr.inspect("文件超限", widths)
-    picker.set_input_files({"name": "虚构脚本.js", "mimeType": "text/plain", "buffer": b"invalid"})
+    picker.set_input_files(
+        {"name": "虚构脚本.js", "mimeType": "text/plain", "buffer": b"invalid"}
+    )
     expect(button(pr.dialog, "确认导入")).to_be_disabled()
     check(pr.log.count(("POST", "library/import")) == before, "不支持的文件已发给后端")
     button(pr.dialog, "移除待导入文件").click()
@@ -605,7 +655,9 @@ def uploads_tour(pr, widths):
         data = content.encode()
         if not idx:
             data = data.ljust(5 * 1024 * 1024, b" ")
-        picker.set_input_files({"name": filename, "mimeType": "text/markdown", "buffer": data})
+        picker.set_input_files(
+            {"name": filename, "mimeType": "text/markdown", "buffer": data}
+        )
         pr.dialog.locator("select").select_option("investigation")
         if not idx:
             pr.inspect("已选报告", widths)
@@ -629,7 +681,9 @@ def uploads_tour(pr, widths):
     p.get_by_role("link", name="返回知识库").click()
     expect(p.locator(".library-results")).to_contain_text("知识库还是空的")
     button(p, "导入报告").click()
-    picker.set_input_files({"name": filename, "mimeType": "text/markdown", "buffer": content.encode()})
+    picker.set_input_files(
+        {"name": filename, "mimeType": "text/markdown", "buffer": content.encode()}
+    )
     button(pr.dialog, "确认导入").click()
     expect(p.locator(".work-note")).to_contain_text("未重新导入")
     # The notice appears before the list reload finishes. Zero links during loading is not
@@ -666,8 +720,13 @@ def settings_tour(pr, widths, config, replies):
     dialog.get_by_label("启用此接口").check()
     button(dialog, "保存并启用").click()
     expect(p.locator(".work-note")).to_contain_text("已保存并启用接口")
-    check(config.read().public.enabled and config.read().api_key == submitted, "配置没有写入临时服务器")
-    check(submitted not in p.content() and submitted not in p.url, "凭据泄露到界面或地址")
+    check(
+        config.read().public.enabled and config.read().api_key == submitted,
+        "配置没有写入临时服务器",
+    )
+    check(
+        submitted not in p.content() and submitted not in p.url, "凭据泄露到界面或地址"
+    )
     check(not replies.calls and ("POST", "jobs") not in pr.log, "保存即触发了调用")
     p.reload()
     button(p, "编辑接口").click()
@@ -739,7 +798,10 @@ def model_tour(pr, widths, replies):
     expect(p.locator(".task-points details[open]")).to_contain_text("项目 P1")
     p.reload()
     expect(p.locator(".task-points .point")).to_have_count(2)
-    check(len(replies.calls) == 1 and pr.log.count(("POST", "jobs/{id}/confirm")) == 1, "确认未去重")
+    check(
+        len(replies.calls) == 1 and pr.log.count(("POST", "jobs/{id}/confirm")) == 1,
+        "确认未去重",
+    )
     replies.failure = "timeout"
     pr.visit("/models?tab=accounts")
     button(p, "预览连接测试").click()
@@ -749,7 +811,10 @@ def model_tour(pr, widths, replies):
     expect(p.locator(".work-note")).to_contain_text("响应超时", timeout=12500)
     p.reload()
     expect(p.locator(".work-note")).to_contain_text("没有自动重发")
-    check(len(replies.calls) == 2 and len(set(replies.calls)) == 2, "连接测试重复或复用摘要")
+    check(
+        len(replies.calls) == 2 and len(set(replies.calls)) == 2,
+        "连接测试重复或复用摘要",
+    )
     pr.verify()
     print(
         "模拟服务通过，授权范围、账号、测试单句、双击、排队刷新、退出等待、引用与超时回退。此项不是订阅验证。",
@@ -788,7 +853,9 @@ def fault_tour(browser, url, config, widths, capture):
     pr.inspect("记录不存在", widths)
     p.get_by_role("link", name="返回知识库").click()
     expect(p.locator("a.library-row")).to_have_count(10)
-    p.route("**/api/v1/desk/library?**", lambda r: r.abort("internetdisconnected"), times=1)
+    p.route(
+        "**/api/v1/desk/library?**", lambda r: r.abort("internetdisconnected"), times=1
+    )
     p.get_by_label("搜索知识库").fill("报告")
     button(p, "搜索").click()
     expect(p.locator("main").get_by_role("alert")).to_contain_text("暂时连不上")
@@ -809,7 +876,8 @@ def fault_tour(browser, url, config, widths, capture):
     p.goto(url + "/sources")
     expect(p.locator("main").get_by_role("alert")).to_contain_text("无法读取")
     check(
-        "sensitive-error" not in p.content() and not p.locator(".source-info").count(), "拒绝后未清屏"
+        "sensitive-error" not in p.content() and not p.locator(".source-info").count(),
+        "拒绝后未清屏",
     )
     pr.inspect("无权读取", widths)
     button(p, "重新读取").click()
@@ -819,7 +887,10 @@ def fault_tour(browser, url, config, widths, capture):
     p.get_by_text("本机服务已连接").wait_for()
     check(not p.locator(".source-card").count(), "过期仍显示来源")
     check(not pr.errors, pr.errors)
-    check([r[2] for r in pr.failed if len(r) == 3] == [409, 404, 403, 401], "预期错误码不一致")
+    check(
+        [r[2] for r in pr.failed if len(r) == 3] == [409, 404, 403, 401],
+        "预期错误码不一致",
+    )
     interrupted = [r for r in pr.failed if len(r) > 3]
     cancelled = ("GET", "projects", "fetch", "net::ERR_ABORTED")
     check(
@@ -829,7 +900,10 @@ def fault_tour(browser, url, config, widths, capture):
         "只允许一次模拟检索断线及拒绝权限时取消并行的项目读取",
     )
     print(f"权限拒绝时取消并行读取 {interrupted.count(cancelled)} 次。", flush=True)
-    check(all(s == "网络" for s in pr.console) and len(pr.console) <= 5, "故障流程有脚本错误")
+    check(
+        all(s == "网络" for s in pr.console) and len(pr.console) <= 5,
+        "故障流程有脚本错误",
+    )
     pr.context.close()
     print(
         "独立故障测试通过，真实双页变更冲突 409、删除后同类缺失地址 404、模拟断网和拒绝 403、会话失效 401。脚本异常 0。",
@@ -862,7 +936,9 @@ def recover_tour(browser, url, config, replies):
         button(p, "确认本次发送").click()
         expect(p.locator(".work-note")).to_contain_text("任务仍由本机处理")
         check(len(replies.calls) == count + 1, "提交回执丢失后重复派发")
-        p.route("**/api/v1/desk/jobs/*", lambda r: r.abort("internetdisconnected"), times=3)
+        p.route(
+            "**/api/v1/desk/jobs/*", lambda r: r.abort("internetdisconnected"), times=3
+        )
         expect(p.get_by_text("重新连接", exact=True)).to_be_visible(timeout=28000)
         expect(p.locator(".work-main")).to_contain_text("自动检查已停止")
     finally:
@@ -871,16 +947,25 @@ def recover_tour(browser, url, config, replies):
     expect(p.locator(".point")).to_have_count(2, timeout=10000)
     check(len(replies.calls) == count + 1, "手动恢复后发生重发")
     check(
-        not pr.errors and len(pr.failed) == 4 and all(len(r) > 3 for r in pr.failed), "模拟故障数量异常"
+        not pr.errors and len(pr.failed) == 4 and all(len(r) > 3 for r in pr.failed),
+        "模拟故障数量异常",
     )
-    check(all(s == "网络" for s in pr.console) and len(pr.console) <= 4, "任务恢复有脚本错误")
+    check(
+        all(s == "网络" for s in pr.console) and len(pr.console) <= 4,
+        "任务恢复有脚本错误",
+    )
     pr.context.close()
-    print("模拟确认回执断线及轮询连续失败 3 次，手动重查成功，服务只收到 1 个任务。", flush=True)
+    print(
+        "模拟确认回执断线及轮询连续失败 3 次，手动重查成功，服务只收到 1 个任务。",
+        flush=True,
+    )
 
 
 def run(name, capture=False, audit=False, quick=False):
     if name == "webkit" and (FRONTEND / "node_modules/.cache/playwright").is_dir():
-        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(FRONTEND / "node_modules/.cache/playwright")
+        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(
+            FRONTEND / "node_modules/.cache/playwright"
+        )
     ensure_build()
     widths = [1440, 390] if quick else list(VIEWPORTS)
     with (
@@ -906,7 +991,10 @@ def run(name, capture=False, audit=False, quick=False):
             fresh = root / "conflict"
             fresh.mkdir()
             clean = prepare(Paths(fresh / "data", fresh / ".env"), fresh)
-            with api_server(application(clean)) as api, web_server(api, demo=True) as (url, _):
+            with (
+                api_server(application(clean)) as api,
+                web_server(api, demo=True) as (url, _),
+            ):
                 fault_tour(browser, url, clean, widths, capture)
         isolated = Config(Paths(root / "isolated", root / ".local-config"))
         replies = LocalReplies()

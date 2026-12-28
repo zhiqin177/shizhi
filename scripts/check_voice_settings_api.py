@@ -25,7 +25,11 @@ ROOT = Path(__file__).resolve().parents[1]
 def only_local(event, args):
     if event == "socket.connect":
         address = args[1]
-        if not isinstance(address, tuple) or address[0] != "127.0.0.1" or address[1] in (8421, 8423):
+        if (
+            not isinstance(address, tuple)
+            or address[0] != "127.0.0.1"
+            or address[1] in (8421, 8423)
+        ):
             raise RuntimeError("Only the temporary loopback instance is allowed")
 
 
@@ -145,12 +149,18 @@ def exercise(folder):
             legacy_ui=False,
         )
         with ExitStack() as stack:
-            stack.enter_context(patch.object(sentence_vectors, "_request", side_effect=distance))
-            stack.enter_context(patch.object(model_choices, "ocr_available", return_value=False))
+            stack.enter_context(
+                patch.object(sentence_vectors, "_request", side_effect=distance)
+            )
+            stack.enter_context(
+                patch.object(model_choices, "ocr_available", return_value=False)
+            )
             stack.enter_context(patch.object(qwen_voice, "run", side_effect=cloud))
             api = stack.enter_context(api_server(app, 0))
             assert urlsplit(api).port not in (8421, 8423)
-            stack.enter_context(patch.object(app.state.mac_speech, "run", side_effect=recognize))
+            stack.enter_context(
+                patch.object(app.state.mac_speech, "run", side_effect=recognize)
+            )
             address, _ = stack.enter_context(web_server(api, demo=False, port=0))
             assert urlsplit(address).port not in (8421, 8423)
             app.state.desktop_entry = DesktopEntry(api, address, demo=False)
@@ -207,7 +217,9 @@ def exercise(folder):
                 "engine": "mac-local",
                 "text": marker,
             }
-            assert "recording" in {row["key"] for row in call("reading/space/permissions")["allowed"]}
+            assert "recording" in {
+                row["key"] for row in call("reading/space/permissions")["allowed"]
+            }
             assert not jobs
             qs_path = "settings/voice/qwen"
             qt = "reading/voice/qwen/"
@@ -216,14 +228,27 @@ def exercise(folder):
             qs = call(
                 qs_path,
                 "PUT",
-                {"confirm": True, "enabled": True, "revision": qs["revision"], "key": qwen_key},
+                {
+                    "confirm": True,
+                    "enabled": True,
+                    "revision": qs["revision"],
+                    "key": qwen_key,
+                },
             )
-            record = {"kind": "transcribe", "wav": packet["wav"], "microphone": granted["revision"]}
+            record = {
+                "kind": "transcribe",
+                "wav": packet["wav"],
+                "microphone": granted["revision"],
+            }
             call(qt + "preview", "POST", dict(record, revision=qs["revision"]), 403)
             cfg = setting(meter, qs, True)
             record["revision"] = cfg["revision"]
             scheduled = call(qt + "preview", "POST", record)
-            assert scheduled["milliseconds"] == 20000 and not scheduled["text"] and not cloud_turns
+            assert (
+                scheduled["milliseconds"] == 20000
+                and not scheduled["text"]
+                and not cloud_turns
+            )
             assert call(qt + "cancel", "POST", {"id": scheduled["id"]})["cancelled"]
             call(
                 qt + "confirm",
@@ -247,7 +272,10 @@ def exercise(folder):
             proposed = call(qt + "preview", "POST", say)
             assert proposed["text"] == say["text"]
             out = call(qt + "confirm", "POST", dict(consent, id=proposed["id"]))
-            assert base64.b64decode(out["audio"]) == b"\x04\x00" * 4800 and not out["transcript"]
+            assert (
+                base64.b64decode(out["audio"]) == b"\x04\x00" * 4800
+                and not out["transcript"]
+            )
             stale = call(qt + "preview", "POST", say)
             cfg = setting(meter, cfg, False)
             call(qt + "confirm", "POST", dict(consent, id=stale["id"]), 409)
@@ -255,7 +283,12 @@ def exercise(folder):
             call(
                 qs_path,
                 "PUT",
-                {"confirm": True, "enabled": False, "revision": cfg["revision"], "clear": True},
+                {
+                    "confirm": True,
+                    "enabled": False,
+                    "revision": cfg["revision"],
+                    "clear": True,
+                },
             )
             config = call("settings")
             assert not config["metered_allowed"] and not config["has_key"]
@@ -286,7 +319,9 @@ def exercise(folder):
                 )
             before = call("library/ask", "POST", {"q": QUESTION})
             assert len(before["items"]) == 2 and not vectors
-            order = next(i for i in call("settings/models")["items"] if i["task"] == "rerank")
+            order = next(
+                i for i in call("settings/models")["items"] if i["task"] == "rerank"
+            )
             preference = call(
                 "settings/models/rerank",
                 "PUT",
@@ -294,9 +329,9 @@ def exercise(folder):
             )
             assert preference["selected"] == "embedding" and not vectors
             sorted_result = call("library/ask", "POST", {"q": QUESTION})
-            assert sorted_result == dict(before, items=list(reversed(before["items"]))) and vectors == [
-                2
-            ]
+            assert sorted_result == dict(
+                before, items=list(reversed(before["items"]))
+            ) and vectors == [2]
             seen.append("synthetic-vectors-with-verified-source")
 
             item = sorted_result["items"][0]
@@ -322,7 +357,10 @@ def exercise(folder):
             final = call(submit, "POST", draft)
             assert final["dialogue"]["processing"] == "local"
             turn = final["dialogue"]["turns"][0]
-            assert turn["question"] == QUESTION and turn["citation"]["quote"] == item["quote"]
+            assert (
+                turn["question"] == QUESTION
+                and turn["citation"]["quote"] == item["quote"]
+            )
             assert marker not in json.dumps(final, ensure_ascii=False)
             call(submit, "POST", draft, 409)
             seen.append("edited-confirmed-transcript-only-and-verified-citation")
@@ -385,7 +423,9 @@ def exercise(folder):
             seen.append("independent-api-and-paid-permission")
 
             skill = "open-technology"
-            category = next(r for r in call("settings/skills")["builtin"] if r["skill"] == skill)
+            category = next(
+                r for r in call("settings/skills")["builtin"] if r["skill"] == skill
+            )
             enabled = call(
                 "skills/" + skill,
                 "PUT",
@@ -405,7 +445,9 @@ def exercise(folder):
             )
             assert not preview["sent"] and not jobs
             seen.append("builtin-local-preview")
-            option = next(m for m in call("settings/models")["items"] if m["task"] == "text")
+            option = next(
+                m for m in call("settings/models")["items"] if m["task"] == "text"
+            )
             pref = call(
                 "settings/models/text",
                 "PUT",
@@ -421,7 +463,9 @@ def exercise(folder):
                 "public_only": True,
                 "accept_metered": False,
             }
-            call(author + "confirm", "POST", {**consent, "brief": "另一条虚构需求"}, 409)
+            call(
+                author + "confirm", "POST", {**consent, "brief": "另一条虚构需求"}, 409
+            )
             assert not jobs
             call(author + "confirm", "POST", consent, 202)
             for _ in range(60):
@@ -483,7 +527,12 @@ def exercise(folder):
             assert explanations == ["chatgpt"]
             seen.append("companion-explicit-quote-and-one-simulated-response")
 
-    assert speech == [0, 640000] and len(jobs) == 1 and not scanner.called and vectors == [2]
+    assert (
+        speech == [0, 640000]
+        and len(jobs) == 1
+        and not scanner.called
+        and vectors == [2]
+    )
     for p in paths.data.rglob("*"):
         if p.is_file():
             raw = p.read_bytes()
@@ -513,8 +562,14 @@ def exercise(folder):
 
 
 def main():
-    if len(sys.argv) != 1 or not __debug__ or not (ROOT / "frontend/.next/shizhi-ready").is_file():
-        raise SystemExit("Run after building an isolated checkout, without arguments or -O.")
+    if (
+        len(sys.argv) != 1
+        or not __debug__
+        or not (ROOT / "frontend/.next/shizhi-ready").is_file()
+    ):
+        raise SystemExit(
+            "Run after building an isolated checkout, without arguments or -O."
+        )
     sys.addaudithook(only_local)
     with TemporaryDirectory(prefix="shizhi-voice-api-") as tmp:
         base = Path(tmp).resolve()

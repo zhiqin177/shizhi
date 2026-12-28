@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { workQuery } from "@/lib/reading-navigation";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
   createContext,
@@ -36,7 +37,7 @@ export function useDeskQuery() {
 
 export function useWorkKey() {
   const { revision } = useContext(Navigation);
-  return (revision ?? 0) + ":" + useDeskQuery().toString();
+  return (revision ?? 0) + ":" + workQuery(useDeskQuery().toString());
 }
 
 function canLeave() {
@@ -182,8 +183,8 @@ export function Sidebar({ children }: { children: ReactNode }) {
     };
   }, [sidebarTop]);
   return (
-    <aside ref={rail} className="sidebar" aria-label="工作台侧栏">
+    <nav ref={rail} aria-label="阅读导航" className="reading-nav">
       {children}
-    </aside>
+    </nav>
   );
 }

@@ -17,7 +17,9 @@ from unittest.mock import Mock
 
 PRODUCT = Path(__file__).resolve().parents[1]
 API = {
-    "GET": re.compile(r"(?:workspace|projects|sources|sync-runs/[a-f0-9]{32}|discovery(?:/profiles)?)"),
+    "GET": re.compile(
+        r"(?:workspace|projects|sources|sync-runs/[a-f0-9]{32}|discovery(?:/profiles)?)"
+    ),
     "POST": re.compile(
         r"(?:sources/[a-f0-9]{32}/sync|collection/preview|discovery/profiles/(?:preview|confirm))"
     ),
@@ -28,7 +30,12 @@ API = {
 
 
 def offline(event, _args):
-    if event in {"socket.connect", "socket.getaddrinfo", "subprocess.Popen", "os.system"}:
+    if event in {
+        "socket.connect",
+        "socket.getaddrinfo",
+        "subprocess.Popen",
+        "os.system",
+    }:
         raise RuntimeError("External operation disabled")
 
 
@@ -37,10 +44,9 @@ def serve(base):
     # Keep the test export outside the copied installation's protected boundary.
     backend = base / "product" / "backend"
     sys.path[:0] = [str(backend), str(backend / "tests")]
+    from app.core.config import Paths
     from library_support import call, project, wait, write_export
     from test_app_discovery import sandbox, signed, turns
-
-    from app.core.config import Paths
 
     scan = Mock(return_value=({"spruce": "云杉笔记"}, False))
     export = write_export(base / "问答.json", turns())
@@ -48,7 +54,9 @@ def serve(base):
     inbox.mkdir()
     progress = base / "进度.md"
     progress.write_text("虚构的阶段记录", encoding="utf-8")
-    locations = {"/sample/" + item.name: str(item) for item in [export, inbox, progress]}
+    locations = {
+        "/sample/" + item.name: str(item) for item in [export, inbox, progress]
+    }
     labels = {value: key for key, value in locations.items()}
     instance = base / "instance"
     app = sandbox(Paths(instance / "data", instance / ".env"), scan)
@@ -120,7 +128,9 @@ def main():
                 backend / folder,
                 ignore=shutil.ignore_patterns(".env*", "__pycache__", "*.pyc"),
             )
-        shutil.copyfile(PRODUCT / "backend" / "pyproject.toml", backend / "pyproject.toml")
+        shutil.copyfile(
+            PRODUCT / "backend" / "pyproject.toml", backend / "pyproject.toml"
+        )
         env = {
             "SHIZHI_PROFILE_FIXTURE": str(base),
             "HOME": str(base),

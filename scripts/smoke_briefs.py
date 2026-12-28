@@ -1,20 +1,25 @@
 """Stage 2-3. Offline by default. Only five exact, published examples may enter one approved call."""
 
 import os
+import sys
 import tempfile
 import time
 from datetime import date, datetime
 from pathlib import Path
 
-from demo_briefs import EVENING_OFFSET, prepare, recent_noon
-from example_data import A, C, invoke
-from smoke import CLOCK, PRODUCT, append_record, markdown, reserve
-from smoke_library import NAMES, preflight, service
+# Resolve the sibling backend even when this is the first script imported.
+_BACKEND = str(Path(__file__).resolve().parents[1] / "backend")
+if _BACKEND not in sys.path:
+    sys.path.insert(0, _BACKEND)
 
 from app.core.config import OWNER, Paths
 from app.schemas.briefs import Reading
 from app.schemas.contracts import JobView, Material, Provider, State
 from app.services.permissions import verified_examples
+from demo_briefs import EVENING_OFFSET, prepare, recent_noon
+from example_data import A, C, invoke
+from smoke import CLOCK, PRODUCT, append_record, markdown, reserve
+from smoke_library import NAMES, preflight, service
 
 STAGE = "阶段2-3"
 EVIDENCE = PRODUCT / "docs/evidence" / STAGE
@@ -44,13 +49,20 @@ def materials(issue: Reading):
             or row.published_at >= issue.issue.cutoff
         ):
             raise ValueError("存在未验证或非本期条目")
-        ref = {"question": "R1", "competitor": "R2", "investigation": "R3"}.get(row.category)
+        ref = {"question": "R1", "competitor": "R2", "investigation": "R3"}.get(
+            row.category
+        )
         if not ref or ref in items:
             raise ValueError("研究分类变化")
         items[ref] = Material(ref=ref, category="research", text=row.excerpt)
     for action in issue.actions:
         ref = {A: "P1", C: "P2"}.get(action.name)
-        if not ref or ref in items or action.confirmed_at > issue.issue.cutoff or action.risk:
+        if (
+            not ref
+            or ref in items
+            or action.confirmed_at > issue.issue.cutoff
+            or action.risk
+        ):
             raise ValueError("项目快照变化")
         deadline = "截止日未定"
         if action.due:
@@ -77,7 +89,9 @@ def snapshot(client, noon):
 
 
 def save_examples(job):
-    stamp = datetime.fromtimestamp(job.created_at / 1000, CLOCK).strftime("%Y%m%d-%H%M%S")
+    stamp = datetime.fromtimestamp(job.created_at / 1000, CLOCK).strftime(
+        "%Y%m%d-%H%M%S"
+    )
     path = PRODUCT / "docs/阶段文档" / f"{STAGE}午报对照-{stamp}.md"
     lines = [
         "# 拾知 · 虚构午报与真实摘要",
@@ -124,16 +138,17 @@ def once():
     data = Paths.local().data
     if data.is_symlink() or (data / "smoke").is_symlink() or EVIDENCE.is_symlink():
         raise SystemExit("数据位置不安全。")
-    if (data / "smoke" / (BATCH + ".json")).exists() or (EVIDENCE / "冒烟记录.md").exists():
+    if (data / "smoke" / (BATCH + ".json")).exists() or (
+        EVIDENCE / "冒烟记录.md"
+    ).exists():
         raise SystemExit("本次授权已经使用，禁止重发。")
     data.mkdir(mode=0o700, exist_ok=True)
     noon = recent_noon()
     instance = Path(tempfile.mkdtemp(dir=data, prefix="check-briefs-"))
     # Sources in the synthetic seed must be in a disposable folder outside the product root.
+    from app.core.config import Config
     from demo_briefs import materialize
     from demo_briefs import service as initial_service
-
-    from app.core.config import Config
 
     paths = Paths(instance / "data", instance / ".env")
     settings = Config(paths).read()
@@ -181,15 +196,23 @@ def once():
                 and result.usage.structure == "valid"
                 and bool(result.summary)
                 and len(result.summary.items) == 5
-                and sorted(tuple(p.refs) for p in result.summary.items) == sorted((r,) for r in NAMES)
+                and sorted(tuple(p.refs) for p in result.summary.items)
+                == sorted((r,) for r in NAMES)
             )
             invoke(restarted, "DELETE", "session")
     finally:
         passed = append_record(
-            result, verified, stage=STAGE, evidence=EVIDENCE, description="虚构午报与确认项目摘要"
+            result,
+            verified,
+            stage=STAGE,
+            evidence=EVIDENCE,
+            description="虚构午报与确认项目摘要",
         )
     if not passed:
-        print("单次验证未通过，不重发。", result.error.code if result.error else "输出或重开检查不符")
+        print(
+            "单次验证未通过，不重发。",
+            result.error.code if result.error else "输出或重开检查不符",
+        )
         return 1
     save_examples(result)
     print("一次真实请求，五项独立引用，重启核对一致。")

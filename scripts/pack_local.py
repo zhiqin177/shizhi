@@ -13,7 +13,14 @@ from pathlib import Path
 
 import build_macos
 from desk_host import FRONTEND, ensure_build
-from local_runtime import APP_ASSETS, BUNDLE, READER, TEMPLATES, LaunchError, placeholder
+from local_runtime import (
+    APP_ASSETS,
+    BUNDLE,
+    READER,
+    TEMPLATES,
+    LaunchError,
+    placeholder,
+)
 
 ROOT = FRONTEND.parent
 LABEL = "拾知-本机版"
@@ -38,7 +45,16 @@ PRIVATE = re.compile(
     rb"|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"
     rb"""|(?:api[_-]?key|password|secret|token)\s*[=:]\s*["']?[A-Za-z0-9_-]{20,}""",
 )
-EXCLUDE = {".git", "data", "tests", "evidence", "__pycache__", ".venv", ".npmrc", ".DS_Store"}
+EXCLUDE = {
+    ".git",
+    "data",
+    "tests",
+    "evidence",
+    "__pycache__",
+    ".venv",
+    ".npmrc",
+    ".DS_Store",
+}
 
 
 def safe_name(name):
@@ -50,8 +66,11 @@ def safe_name(name):
         or ":" in name
         or ".." in path.parts
         or name != path.as_posix()
-        or any(part in EXCLUDE or part.lower().startswith(".env") for part in path.parts)
-        or path.suffix.lower() in {".sqlite", ".sqlite3", ".db", ".key", ".pem", ".p12", ".pyc", ".log"}
+        or any(
+            part in EXCLUDE or part.lower().startswith(".env") for part in path.parts
+        )
+        or path.suffix.lower()
+        in {".sqlite", ".sqlite3", ".db", ".key", ".pem", ".p12", ".pyc", ".log"}
     ):
         raise LaunchError("检测到运行包以外的文件，未打包。")
 
@@ -113,7 +132,12 @@ def select_files():
     ):
         folder = FRONTEND / "node_modules" / package
         for file in sorted(folder.iterdir()):
-            if file.is_file() and file.stem.lower() in {"license", "licence", "notice", "copying"}:
+            if file.is_file() and file.stem.lower() in {
+                "license",
+                "licence",
+                "notice",
+                "copying",
+            }:
                 yield "licenses/" + package.replace("/", "-") + "-" + file.name, file
 
 
@@ -125,7 +149,9 @@ def ephemeral_values(desktop):
         raise LaunchError("本机包不支持当前服务端操作配置，未打包。")
     values = {**props, "encryptionKey": refs["encryptionKey"]}
     names = set().union(*TEMPLATES.values())
-    if values.keys() != names or any(not isinstance(v, str) or len(v) < 32 for v in values.values()):
+    if values.keys() != names or any(
+        not isinstance(v, str) or len(v) < 32 for v in values.values()
+    ):
         raise LaunchError("请核对本机包与 Next.js 构建版本。")
     return {k: v.encode() for k, v in values.items()}
 
@@ -163,7 +189,11 @@ def write_file(zf, name, data):
 def build():
     if sys.platform != "darwin" or platform.machine() != "arm64":
         raise LaunchError("此构建适用于 Apple 芯片 Mac，未打包。")
-    if ARCHIVE.parent.is_symlink() or ARCHIVE.is_symlink() or (FRONTEND / BUNDLE).exists():
+    if (
+        ARCHIVE.parent.is_symlink()
+        or ARCHIVE.is_symlink()
+        or (FRONTEND / BUNDLE).exists()
+    ):
         raise LaunchError("请从原工程的本机目录构建。")
     ensure_build()
     transient = ephemeral_values(ROOT / DESKTOP)
@@ -179,7 +209,9 @@ def build():
                 data = bundled(name, path.read_bytes(), transient)
                 files[name] = hashlib.sha256(data).hexdigest()
                 write_file(zf, name, data)
-            manifest = json.dumps({"format": 1, "files": files}, sort_keys=True, ensure_ascii=False)
+            manifest = json.dumps(
+                {"format": 1, "files": files}, sort_keys=True, ensure_ascii=False
+            )
             write_file(zf, "frontend/" + BUNDLE, manifest.encode())
         with zipfile.ZipFile(target) as zf:
             if zf.testzip() or len(zf.infolist()) != len(files) + 1:

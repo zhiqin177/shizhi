@@ -1,5 +1,6 @@
 "use client";
 
+import { libraryReading } from "@/lib/reading-navigation";
 import { useDeskQuery } from "./desk-navigation";
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
@@ -239,7 +240,7 @@ export function SourceManager({
                 <strong>留在本机</strong>收录不会开通外发权限。
               </p>
             </div>
-            <Link prefetch={false} className="desk-cta" href="/models">
+            <Link prefetch={false} className="desk-cta" href="/models?tab=accounts">
               查看模型与授权 <CaretRight />
             </Link>
           </section>
@@ -247,7 +248,7 @@ export function SourceManager({
             {demo
               ? "这里使用隔离的虚构文件。可试用开关和同步，不会添加私人位置。"
               : "只想放进一份报告？在知识库直接导入，不必持续读取文件夹。"}
-            <Link prefetch={false} className="desk-cta" href="/library">
+            <Link prefetch={false} className="desk-cta" href={libraryReading}>
               打开知识库 <CaretRight />
             </Link>
           </div>

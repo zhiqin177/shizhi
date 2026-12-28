@@ -12,7 +12,7 @@ from desk_host import api_server
 
 PRODUCT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PRODUCT / "backend"))
-from reading_trial.web import application  # noqa: E402
+from reading_trial.web import application
 
 PORT = 0
 
@@ -31,7 +31,9 @@ def main():
         except httpx.HTTPError:
             pass
         else:
-            if check.status_code != 200 or check.json() != {"name": "shizhi-reading-25"}:
+            if check.status_code != 200 or check.json() != {
+                "name": "shizhi-reading-25"
+            }:
                 raise SystemExit("试读端口被其他应用占用。")
             if not args.no_open:
                 webbrowser.open(address + "/phone")

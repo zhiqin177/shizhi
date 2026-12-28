@@ -11,7 +11,13 @@ def markers(path):
     with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as db:
         return tuple(
             db.execute("SELECT COUNT(*) FROM " + table).fetchone()[0]
-            for table in ("brief_issues", "jobs", "sync_runs", "project_events", "phone_devices")
+            for table in (
+                "brief_issues",
+                "jobs",
+                "sync_runs",
+                "project_events",
+                "phone_devices",
+            )
         )
 
 

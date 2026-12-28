@@ -45,15 +45,14 @@ def no_model(*_args, **_kwargs):
 def host(frontend, folder):
     from unittest.mock import patch
 
-    from conftest import FakeAccounts, open_client, sign_in
-    from desk_host import api_server, desktop_server
-    from fastapi.testclient import TestClient
-    from reader_host import listener, run_reader
-
     from app.core.config import Paths
     from app.main import create_app
     from app.models.library import now_ms
     from app.reader import reader_app
+    from conftest import FakeAccounts, open_client, sign_in
+    from desk_host import api_server, desktop_server
+    from fastapi.testclient import TestClient
+    from reader_host import listener, run_reader
 
     @contextmanager
     def mobile_site(state):

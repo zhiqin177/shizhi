@@ -150,7 +150,7 @@ export function ModelSettings() {
     <section className={s.catalog} aria-label="模型偏好">
       <header className={s.heading}>
         <h1>模型与服务</h1>
-        <DeskLink href="/models">用虚构样例预览 ›</DeskLink>
+        <DeskLink href="/models?tab=materials">用虚构样例预览 ›</DeskLink>
       </header>
       <p className="rd-help">
         先选任务，再选处理方式。推荐不代表服务已经连接。保存偏好不会调用模型，外发和按量使用仍需逐次确认。

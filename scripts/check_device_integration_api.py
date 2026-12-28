@@ -41,6 +41,7 @@ def capture(folder, checks):
     import pytest
     import test_phone_projects as progress
     import test_phone_summary_preview as summary
+    from app.core.config import OWNER, Paths
     from library_support import call, consent, project, upload
     from test_phone_continuity import endpoints, project_clock
     from test_phone_scope import configure
@@ -50,8 +51,6 @@ def capture(folder, checks):
     from test_reading_project_decisions import submit
     from test_reading_time import stamp
     from test_topic_frontier import seed
-
-    from app.core.config import OWNER, Paths
 
     paths = Paths.local()
     assert paths.data.parent == folder and paths.env.parent == folder

@@ -1,5 +1,6 @@
 "use client";
 
+import { libraryReading } from "@/lib/reading-navigation";
 import Link from "next/link";
 import { useLayoutEffect, useRef, useState } from "react";
 import { ReadError } from "@/lib/client";
@@ -94,7 +95,7 @@ function Review({
             稍后处理
           </button>
         ) : (
-          <Link prefetch={false} className="text-link" href="/projects">
+          <Link prefetch={false} className="text-link" href="/projects?manage=1">
             稍后处理
           </Link>
         )}
@@ -298,7 +299,7 @@ function Settings({
                 ? "选择跟进后，可以从知识库关联资料。"
                 : "暂无关联资料。打开一条知识库记录，即可关联项目。"}
             </p>
-            <Link prefetch={false} className="desk-cta" href="/library">
+            <Link prefetch={false} className="desk-cta" href={libraryReading}>
               打开知识库 <CaretRight />
             </Link>
           </>

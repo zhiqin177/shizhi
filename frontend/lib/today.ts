@@ -171,6 +171,7 @@ export type View =
   | "job"
   | "status"
   | "menu"
+  | "tools"
   | "find"
   | `project:${string}`
   | `entry:${string}`

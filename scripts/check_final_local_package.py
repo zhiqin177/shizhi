@@ -21,8 +21,8 @@ sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND = ROOT / "frontend"
 
-import local_runtime as rt  # noqa: E402
-import pack_local as pack  # noqa: E402
+import local_runtime as rt
+import pack_local as pack
 
 MANIFEST = "frontend/" + rt.BUNDLE
 ACTIVE = "active.sha256"
@@ -46,7 +46,10 @@ def isolated(root):
         and not git.is_symlink()
         and git.is_file()
         and git.read_text(encoding="utf-8").startswith("gitdir: ")
-        and not any((root / name).exists() for name in ("data", ".env", "backend/.env", ".local-desktop")),
+        and not any(
+            (root / name).exists()
+            for name in ("data", ".env", "backend/.env", ".local-desktop")
+        ),
         "仅可在隔离工作树运行。",
     )
 
@@ -61,7 +64,9 @@ def write(path, data):
 
 
 def manifest(files):
-    return json.dumps({"format": 1, "files": files}, sort_keys=True, ensure_ascii=False).encode()
+    return json.dumps(
+        {"format": 1, "files": files}, sort_keys=True, ensure_ascii=False
+    ).encode()
 
 
 def pin(local, files):
@@ -71,16 +76,25 @@ def pin(local, files):
 
 
 def regular_files(folder):
-    require(folder.resolve(strict=True) == folder and folder.is_dir(), "运行文件夹异常。")
+    require(
+        folder.resolve(strict=True) == folder and folder.is_dir(), "运行文件夹异常。"
+    )
 
     def unreadable(_):
         raise Failure("运行目录无法完整读取。")
 
-    for directory, folders, names in os.walk(folder, followlinks=False, onerror=unreadable):
+    for directory, folders, names in os.walk(
+        folder, followlinks=False, onerror=unreadable
+    ):
         folders[:] = [
-            sub for sub in folders if sub not in pack.EXCLUDE and not sub.lower().startswith(".env")
+            sub
+            for sub in folders
+            if sub not in pack.EXCLUDE and not sub.lower().startswith(".env")
         ]
-        require(not any((Path(directory) / sub).is_symlink() for sub in folders), "运行目录含链接。")
+        require(
+            not any((Path(directory) / sub).is_symlink() for sub in folders),
+            "运行目录含链接。",
+        )
         for name in sorted(names):
             path = Path(directory) / name
             require(not path.is_symlink(), "运行目录含链接。")
@@ -109,7 +123,13 @@ def inputs():
             continue
         rel = path.relative_to(standalone).as_posix()
         require(
-            rel in {"server.js", "package.json", "public/icon.svg", "public/phosphor-license.txt"}
+            rel
+            in {
+                "server.js",
+                "package.json",
+                "public/icon.svg",
+                "public/phosphor-license.txt",
+            }
             or rel.startswith(("node_modules/", ".next/")),
             "前端运行目录含额外文件。",
         )
@@ -119,7 +139,10 @@ def inputs():
 def stage(local):
     build = FRONTEND / ".next"
     require(not (FRONTEND / rt.BUNDLE).exists(), "需要原生产构建，不能复用已导出的包。")
-    require(build.is_dir() and build.resolve(strict=True) == build, "前端构建目录缺失或异常。")
+    require(
+        build.is_dir() and build.resolve(strict=True) == build,
+        "前端构建目录缺失或异常。",
+    )
     snapshot = rt._read(build / rt.SNAPSHOT)
     indexed = json.loads(snapshot)["files"]
     for name in indexed:
@@ -139,7 +162,8 @@ def stage(local):
                 require(digest(raw) == indexed[rel], "复制期间文件版本已变化。")
             else:
                 require(
-                    rel.startswith("node_modules/") and source.suffix not in rt.RUNTIME_TYPES,
+                    rel.startswith("node_modules/")
+                    and source.suffix not in rt.RUNTIME_TYPES,
                     "运行目录存在未登记的前端代码。",
                 )
         data = pack.bundled(name, raw, transient)
@@ -161,9 +185,13 @@ def stage(local):
         write(local / name, data)
     require(referenced and referenced <= icons, "样式中引用的图标未完整装入。")
     require({pack.DESKTOP + item for item in indexed} <= files.keys(), "运行清单漏项。")
-    require(any(name.startswith("backend/alembic/versions/") for name in files), "缺少迁移版本。")
     require(
-        rt._read(build / rt.SNAPSHOT) == snapshot and rt.complete(FRONTEND), "复制期间构建发生变化。"
+        any(name.startswith("backend/alembic/versions/") for name in files),
+        "缺少迁移版本。",
+    )
+    require(
+        rt._read(build / rt.SNAPSHOT) == snapshot and rt.complete(FRONTEND),
+        "复制期间构建发生变化。",
     )
     pin(local, files)
     return files, sorted(icons), sorted(referenced)
@@ -175,7 +203,8 @@ def check_imports(project, local):
     launch = ast.parse(rt._read(project / "scripts/launch.py"))
     require(
         any(
-            isinstance(n, ast.Call) and ast.unparse(n.func) == "desktop_root" for n in ast.walk(launch)
+            isinstance(n, ast.Call) and ast.unparse(n.func) == "desktop_root"
+            for n in ast.walk(launch)
         ),
         "外层启动程序没有选择本机版。",
     )
@@ -190,7 +219,10 @@ def check_imports(project, local):
         "内层模块搜索顺序已变化。",
     )
     for node in ast.walk(launch):
-        if not isinstance(node, ast.ImportFrom) or node.module in {"pathlib", "local_runtime"}:
+        if not isinstance(node, ast.ImportFrom) or node.module in {
+            "pathlib",
+            "local_runtime",
+        }:
             continue
         mod = node.module
         if mod.startswith("app."):
@@ -208,23 +240,34 @@ def check_imports(project, local):
             for target in n.targets
             if isinstance(target, ast.Name)
         )
-        require(all(item.name in names for item in node.names), "内层程序缺少外层引用的入口。")
+        require(
+            all(item.name in names for item in node.names),
+            "内层程序缺少外层引用的入口。",
+        )
 
 
 def verify(project, expected):
     """Require a closed inventory in addition to the launcher's own structural checks."""
     local = project / ".local-desktop"
     require(rt.desktop_root(project, isolated=False) == local, "没有选中本机版。")
-    require(rt.desktop_root(project, isolated=True) == project, "隔离模式错误选中了本机版。")
-    require(rt.contents(local / "frontend") == expected, "候选清单与已核对的构建不一致。")
+    require(
+        rt.desktop_root(project, isolated=True) == project, "隔离模式错误选中了本机版。"
+    )
+    require(
+        rt.contents(local / "frontend") == expected, "候选清单与已核对的构建不一致。"
+    )
     for name in OUTER:
-        require(digest(rt._read(project / name)) == expected[name], "内外启动脚本不一致。")
+        require(
+            digest(rt._read(project / name)) == expected[name], "内外启动脚本不一致。"
+        )
     check_imports(project, local)
     for script in ("launch", "desk_host", "mac_desktop", "reader_host"):
         tree = ast.parse(rt._read(local / "scripts" / (script + ".py")))
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom) and node.module == "local_runtime":
-                require(all(hasattr(rt, x.name) for x in node.names), "运行辅助函数不兼容。")
+                require(
+                    all(hasattr(rt, x.name) for x in node.names), "运行辅助函数不兼容。"
+                )
     return local
 
 
@@ -279,6 +322,7 @@ assert not list(work.iterdir())
                 },
                 timeout=40,
                 capture_output=True,
+                check=False,  # Validate the exit status with the result below.
             )
             require(
                 result.returncode == 0 and not any(work.iterdir()),
@@ -289,12 +333,19 @@ assert not list(work.iterdir())
 
 def check_templates(local, files):
     # Exercise local_runtime.runtime() without issuing credentials or launching Next.
-    dummy = SimpleNamespace(token_hex=lambda n: "0" * (2 * n), token_bytes=lambda n: bytes(n))
+    dummy = SimpleNamespace(
+        token_hex=lambda n: "0" * (2 * n), token_bytes=lambda n: bytes(n)
+    )
     with patch.object(rt, "secrets", dummy), rt.runtime(local / "frontend") as target:
         target = target.resolve(strict=True)
-        expected = {name.removeprefix(pack.DESKTOP) for name in files if name.startswith(pack.DESKTOP)}
+        expected = {
+            name.removeprefix(pack.DESKTOP)
+            for name in files
+            if name.startswith(pack.DESKTOP)
+        }
         require(
-            {p.relative_to(target).as_posix() for p in regular_files(target)} == expected,
+            {p.relative_to(target).as_posix() for p in regular_files(target)}
+            == expected,
             "临时前端副本漏项。",
         )
         for rel in expected:
@@ -303,9 +354,13 @@ def check_templates(local, files):
                 for key in rt.TEMPLATES[rel]:
                     require(rt.placeholder(key) not in data, "运行模板仍含未替换项。")
                 if rel.endswith(".json"):
-                    require(isinstance(json.loads(data), dict), "前端模板恢复后格式不符。")
+                    require(
+                        isinstance(json.loads(data), dict), "前端模板恢复后格式不符。"
+                    )
             else:
-                require(digest(data) == files[pack.DESKTOP + rel], "运行时文件复制不一致。")
+                require(
+                    digest(data) == files[pack.DESKTOP + rel], "运行时文件复制不一致。"
+                )
 
 
 def rejected(project):
@@ -399,7 +454,10 @@ def check():
     isolated(ROOT)
     isolated(FRONTEND.parent)
     require(pack.ROOT == ROOT, "打包脚本必须来自同一工作树。")
-    require(rt.LAUNCHERS == OUTER and rt.STANDALONE == pack.DESKTOP, "启动与打包路径约定不一致。")
+    require(
+        rt.LAUNCHERS == OUTER and rt.STANDALONE == pack.DESKTOP,
+        "启动与打包路径约定不一致。",
+    )
     with tempfile.TemporaryDirectory(prefix="shizhi-offline-pin-") as scratch:
         work = Path(scratch).resolve()
         project = work / "project"
@@ -423,14 +481,23 @@ def check():
         shutil.copytree(backup, restored, symlinks=True)
         restored.rename(local)
         verify(project, files)
-        require(rt._read(local / MANIFEST) == manifest(files), "恢复后的清单字节不一致。")
-        require(rt._read(local / ACTIVE) == rt._read(backup / ACTIVE), "恢复后的校验值不一致。")
+        require(
+            rt._read(local / MANIFEST) == manifest(files), "恢复后的清单字节不一致。"
+        )
+        require(
+            rt._read(local / ACTIVE) == rt._read(backup / ACTIVE),
+            "恢复后的校验值不一致。",
+        )
         check_templates(local, files)
-        require(cold_imports(project, local) == starts, "恢复后的启动模块与备份前不一致。")
+        require(
+            cold_imports(project, local) == starts, "恢复后的启动模块与备份前不一致。"
+        )
         return {
             "cold_imports_before_and_after": starts,
             "files": len(files),
-            "app_python": sum(n.startswith("backend/app/") and n.endswith(".py") for n in files),
+            "app_python": sum(
+                n.startswith("backend/app/") and n.endswith(".py") for n in files
+            ),
             "alembic_python": sum(n.startswith("backend/alembic/") for n in files),
             "resources": len(pack.RESOURCES),
             "scripts": len(pack.SCRIPTS),

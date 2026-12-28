@@ -17,7 +17,7 @@ import {
   within,
 } from "@testing-library/react";
 import { BriefsPage } from "@/components/briefs";
-import { Today } from "@/components/today";
+import { Intake as Today } from "@/components/today";
 import { BriefInfo } from "@/components/reading";
 import { highlights, loadDesk } from "@/lib/today";
 import { webcrypto } from "node:crypto";

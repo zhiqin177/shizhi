@@ -5,13 +5,23 @@ be captured. Errors report a step number, not HTML, URLs, request bodies or code
 """
 
 import os
+import sys
 import tempfile
 from pathlib import Path
 from urllib.parse import unquote
 
+# Resolve the sibling backend even when this is the first script imported.
+_BACKEND = str(Path(__file__).resolve().parents[1] / "backend")
+if _BACKEND not in sys.path:
+    sys.path.insert(0, _BACKEND)
+
 import check_journal_ui as journal
 import demo_journal
 import demo_today
+from app.core.config import OWNER, Config, Paths
+from app.main import create_app
+from app.repositories.owned import writing
+from app.services.library import put_report
 from check_operations_ui import (
     DeskProbe,
     SyntheticAccounts,
@@ -22,11 +32,6 @@ from check_operations_ui import (
 from check_today_ui import VIEWPORTS, browser_for, check, snapshot
 from desk_host import FRONTEND, api_server, ensure_build, web_server
 from playwright.sync_api import expect
-
-from app.core.config import OWNER, Config, Paths
-from app.main import create_app
-from app.repositories.owned import writing
-from app.services.library import put_report
 
 EVIDENCE = Path(__file__).resolve().parents[1] / "docs/evidence/阶段3-8"
 TERM = "落叶松样方"
@@ -46,7 +51,9 @@ def seed_reports(app):
                 excerpt = TERM + "的记录已完成。需要在下次复测时核对海拔和坡向。"
             else:
                 region = ["北坡", "南坡", "山脊", "溪谷", "林缘", "湿地"][i % 6]
-                season = ["冬季", "秋季", "夏季", "春季", "前一年冬季", "前一年秋季"][i // 6]
+                season = ["冬季", "秋季", "夏季", "春季", "前一年冬季", "前一年秋季"][
+                    i // 6
+                ]
                 title = region + " · " + season + "植被观测记录"
                 excerpt = [
                     "对照固定照片和标记点，记录植被覆盖率的变化。",
@@ -55,7 +62,12 @@ def seed_reports(app):
                 ][i % 3]
             text = f"# {title}\n{excerpt}\n样方编号 {i + 1:02d}"
             outcome, row = put_report(
-                db, OWNER, f"林间观测-{i + 1:02d}.md", text, len(text.encode()), stamp=when
+                db,
+                OWNER,
+                f"林间观测-{i + 1:02d}.md",
+                text,
+                len(text.encode()),
+                stamp=when,
             )
             check(outcome == "added", "虚构材料重复")
             row.created_at = row.updated_at = when
@@ -63,8 +75,14 @@ def seed_reports(app):
 
 def private(pr):
     p = pr.page
-    check(TERM not in unquote(p.url) and "植被" not in unquote(p.url), "关键词出现在页面地址")
-    check(not p.evaluate("localStorage.length + sessionStorage.length"), "浏览器写入了检索内容")
+    check(
+        TERM not in unquote(p.url) and "植被" not in unquote(p.url),
+        "关键词出现在页面地址",
+    )
+    check(
+        not p.evaluate("localStorage.length + sessionStorage.length"),
+        "浏览器写入了检索内容",
+    )
     history = p.evaluate("JSON.stringify(history.state)")
     check(TERM not in history and "植被" not in history, "检索词进入了历史状态")
 
@@ -105,7 +123,9 @@ def archive(pr, config, app, widths):
     expect(p.locator(".recent")).to_contain_text("37 条资料")
     expect(p.locator(".recent")).not_to_contain_text("林间观测手册")
     check(
-        p.locator(".recent").evaluate("el=>el.previousElementSibling.className==='intro'"),
+        p.locator(".recent").evaluate(
+            "el=>el.previousElementSibling.className==='intro'"
+        ),
         "资料未优先显示",
     )
     pr.inspect("无项目的今日", widths)
@@ -216,7 +236,9 @@ def archive(pr, config, app, widths):
         expect(p.get_by_role("button", name="移除筛选 · 报告")).to_be_visible()
         expect(entry).to_be_focused()
         expect(entry).to_be_in_viewport()
-        p.wait_for_function("y => Math.abs(scrollY - y) < 4", arg=original, timeout=3500)
+        p.wait_for_function(
+            "y => Math.abs(scrollY - y) < 4", arg=original, timeout=3500
+        )
         private(pr)
     pr.resize(1440)
     button(p, "移除筛选 · 报告").click()
@@ -225,7 +247,9 @@ def archive(pr, config, app, widths):
     record = rows.first
     name = record.locator("strong").first.inner_text()
     record.locator(".record-tools .icon-button").evaluate("b=>{b.click();b.click()}")
-    expect(record.locator(".record-tools .icon-button")).to_have_attribute("aria-pressed", "true")
+    expect(record.locator(".record-tools .icon-button")).to_have_attribute(
+        "aria-pressed", "true"
+    )
     check(pr.log.count(("PATCH", "library/{id}")) == 1, "重复收藏")
     private(pr)
     p.get_by_role("link", name="我的收藏").click()
@@ -240,14 +264,18 @@ def archive(pr, config, app, widths):
     expect(p.locator(".empty-box")).to_contain_text("还没有收藏问答")
     pr.visit("/library")
     expect(p.locator(".result-head")).to_contain_text("37 条")
-    expect(record.locator(".record-tools .icon-button")).to_have_attribute("aria-pressed", "false")
+    expect(record.locator(".record-tools .icon-button")).to_have_attribute(
+        "aria-pressed", "false"
+    )
     pr.visit("/projects?action=new")
     pr.dialog.get_by_label("项目名称").fill("林间记录")
     pr.dialog.get_by_label("加入跟进").check()
     button(pr.dialog, "创建并跟进").click()
     expect(p.locator("main h1")).to_have_text("林间记录")
     p.get_by_role("link", name="为此项目选择进度文件").click()
-    expect(pr.dialog.get_by_label("对应项目").locator("option:checked")).to_have_text("林间记录")
+    expect(pr.dialog.get_by_label("对应项目").locator("option:checked")).to_have_text(
+        "林间记录"
+    )
     pr.close()
     check(not source_state(app), "预填项目自动接入来源")
     pr.verify()
@@ -291,7 +319,8 @@ def workbench(pr, config, app, widths):
     before = source_state(app)
     pr.activate(p.locator(".source-overview").get_by_role("button", name="已启用"))
     check(
-        p.locator(".source-card:visible").count() == sum(bool(x[1]) for x in before.values()),
+        p.locator(".source-card:visible").count()
+        == sum(bool(x[1]) for x in before.values()),
         "来源筛选不符",
     )
     pr.activate(p.locator(".daily .source-links a").first)
@@ -355,7 +384,9 @@ def reading(pr, mobile, config, app, widths):
     tools = phone.locator(".reading-tools")
     mobile.activate(tools.get_by_role("button", name="研究"))
     expect(phone.locator(".edition-body>section").nth(1).locator("h2")).to_be_focused()
-    middle = phone.locator(".edition-body>section").nth(1).locator(".edition-story").nth(1)
+    middle = (
+        phone.locator(".edition-body>section").nth(1).locator(".edition-story").nth(1)
+    )
     middle.evaluate("n=>window.scrollBy(0,n.getBoundingClientRect().top-72)")
     before_size = middle.evaluate("n=>n.getBoundingClientRect().top")
     mobile.activate(button(phone, "大字阅读"))
@@ -390,15 +421,22 @@ def reading(pr, mobile, config, app, widths):
     opener = story.first.get_by_role("button")
     mobile.activate(opener)
     mobile.activate(button(mobile.dialog, "下一条摘录"))
-    expect(mobile.dialog.locator("h3")).to_have_text(story.nth(1).locator("h3").inner_text())
+    expect(mobile.dialog.locator("h3")).to_have_text(
+        story.nth(1).locator("h3").inner_text()
+    )
     mobile.inspect("连续查阅出处", widths)
     mobile.activate(button(mobile.dialog, "上一条摘录"))
-    expect(mobile.dialog.locator("h3")).to_have_text(story.first.locator("h3").inner_text())
+    expect(mobile.dialog.locator("h3")).to_have_text(
+        story.first.locator("h3").inner_text()
+    )
     mobile.close(opener)
     mobile.activate(tools.get_by_role("button", name="资讯"))
     mobile.activate(button(phone, "回到顶部"))
     phone.wait_for_function("window.scrollY<2")
-    check(phone.url == origin and len(mobile.log) == total, "阅读工具改变地址或发起业务请求")
+    check(
+        phone.url == origin and len(mobile.log) == total,
+        "阅读工具改变地址或发起业务请求",
+    )
     mobile.activate(phone.get_by_role("link", name="返回", exact=True))
     expect(phone.locator(".press-card")).to_have_count(2)
     mobile.activate(phone.locator(".press-card").first)
@@ -412,7 +450,9 @@ def reading(pr, mobile, config, app, widths):
     mobile.contains(".phone-cover", "拾知晚报")
     mobile.activate(phone.locator(".phone-cover"))
     mobile.contains(".edition-title", "拾知晚报")
-    phone.wait_for_function("n=>Math.abs(window.scrollY-n)<4", arg=current, timeout=3500)
+    phone.wait_for_function(
+        "n=>Math.abs(window.scrollY-n)<4", arg=current, timeout=3500
+    )
     journal.verify_storage(phone, paired=True)
     check(before == (snapshot(app), source_state(app)), "阅读操作改变原库")
     pr.activate(button(p, "撤销"))
@@ -422,7 +462,8 @@ def reading(pr, mobile, config, app, widths):
         mobile.activate(button(phone, "刷新"))
     phone.get_by_text("配对已失效或被撤销").wait_for()
     check(
-        not phone.locator(".reading-tools,.edition-body,.edition-quote").count(), "失效时未清空阅读内容"
+        not phone.locator(".reading-tools,.edition-body,.edition-quote").count(),
+        "失效时未清空阅读内容",
     )
     mobile.fail_as_expected("POST", "reading", 401)
     journal.verify_storage(phone, paired=False)
@@ -438,14 +479,19 @@ def run(engine, capture, quick=False, section="all"):
     if "SHIZHI_INSTANCE_DIR" in os.environ or EVIDENCE.is_symlink():
         raise SystemExit("不接受外部实例或证据链接。")
     if engine == "webkit" and (FRONTEND / "node_modules/.cache/playwright").is_dir():
-        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(FRONTEND / "node_modules/.cache/playwright")
+        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(
+            FRONTEND / "node_modules/.cache/playwright"
+        )
     if capture and (quick or engine != "chrome"):
         raise SystemExit("交付截图须使用 Chrome 四档完整检查。")
     ensure_build()
     widths = [1440, 390] if quick else list(VIEWPORTS)
     journal.EVIDENCE = EVIDENCE
     count = 0
-    with tempfile.TemporaryDirectory(prefix="shizhi-ux-") as folder, browser_for(engine) as browser:
+    with (
+        tempfile.TemporaryDirectory(prefix="shizhi-ux-") as folder,
+        browser_for(engine) as browser,
+    ):
         root = Path(folder).resolve()
         if section in ("all", "archive"):
             cfg = Config(Paths(root / "user", root / ".local-config"))
@@ -482,7 +528,11 @@ def run(engine, capture, quick=False, section="all"):
             with api_server(app) as api, web_server(api, demo=True) as (url, _):
                 pr = journal.JournalProbe(browser, url, capture=capture, audit=True)
                 mobile = journal.Mobile(
-                    browser, app.state.endpoint.origin, capture=capture, audit=True, touch=True
+                    browser,
+                    app.state.endpoint.origin,
+                    capture=capture,
+                    audit=True,
+                    touch=True,
                 )
                 reading(pr, mobile, cfg, app, widths)
                 count += pr.visits + mobile.visits

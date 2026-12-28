@@ -21,7 +21,11 @@ ROOT = Path(__file__).resolve().parents[1] / "data" / "fictional-workspace"
 
 class Fiction:
     scope = EXAMPLE.model_copy(
-        update={"mode": "current", "workspace": digest("demo"), "product": digest("demo-reader")}
+        update={
+            "mode": "current",
+            "workspace": digest("demo"),
+            "product": digest("demo-reader"),
+        }
     )
 
     def __call__(self):

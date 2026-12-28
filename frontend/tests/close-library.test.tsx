@@ -195,7 +195,7 @@ it.each(["news", "tech", "product", "research"] as const)(
     await screen.findByText("最近入库");
     expect(screen.getByRole("link", { name: /管理知识库/ })).toHaveAttribute(
       "href",
-      "/library",
+      "/library?manage=1",
     );
     expect(screen.getByRole("link", { name: /收件进度/ })).toHaveAttribute(
       "href",

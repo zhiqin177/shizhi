@@ -11,22 +11,35 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
+from httpx import HTTPError
+from sqlalchemy.exc import SQLAlchemyError
 
 PRODUCT = Path(__file__).resolve().parents[1]
 BACKEND = PRODUCT / "backend"
 sys.path.insert(0, str(BACKEND))
-from app.core.config import Config, Paths, secret_in  # noqa: E402
-from app.main import create_app  # noqa: E402
-from app.schemas.contracts import JobView, Provider, State  # noqa: E402
-from app.services.permissions import HIDDEN, UNSAFE  # noqa: E402
+from app.core.config import Config, Paths, secret_in
+from app.core.errors import AppError
+from app.main import create_app
+from app.schemas.contracts import JobView, Provider, State
+from app.services.permissions import HIDDEN, UNSAFE
 
 STAGE = "阶段2-1"
 EVIDENCE = PRODUCT / "docs" / "evidence" / STAGE
 CLOCK = ZoneInfo("Asia/Shanghai")
-PROVIDERS = {"chatgpt": "ChatGPT 订阅", "deepseek": "DeepSeek Harness", "api": "自填兼容 API"}
+PROVIDERS = {
+    "chatgpt": "ChatGPT 订阅",
+    "deepseek": "DeepSeek Harness",
+    "api": "自填兼容 API",
+}
 REFS = ["N1", "N2", "R1", "P1", "P2"]
 PREFIX = "/api/v1/"
-NAMES = {"N1": "发布说明", "N2": "独立测试", "R1": "研究建议", "P1": "项目期限", "P2": "待定日期"}
+NAMES = {
+    "N1": "发布说明",
+    "N2": "独立测试",
+    "R1": "研究建议",
+    "P1": "项目期限",
+    "P2": "待定日期",
+}
 
 
 def now():
@@ -92,11 +105,17 @@ def reserve(data, approval, job):
     filename = folder / (approval + ".json")
     try:
         with filename.open("x", encoding="utf-8") as file:
-            file.write(json.dumps({"job": job.id, "provider": job.provider.value, "time": now()}))
+            file.write(
+                json.dumps(
+                    {"job": job.id, "provider": job.provider.value, "time": now()}
+                )
+            )
             file.flush()
             os.fsync(file.fileno())
     except FileExistsError:
-        raise SystemExit("这一批次已用过，拒绝重发。请在最近记录中查看原结果。") from None
+        raise SystemExit(
+            "这一批次已用过，拒绝重发。请在最近记录中查看原结果。"
+        ) from None
 
 
 def measurement(value):
@@ -107,7 +126,9 @@ def seconds(value):
     return "-" if value is None else f"{value / 1000:.3f}s"
 
 
-def append_record(job, verified, *, stage=STAGE, evidence=None, description="虚构材料摘要"):
+def append_record(
+    job, verified, *, stage=STAGE, evidence=None, description="虚构材料摘要"
+):
     if not job.usage.attempted:
         raise SystemExit("未进入真实模型请求，保留待验，不写冒烟记录。")
     folder = EVIDENCE if evidence is None else evidence
@@ -123,7 +144,9 @@ def append_record(job, verified, *, stage=STAGE, evidence=None, description="虚
         and job.summary
         and usage.structure in ("valid", "omissions")
     )
-    outcome = ("通过" if usage.structure == "valid" else "瑕疵待打分") if passed else "失败"
+    outcome = (
+        ("通过" if usage.structure == "valid" else "瑕疵待打分") if passed else "失败"
+    )
     verdict = {
         "invalid": "不合规",
         "unchecked": "未取得有效结构",
@@ -177,7 +200,9 @@ def markdown(value):
 
 
 def save_examples(job):
-    stamp = datetime.fromtimestamp(job.created_at / 1000, CLOCK).strftime("%Y%m%d-%H%M%S")
+    stamp = datetime.fromtimestamp(job.created_at / 1000, CLOCK).strftime(
+        "%Y%m%d-%H%M%S"
+    )
     path = PRODUCT / "docs" / "阶段文档" / f"{STAGE}样例打分-{stamp}.md"
     lines = [
         "# 拾知 · 首轮摘要打分",
@@ -247,7 +272,11 @@ def run(provider, approval, accept_metered):
             client,
             "POST",
             path + "/confirm",
-            {"confirm": True, "revision": job.revision, "accept_metered": accept_metered},
+            {
+                "confirm": True,
+                "revision": job.revision,
+                "accept_metered": accept_metered,
+            },
         )
         deadline = time.monotonic() + settings.timeout + 50
         while time.monotonic() < deadline:
@@ -263,15 +292,28 @@ def run(provider, approval, accept_metered):
         with local_service() as restarted:
             request(restarted, "POST", "session", {"invite_code": settings.invite})
             stored = JobView.model_validate(request(restarted, "GET", path))
-            visible = any(item["id"] == result.id for item in request(restarted, "GET", "jobs")["jobs"])
-            verified = result == stored and stored.materials == job.materials and visible
+            visible = any(
+                item["id"] == result.id
+                for item in request(restarted, "GET", "jobs")["jobs"]
+            )
+            verified = (
+                result == stored and stored.materials == job.materials and visible
+            )
             request(restarted, "DELETE", "session")
     finally:
         passed = append_record(result, verified)
     if not passed:
-        print("未通过，已停止。", result.error.code if result.error else "持久化或校验失败")
+        print(
+            "未通过，已停止。",
+            result.error.code if result.error else "持久化或校验失败",
+        )
         return 1
-    print("完成单次请求与重启读回。", len(result.summary.items), "条。结构", result.usage.structure)
+    print(
+        "完成单次请求与重启读回。",
+        len(result.summary.items),
+        "条。结构",
+        result.usage.structure,
+    )
     save_examples(result)
     return 0
 
@@ -280,15 +322,31 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--provider", required=True, choices=list(PROVIDERS))
     parser.add_argument(
-        "--confirm-once", required=True, action="store_true", help="本人已单独同意本次真实调用"
+        "--confirm-once",
+        required=True,
+        action="store_true",
+        help="本人已单独同意本次真实调用",
     )
-    parser.add_argument("--approval", required=True, help="本次授权的唯一非私密批次名，如日期加用途")
-    parser.add_argument("--accept-metered", action="store_true", help="仅另获费用授权的按量渠道使用")
+    parser.add_argument(
+        "--approval", required=True, help="本次授权的唯一非私密批次名，如日期加用途"
+    )
+    parser.add_argument(
+        "--accept-metered", action="store_true", help="仅另获费用授权的按量渠道使用"
+    )
     args = parser.parse_args()
     if not re.fullmatch(r"[a-z0-9-]{4,50}", args.approval):
         parser.error("请使用 4 至 50 位小写字母、数字或连字符作为批次名")
     try:
         return run(Provider(args.provider), args.approval, args.accept_metered)
-    except Exception as exc:
+    except (
+        AppError,
+        AssertionError,
+        HTTPError,
+        LookupError,
+        OSError,
+        RuntimeError,
+        SQLAlchemyError,
+        ValueError,
+    ) as exc:
         print("验证已停止，未自动重发。请核对本机状态及记录。", type(exc).__name__)
         return 1

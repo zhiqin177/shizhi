@@ -331,7 +331,7 @@ function Devices({
           close={() => show(false)}
           device
           action={
-            <Link prefetch={false} href="/devices" className={s.action}>
+            <Link prefetch={false} href="/devices?manage=1" className={s.action}>
               打开设备管理
             </Link>
           }

@@ -31,13 +31,12 @@ def capture():
     os.environ["SHIZHI_INSTANCE_DIR"] = str(folder)
     sys.addaudithook(offline_only)
     sys.path[:0] = [str(BACKEND), str(BACKEND / "tests")]
+    from app.core.config import Paths
     from library_support import call
     from test_progress import progress_inputs, propose
     from test_reading_index import PROJ, describe, timeline
     from test_reading_project_decisions import submit
     from test_research_replay import offline
-
-    from app.core.config import Paths
 
     paths = Paths(folder / "data", folder / ".env")
     with offline(paths) as user:
@@ -55,7 +54,9 @@ def capture():
         assert dated["project"]["state"] == "completed"
         assert dated["project"]["due"] == "2026-08-29"
         assert not dated["changes"]
-        body.update(accepted=accepted, finished=finished, dated=dated, after=call(user, PROJ))
+        body.update(
+            accepted=accepted, finished=finished, dated=dated, after=call(user, PROJ)
+        )
 
     with offline(paths) as user:
         body["reopened"] = timeline(user, project)
@@ -105,7 +106,9 @@ def main():
         ui = workspace / "frontend"
         for folder in ("app", "components", "lib"):
             shutil.copytree(
-                FRONTEND / folder, ui / folder, ignore=shutil.ignore_patterns(".env*", ".*")
+                FRONTEND / folder,
+                ui / folder,
+                ignore=shutil.ignore_patterns(".env*", ".*"),
             )
         for name in ("package.json", "tsconfig.json", "vitest.config.mts"):
             shutil.copyfile(FRONTEND / name, ui / name)
@@ -115,7 +118,9 @@ def main():
         (ui / "node_modules").mkdir()
         for module in (FRONTEND / "node_modules").iterdir():
             if not module.name.startswith("."):
-                (ui / "node_modules" / module.name).symlink_to(module, target_is_directory=True)
+                (ui / "node_modules" / module.name).symlink_to(
+                    module, target_is_directory=True
+                )
         cmd = [
             node,
             "--permission",

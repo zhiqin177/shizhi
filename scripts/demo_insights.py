@@ -6,15 +6,19 @@ import tempfile
 import time
 from pathlib import Path
 
-from demo_briefs import MINUTE, demo_app, materialize, recent_noon, service
-from example_data import invoke, write_json
-from launch import serve
-from sqlalchemy import select
+# Resolve the sibling backend even when this is the first script imported.
+_BACKEND = str(Path(__file__).resolve().parents[1] / "backend")
+if _BACKEND not in sys.path:
+    sys.path.insert(0, _BACKEND)
 
 from app.core.config import Config, Paths
 from app.models.library import Edition, Entry, Origin, Source, SyncRun
 from app.repositories.owned import writing
 from app.tools.daily import day
+from demo_briefs import MINUTE, demo_app, materialize, recent_noon, service
+from example_data import invoke, write_json
+from launch import serve
+from sqlalchemy import select
 
 REPORTS = [
     (
@@ -82,13 +86,23 @@ def wait(client, work):
 
 def source(client, kind, location, automatic=False):
     return invoke(
-        client, "POST", "sources", confirm=True, kind=kind, location=str(location), automatic=automatic
+        client,
+        "POST",
+        "sources",
+        confirm=True,
+        kind=kind,
+        location=str(location),
+        automatic=automatic,
     )
 
 
 def sync(client, grant):
     job = invoke(
-        client, "POST", "sources/" + grant["id"] + "/sync", confirm=True, version=grant["version"]
+        client,
+        "POST",
+        "sources/" + grant["id"] + "/sync",
+        confirm=True,
+        version=grant["version"],
     )
     wait(client, job)
 
@@ -146,11 +160,17 @@ def morning(client, root, noon):
     sync(client, concepts)
     # Align the two simulated imports with the same replay clock as the original five entries.
     with writing(client.app.state.db) as db:
-        for origin in db.scalars(select(Origin).where(Origin.source_id == concepts["id"])):
+        for origin in db.scalars(
+            select(Origin).where(Origin.source_id == concepts["id"])
+        ):
             entry = db.get(Entry, origin.entry_id)
             entered = entry.published_at + MINUTE
-            entry.created_at = entry.updated_at = origin.created_at = origin.observed_at = entered
-            for edition in db.scalars(select(Edition).where(Edition.entry_id == entry.id)):
+            entry.created_at = entry.updated_at = origin.created_at = (
+                origin.observed_at
+            ) = entered
+            for edition in db.scalars(
+                select(Edition).where(Edition.entry_id == entry.id)
+            ):
                 edition.created_at = edition.observed_at = entered
         grant = db.get(Source, concepts["id"])
         grant.created_at = nine
@@ -167,7 +187,9 @@ def seed_insights(client, root, noon):
 def evening_updates(client, root, noon):
     scheduler = client.app.state.scheduler
     folder = root / "Grok Bot 每日投递"
-    src = next(r for r in invoke(client, "GET", "sources") if r["kind"] == "grok_folder")
+    src = next(
+        r for r in invoke(client, "GET", "sources") if r["kind"] == "grok_folder"
+    )
     # Later additions use explicit local sync. They must never enter the noon issue.
     for index, row in enumerate(
         [
@@ -228,8 +250,12 @@ def main():
     with tempfile.TemporaryDirectory(prefix="shizhi-insights-") as folder:
         noon = recent_noon()
         config = prepare(Path(folder).resolve(), noon)
-        print("本机虚构体验 · 从「资讯与方法」查看 Grok Bot 日报。本次不会连接个人来源或调用模型。")
-        return serve(config, inspection(config, noon, preview), port=0, section="/#news")
+        print(
+            "本机虚构体验 · 从「资讯与方法」查看 Grok Bot 日报。本次不会连接个人来源或调用模型。"
+        )
+        return serve(
+            config, inspection(config, noon, preview), port=0, section="/#news"
+        )
 
 
 if __name__ == "__main__":

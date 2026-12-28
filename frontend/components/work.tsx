@@ -1,5 +1,7 @@
 "use client";
 
+import { MainNav, More } from "./daily-reading/navigation";
+import { libraryReading, libraryReturn } from "@/lib/reading-navigation";
 import { DeskLink, Sidebar, useWorkKey, useFirstRead } from "./desk-navigation";
 import Link from "next/link";
 import {
@@ -22,13 +24,11 @@ import {
   ArrowLeft,
   CaretRight,
   CheckCircle,
-  Laptop,
   List,
   SignOut,
-  SunHorizon,
   WarningCircle,
 } from "./icons";
-import { sections, WorkLinks, type Section } from "./work-links";
+import { sections, type Section } from "./work-links";
 import { needsCheck, WorkspaceContext } from "./use-work";
 
 type WorkProps = {
@@ -56,6 +56,7 @@ function WorkPage({ section, child, children, reading }: WorkProps) {
     first?.data?.demonstration,
   );
   const [menu, showMenu] = useState(false);
+  const [tools, showTools] = useState(false);
   const [error, setError] = useState<ReadError | undefined>(first?.error);
   const [leaving, setLeaving] = useState(false);
   const ending = useRef(false);
@@ -162,18 +163,11 @@ function WorkPage({ section, child, children, reading }: WorkProps) {
     goToLogin();
   }
   const title = sections[section];
-  const fromToday =
-    section === "library" &&
-    state.pending &&
-    "entry" in state.pending &&
-    state.pending.pane !== undefined &&
-    state.path === "/library/" + state.pending.entry;
-  const fromNews =
-    section === "library" &&
-    state.pending &&
-    "article" in state.pending &&
-    state.path === "/library/" + state.pending.report;
-  const parent = fromToday ? "/today" : fromNews ? "/news" : "/" + section;
+  const origin =
+    section === "library" ? libraryReturn(state.path, state.pending) : null;
+  const parent =
+    origin?.href ??
+    (section === "projects" ? "/projects?manage=1" : "/" + section);
   if (demo === undefined)
     return (
       <main className="sr-feedback">
@@ -193,46 +187,36 @@ function WorkPage({ section, child, children, reading }: WorkProps) {
       </WorkspaceContext.Provider>
     );
   const nav = (
-    <nav aria-label="工作台导航" className="nav-links">
-      <DeskLink href="/today" close={() => showMenu(false)}>
-        <SunHorizon aria-hidden />
-        今日
-      </DeskLink>
-      <WorkLinks current={section} close={() => showMenu(false)} />
-    </nav>
+    <MainNav
+      current={
+        section === "library" || section === "projects"
+          ? section
+          : section === "bookmarks"
+            ? "saved"
+            : undefined
+      }
+      tools={() => {
+        showMenu(false);
+        showTools(true);
+      }}
+      account={
+        <button onClick={logout} disabled={leaving}>
+          <SignOut size={19} aria-hidden />
+          退出登录
+        </button>
+      }
+    />
   );
   return (
     <WorkspaceContext.Provider value={context}>
-      <div className="desk work">
+      <div className="reading-shell reading-management work">
         <a className="skip" href="#main">
           跳到主要内容
         </a>
-        <Sidebar>
-          <Logo />
-          {nav}
-          <div className="side-bottom">
-            <div className="account">
-              <span>
-                <Laptop size={19} aria-hidden />
-              </span>
-              <span>
-                我的工作台<small>{demo ? "虚构体验" : "本机私有"}</small>
-              </span>
-              <button
-                className="icon-button"
-                onClick={logout}
-                disabled={leaving}
-                title="退出登录"
-                aria-label="退出登录"
-              >
-                <SignOut size={19} />
-              </button>
-            </div>
-          </div>
-        </Sidebar>
-        <div className="workspace">
-          <header className="topbar">
-            <div className="topbar-inner">
+        <Sidebar>{nav}</Sidebar>
+        <div className="reading-tool-body">
+          <header className="reading-tool-header">
+            <div className="reading-tool-actions">
               <button
                 className="mobile-only icon-button"
                 onClick={() => showMenu(true)}
@@ -247,7 +231,7 @@ function WorkPage({ section, child, children, reading }: WorkProps) {
                       prefetch={false}
                       href={parent}
                       onNavigate={(event) => {
-                        if (!fromToday && !fromNews) return;
+                        if (!origin?.restore) return;
                         // Only the matching push from a live view owns this
                         // history entry. Direct links still go to the library.
                         event.preventDefault();
@@ -255,19 +239,21 @@ function WorkPage({ section, child, children, reading }: WorkProps) {
                       }}
                     >
                       <ArrowLeft size={16} aria-hidden />
-                      {fromToday ? "今日" : fromNews ? "返回 AI 观察" : title}
+                      {origin?.label ?? title}
                     </Link>
                     <CaretRight size={13} aria-hidden />
                     <span>{child}</span>
                   </>
                 ) : (
                   <>
-                    <span className="mobile-only">
-                      <Logo />
-                    </span>
-                    <span className="wide-only">我的工作台</span>
+                    <DeskLink
+                      href={section === "library" ? libraryReading : "/today"}
+                    >
+                      <ArrowLeft size={16} aria-hidden />
+                      {section === "library" ? "返回知识库" : "今日阅读"}
+                    </DeskLink>
                     <CaretRight size={13} aria-hidden />
-                    <span>{title}</span>
+                    <span>{section === "library" ? "资料管理" : title}</span>
                   </>
                 )}
               </div>
@@ -294,15 +280,21 @@ function WorkPage({ section, child, children, reading }: WorkProps) {
         {menu && (
           <Modal
             title="导航"
-            variant="nav-drawer"
+            variant="reading-modal"
             onClose={() => showMenu(false)}
           >
-            <Logo />
-            {nav}
-            <button className="sync-link" onClick={logout} disabled={leaving}>
-              <SignOut />
-              退出登录
-            </button>
+            <nav className="reading-nav reading-drawer" aria-label="阅读导航">
+              {nav}
+            </nav>
+          </Modal>
+        )}
+        {tools && (
+          <Modal
+            title="更多工具"
+            variant="reading-modal"
+            onClose={() => showTools(false)}
+          >
+            <More />
           </Modal>
         )}
       </div>
@@ -354,7 +346,10 @@ export function ReadState({
       <WarningCircle aria-hidden size={20} />
       <div>{missing ? "这条记录已不可用。" : error.message}</div>
       {missing && back ? (
-        <a className="text-link" href={"/" + back}>
+        <a
+          className="text-link"
+          href={back === "library" ? libraryReading : "/" + back}
+        >
           返回{sections[back]}
         </a>
       ) : (

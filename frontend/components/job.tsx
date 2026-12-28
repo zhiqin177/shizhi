@@ -374,7 +374,7 @@ function JobView({ id }: { id: string }) {
             </div>
           )}
           {overdue && (
-            <Link prefetch={false} className="desk-cta" href="/models">
+            <Link prefetch={false} className="desk-cta" href="/models?tab=materials">
               重新选择材料
             </Link>
           )}
@@ -426,7 +426,7 @@ function JobView({ id }: { id: string }) {
                   <Link
                     prefetch={false}
                     className="outline-action"
-                    href="/models"
+                    href="/models?tab=materials"
                   >
                     暂不发送
                   </Link>
@@ -438,7 +438,7 @@ function JobView({ id }: { id: string }) {
             <div className="work-actions">
               <Link
                 prefetch={false}
-                href={connection ? "/models?tab=accounts" : "/models"}
+                href={connection ? "/models?tab=accounts" : "/models?tab=materials"}
                 className="outline-action"
               >
                 {waiting || job.error ? "重新预览" : "重新选择材料"}

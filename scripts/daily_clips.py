@@ -9,7 +9,13 @@ from example_data import invoke
 if TYPE_CHECKING:
     from app.schemas.briefs import Reading
 
-NAMES = {"N1": "试用范围", "N2": "独立实测", "N3": "会议室体验", "N4": "地铁体验", "N5": "上线判断"}
+NAMES = {
+    "N1": "试用范围",
+    "N2": "独立实测",
+    "N3": "会议室体验",
+    "N4": "地铁体验",
+    "N5": "上线判断",
+}
 SOURCES = {
     "release": ("N1", "announcement", "弦音 2.0 · 实时字幕"),
     "test": ("N2", "benchmark", "弦音 2.0 · 转写延迟"),

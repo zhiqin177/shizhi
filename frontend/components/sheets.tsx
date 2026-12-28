@@ -1,3 +1,4 @@
+import { libraryReading } from "@/lib/reading-navigation";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { readableTitle } from "@/lib/readable";
@@ -15,16 +16,11 @@ import {
   type Dashboard,
   type View,
 } from "@/lib/today";
-import { Logo } from "./brand";
+import { More } from "./daily-reading/navigation";
 import { Modal } from "./dialog";
 import { ArrowsClockwise, CaretRight, SignOut } from "./icons";
 import { Entries, Highlights, Problem, ProjectRows, type Open } from "./lists";
-import {
-  ArticleInfo,
-  EntryInfo,
-  JobInfo,
-  ProjectInfo,
-} from "./reading";
+import { ArticleInfo, EntryInfo, JobInfo, ProjectInfo } from "./reading";
 
 type Props = {
   desk: Dashboard;
@@ -59,9 +55,13 @@ export function DeskDialog({
   // opening, never change it or put the choice in a URL or shared routing state.
   const [category] = useState(() => {
     if (typeof document === "undefined") return;
-    const link = document.querySelector<HTMLAnchorElement>(".recent a.open-library");
+    const link = document.querySelector<HTMLAnchorElement>(
+      ".recent a.open-library",
+    );
     const selected = link && new URL(link.href).searchParams.get("category");
-    return (Object.keys(labels) as (keyof typeof labels)[]).find((k) => k === selected);
+    return (Object.keys(labels) as (keyof typeof labels)[]).find(
+      (k) => k === selected,
+    );
   });
   const projects = activeProjects(desk);
   const live = desk.live.data;
@@ -73,7 +73,8 @@ export function DeskDialog({
     if (view !== "recent" || !saved || !pane) return;
     pane.scrollTop = saved.scroll;
     const index = entries?.findIndex((c) => c.id === saved.id) ?? -1;
-    pane.querySelectorAll<HTMLElement>(".entry-row")[index]?.focus({ preventScroll: true });
+    const rows = pane.querySelectorAll<HTMLElement>(".entry-row");
+    rows[index]?.focus({ preventScroll: true });
     recent.current = undefined;
   }, [view, entries]);
   function returnToList() {
@@ -102,11 +103,13 @@ export function DeskDialog({
   const fail = (message: string) => (
     <Problem message={message} retry={reload} />
   );
-  if (view === "menu") {
+  if (view === "tools") {
+    label = "更多工具";
+    content = <More inDesk />;
+  } else if (view === "menu") {
     label = "导航";
     content = (
       <>
-        <Logo />
         {children}
         <button className="sync-link" onClick={() => open("status")}>
           <ArrowsClockwise />
@@ -138,7 +141,9 @@ export function DeskDialog({
       fail(desk.library.error.message)
     ) : entries?.length ? (
       <>
-        <p className="quiet" ref={summary}>按最近更新排列，展示前 {entries.length} 条。</p>
+        <p className="quiet" ref={summary}>
+          按最近更新排列，展示前 {entries.length} 条。
+        </p>
         <Entries
           cards={entries}
           projects={projects}
@@ -154,7 +159,7 @@ export function DeskDialog({
     content = live ? (
       <>
         <div className="eyebrow">
-          {desk.demo ? "隔离的虚构体验" : "个人工作台"} · 上海时间
+          {desk.demo ? "隔离的虚构体验" : "个人资料库"} · 上海时间
         </div>
         <dl className="facts">
           <div>
@@ -199,7 +204,8 @@ export function DeskDialog({
   } else if (view.startsWith("entry:")) {
     label = "资料与出处";
     const id = view.slice(6);
-    const start = page?.id === id ? page : { id, offset: position?.offset ?? 0 };
+    const start =
+      page?.id === id ? page : { id, offset: position?.offset ?? 0 };
     if (position && (position.ids.includes(id) || page?.id === id)) {
       content = position.paged ? (
         <WindowReader
@@ -226,8 +232,12 @@ export function DeskDialog({
       const index = scope.findIndex((c) => c.id === id);
       // Today's list already contains these cards. Read another window only
       // at its boundary or when the reader has moved past the loaded cards.
-      const atBoundary = index >= 0 ? index === scope.length - 1 : page?.id === id;
-      const expand = !origin && atBoundary && desk.library.data &&
+      const atBoundary =
+        index >= 0 ? index === scope.length - 1 : page?.id === id;
+      const expand =
+        !origin &&
+        atBoundary &&
+        desk.library.data &&
         desk.library.data.total > desk.library.data.items.length;
       content = expand ? (
         <WindowReader
@@ -238,16 +248,29 @@ export function DeskDialog({
         >
           {/* The existing detail link restores the scroll offset on mount.
               Wait for the footer before exposing that link on a return. */}
-          {(sequence, loading) => !loading && (
-            <EntryInfo key={view} id={id} authLost={authLost} sequence={sequence} back={returnToList} />
-          )}
+          {(sequence, loading) =>
+            !loading && (
+              <EntryInfo
+                key={view}
+                id={id}
+                authLost={authLost}
+                sequence={sequence}
+                back={returnToList}
+              />
+            )
+          }
         </WindowReader>
       ) : (
         <EntryInfo
-          key={view} id={id} authLost={authLost} back={returnToList}
+          key={view}
+          id={id}
+          authLost={authLost}
+          back={returnToList}
           sequence={adjacent(
-            scope.map((c) => entryTitle(c)), index,
-            (i) => open(`entry:${scope[i].id}`), returnToList,
+            scope.map((c) => entryTitle(c)),
+            index,
+            (i) => open(`entry:${scope[i].id}`),
+            returnToList,
           )}
         />
       );
@@ -265,17 +288,18 @@ export function DeskDialog({
       !position || position.news.includes(i) ? [{ item, i }] : [],
     );
     const item = news[index];
-    if (item) content = (
-      <ArticleInfo
-        item={item}
-        sequence={adjacent(
-          shown.map(({ item }) => readableTitle(item.title, item.excerpt)),
-          shown.findIndex(({ i }) => i === index),
-          (i) => open(`article:${shown[i].i}`),
-          returnToList,
-        )}
-      />
-    );
+    if (item)
+      content = (
+        <ArticleInfo
+          item={item}
+          sequence={adjacent(
+            shown.map(({ item }) => readableTitle(item.title, item.excerpt)),
+            shown.findIndex(({ i }) => i === index),
+            (i) => open(`article:${shown[i].i}`),
+            returnToList,
+          )}
+        />
+      );
   }
   return (
     <Modal
@@ -283,17 +307,21 @@ export function DeskDialog({
       title={label}
       onClose={close}
       variant={
-        view === "menu" ? "nav-drawer" : view === "find" ? "search-dialog" : ""
+        view === "menu" || view === "tools"
+          ? "reading-modal"
+          : view === "find"
+            ? "search-dialog"
+            : ""
       }
     >
       {content}
       {view === "next" && (
-        <Link prefetch={false} className="desk-cta" href="/projects">
+        <Link prefetch={false} className="desk-cta" href="/projects?manage=1">
           管理全部项目 <CaretRight />
         </Link>
       )}
       {view === "recent" && (
-        <Link prefetch={false} className="desk-cta" href="/library">
+        <Link prefetch={false} className="desk-cta" href={libraryReading}>
           搜索知识库 <CaretRight />
         </Link>
       )}

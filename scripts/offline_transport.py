@@ -1,15 +1,23 @@
 """Pure message preparation and injected test doubles for offline transport tests."""
 
+import sys
 from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
+
+# Resolve the sibling backend even when this is the first script imported.
+_BACKEND = str(Path(__file__).resolve().parents[1] / "backend")
+if _BACKEND not in sys.path:
+    sys.path.insert(0, _BACKEND)
 
 from app.tools import accounts as dispatch_guards
 from app.tools import providers
 
 
 def unavailable(*args, **kwargs):
-    raise RuntimeError("External account and provider access is disabled for test fixtures")
+    raise RuntimeError(
+        "External account and provider access is disabled for test fixtures"
+    )
 
 
 accounts = SimpleNamespace(

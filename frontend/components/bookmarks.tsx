@@ -1,4 +1,5 @@
 "use client";
+import { libraryReading } from "@/lib/reading-navigation";
 import { useDeskQuery } from "./desk-navigation";
 import { useState } from "react";
 import Link from "next/link";
@@ -153,7 +154,7 @@ function SavedRecords({
           {q || project
             ? "没有符合条件的收藏资料。"
             : "还没有收藏问答或报告。点知识库里的书签即可收藏。"}
-          <Link prefetch={false} href="/library" className="desk-cta">
+          <Link prefetch={false} href={libraryReading} className="desk-cta">
             打开知识库 <CaretRight aria-hidden />
           </Link>
         </div>
@@ -213,7 +214,7 @@ function Collection() {
               history.replaceState(
                 history.state,
                 "",
-                library ? "/bookmarks?tab=library" : "/bookmarks",
+                library ? "/bookmarks?tab=library" : "/bookmarks?manage=1",
               );
             }}
           >

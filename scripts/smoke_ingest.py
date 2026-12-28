@@ -6,19 +6,24 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
 
-from offline_transport import accounts, dispatch, providers
-from smoke import PRODUCT, append_record, reserve
+# Resolve the sibling backend even when this is the first script imported.
+_BACKEND = str(Path(__file__).resolve().parents[1] / "backend")
+if _BACKEND not in sys.path:
+    sys.path.insert(0, _BACKEND)
 
 from app.core.config import ALLOWED_MODEL, Config, Paths, secret_in
 from app.schemas.contracts import Material, Provider, State, Usage
 from app.services.agent import unique_keys
 from app.services.workspace_proof import SHAPE, Points
+from offline_transport import accounts, dispatch, providers
+from smoke import PRODUCT, append_record, reserve
 
 STAGE = "阶段2-7"
 BATCH = "ingest-27-reviewed-1"
@@ -28,7 +33,13 @@ FLOW = FOLDER / "test-flow.txt"
 APPROVED = "a10595890471c182e2ab6c91dd83a94d5b03f9138e9c5dbcfc65869c1b2946c3"
 FORMAT = "47a37812f6cf0dc5910ae12b9672acc6ea1a333909c4d8601b6089acc4c38a97"
 TRANSPORT = "6cfb40827a1f6ab422a91d50c7c193dae42bec6484b0f32a0255b48159e97fde"
-EXPECTED = (("P2", "5 MW"), ("P1", "5 mW"), ("P3", "3 片"), ("P5", "周三上午"), ("P4", "48 小时"))
+EXPECTED = (
+    ("P2", "5 MW"),
+    ("P1", "5 mW"),
+    ("P3", "3 片"),
+    ("P5", "周三上午"),
+    ("P4", "48 小时"),
+)
 
 
 class Stop(RuntimeError):
@@ -59,7 +70,8 @@ def payload():
     encoded = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
     require(
         checksum(encoded) == file["sample_digest"] == APPROVED
-        and checksum(json.dumps(SHAPE, sort_keys=True, separators=(",", ":"))) == FORMAT,
+        and checksum(json.dumps(SHAPE, sort_keys=True, separators=(",", ":")))
+        == FORMAT,
         "材料、指令或响应格式与授权范围不符。",
     )
     materials = [Material.model_validate(m) for m in value["materials"]]
@@ -82,7 +94,9 @@ def check_points(raw, materials):
     points = Points.model_validate(value)
     require(points.model_dump() == value, "返回文字或字段未经逐字确认。")
     sources = {m.ref: m.text for m in materials[:5]}
-    for n, (row, (ref, answer)) in enumerate(zip(points.points, EXPECTED, strict=True), 1):
+    for n, (row, (ref, answer)) in enumerate(
+        zip(points.points, EXPECTED, strict=True), 1
+    ):
         pattern = re.escape(answer).replace(r"\ ", r" *") + r"[。.]?"
         require(
             row.key == f"Q{n}"
@@ -125,12 +139,16 @@ def subscription(cfg):
 
 def ensure_stage():
     require(
-        not FLOW.is_symlink() and f"阶段={STAGE}" in FLOW.read_text(encoding="utf-8").splitlines(),
+        not FLOW.is_symlink()
+        and f"阶段={STAGE}" in FLOW.read_text(encoding="utf-8").splitlines(),
         "当前阶段与本批授权不符。",
     )
     require(EVIDENCE.is_dir() and EVIDENCE.resolve() == EVIDENCE, "证据目录异常。")
     for target in (EVIDENCE / "冒烟记录.md", FOLDER / "real_check.json"):
-        require(not target.exists() and not target.is_symlink(), "本阶段已有验证记录，禁止重发。")
+        require(
+            not target.exists() and not target.is_symlink(),
+            "本阶段已有验证记录，禁止重发。",
+        )
 
 
 def replay():
@@ -148,7 +166,9 @@ def replay():
         and usage.structure == "valid",
         "本地结果与获准批次不符。",
     )
-    check_points(json.dumps({"points": stored["points"]}, ensure_ascii=False), materials)
+    check_points(
+        json.dumps({"points": stored["points"]}, ensure_ascii=False), materials
+    )
     return stored
 
 
@@ -197,7 +217,9 @@ def once():
                     output_schema=SHAPE,
                 )
             require(
-                job.usage.attempted and not job.usage.retries and job.usage == reply.usage,
+                job.usage.attempted
+                and not job.usage.retries
+                and job.usage == reply.usage,
                 "没有单次实际调用的有效用量记录。",
             )
             job.usage.structure = "invalid"
@@ -272,4 +294,6 @@ def main():
         subprocess.SubprocessError,
         providers.ProviderError,
     ):
-        raise SystemExit("验证未通过，请核对本地结果与用量记录。本批禁止重发。") from None
+        raise SystemExit(
+            "验证未通过，请核对本地结果与用量记录。本批禁止重发。"
+        ) from None

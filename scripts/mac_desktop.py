@@ -56,10 +56,16 @@ def instance(paths):
     """
     root = paths.data
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if root.is_symlink() or root.stat().st_uid != os.getuid() or root.stat().st_mode & 0o022:
+    if (
+        root.is_symlink()
+        or root.stat().st_uid != os.getuid()
+        or root.stat().st_mode & 0o022
+    ):
         raise LaunchError("请从自己的本机拾知文件夹启动。")
     fd = os.open(
-        root / ".desktop-active", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600
+        root / ".desktop-active",
+        os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK,
+        0o600,
     )
     try:
         meta = os.fstat(fd)

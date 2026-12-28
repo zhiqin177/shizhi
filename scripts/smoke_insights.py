@@ -1,14 +1,21 @@
 """Stage 2-4. Compare only the five fixed daily clips. No real model or account access by default."""
 
 import os
+import sys
 import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
 
-from daily_clips import NAMES, snapshot
-from daily_clips import SOURCES as SOURCES
-from daily_clips import materials as materials
+# Resolve the sibling backend even when this is the first script imported.
+_BACKEND = str(Path(__file__).resolve().parents[1] / "backend")
+if _BACKEND not in sys.path:
+    sys.path.insert(0, _BACKEND)
+
+from app.core.config import OWNER, Config, Paths, secret_in
+from app.schemas.contracts import JobView, Provider, State
+from app.services.permissions import verified_insights
+from daily_clips import NAMES, SOURCES, materials, snapshot
 from demo_briefs import recent_noon
 from demo_briefs import service as initial_service
 from demo_insights import prepare, seed_insights
@@ -16,9 +23,7 @@ from example_data import invoke
 from smoke import CLOCK, PRODUCT, append_record, markdown, reserve
 from smoke_library import service
 
-from app.core.config import OWNER, Config, Paths, secret_in
-from app.schemas.contracts import JobView, Provider, State
-from app.services.permissions import verified_insights
+__all__ = ["SOURCES", "materials", "offline", "once", "preflight", "save_examples"]
 
 STAGE = "阶段2-4"
 EVIDENCE = PRODUCT / "docs/evidence" / STAGE
@@ -45,7 +50,9 @@ def preflight(view, settings, expected):
 
 
 def save_examples(job):
-    stamp = datetime.fromtimestamp(job.created_at / 1000, CLOCK).strftime("%Y%m%d-%H%M%S")
+    stamp = datetime.fromtimestamp(job.created_at / 1000, CLOCK).strftime(
+        "%Y%m%d-%H%M%S"
+    )
     path = PRODUCT / "docs/阶段文档" / f"{STAGE}日报对照-{stamp}.md"
     lines = [
         "# 拾知 · Grok Bot 虚构日报与真实摘要",
@@ -92,7 +99,9 @@ def once():
     data = Paths.local().data
     if data.is_symlink() or (data / "smoke").is_symlink() or EVIDENCE.is_symlink():
         raise SystemExit("数据位置不安全。")
-    if (data / "smoke" / (BATCH + ".json")).exists() or (EVIDENCE / "冒烟记录.md").exists():
+    if (data / "smoke" / (BATCH + ".json")).exists() or (
+        EVIDENCE / "冒烟记录.md"
+    ).exists():
         raise SystemExit("本次授权已经使用，禁止重发。")
     data.mkdir(mode=0o700, exist_ok=True)
     noon = recent_noon()
@@ -144,15 +153,23 @@ def once():
                 and result.usage.structure == "valid"
                 and bool(result.summary)
                 and len(result.summary.items) == 5
-                and sorted(tuple(p.refs) for p in result.summary.items) == sorted((r,) for r in NAMES)
+                and sorted(tuple(p.refs) for p in result.summary.items)
+                == sorted((r,) for r in NAMES)
             )
             invoke(restarted, "DELETE", "session")
     finally:
         passed = append_record(
-            result, verified, stage=STAGE, evidence=EVIDENCE, description="Grok Bot 虚构日报摘要"
+            result,
+            verified,
+            stage=STAGE,
+            evidence=EVIDENCE,
+            description="Grok Bot 虚构日报摘要",
         )
     if not passed:
-        print("单次验证未通过，不重发。", result.error.code if result.error else "输出或重开检查不符")
+        print(
+            "单次验证未通过，不重发。",
+            result.error.code if result.error else "输出或重开检查不符",
+        )
         return 1
     save_examples(result)
     print("一次真实请求，五项独立引用，重启核对一致。")

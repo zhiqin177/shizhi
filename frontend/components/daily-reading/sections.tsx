@@ -18,15 +18,8 @@ import { FollowPicker } from "./follow-picker";
 import { NoteShelf } from "./notes";
 import { LibraryFilters } from "./library-filters";
 import { Modal } from "../dialog";
-export const labels = {
-  today: "今日阅读",
-  library: "知识库",
-  projects: "在研项目",
-  notes: "我的摘记",
-  saved: "收藏",
-  history: "阅读历史",
-};
-export type View = keyof typeof labels;
+import { labels, libraryManagement, type View } from "@/lib/reading-navigation";
+export { labels, type View };
 export type Location = {
   view: View;
   scope: Scope;
@@ -277,7 +270,7 @@ function Portfolio({
           </footer>
         </article>
       ))}
-      <DeskLink href="/projects">管理全部项目与待核对项 ›</DeskLink>
+      <DeskLink href="/projects?manage=1">管理全部项目与待核对项 ›</DeskLink>
     </div>
   );
 }
@@ -441,7 +434,9 @@ export function Sections({
             </DeskLink>
           </div>
           <div className="reading-sub">
-            <DeskLink href="/library">管理知识库、标签与筛选 ›</DeskLink>
+            <DeskLink href={libraryManagement}>
+              管理知识库、标签与筛选 ›
+            </DeskLink>
           </div>
         </>
       )}
@@ -473,7 +468,7 @@ export function Sections({
       {view === "saved" && (
         <p className="reading-caption">
           收藏的文章和资料{" "}
-          <DeskLink href="/bookmarks">管理收藏与方法 ›</DeskLink>
+          <DeskLink href="/bookmarks?manage=1">管理收藏与方法 ›</DeskLink>
         </p>
       )}
       {(today || view === "library" || view === "saved") && (

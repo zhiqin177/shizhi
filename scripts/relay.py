@@ -45,7 +45,9 @@ def transport_command(host, port):
         "CheckHostIP=no",
         "UserKnownHostsFile=/dev/null",
         "GlobalKnownHostsFile=/dev/null",
-        "HostKeyAlgorithms=" + ("ssh-ed25519," if first else "") + "rsa-sha2-512,rsa-sha2-256",
+        "HostKeyAlgorithms="
+        + ("ssh-ed25519," if first else "")
+        + "rsa-sha2-512,rsa-sha2-256",
         "KnownHostsCommand=/usr/bin/python3 -I ./relay_trust.py %I %H %t %K",
     ]
     return [
@@ -84,10 +86,18 @@ def public_origin(host, output):
     )
     for suffix in suffixes:
         match = re.search(
-            r"(?<![a-z0-9.-])([a-z0-9][a-z0-9-]{4,62}\." + re.escape(suffix) + r")(?![a-z0-9.:-])",
+            r"(?<![a-z0-9.-])([a-z0-9][a-z0-9-]{4,62}\."
+            + re.escape(suffix)
+            + r")(?![a-z0-9.:-])",
             output,
         )
-        if match and match[1].split(".")[0] not in {"admin", "support", "dashboard", "status", "docs"}:
+        if match and match[1].split(".")[0] not in {
+            "admin",
+            "support",
+            "dashboard",
+            "status",
+            "docs",
+        }:
             return "https://" + match[1]
     return None
 
@@ -134,7 +144,11 @@ def stop(process):
 @contextmanager
 def transport(host, sock, until):
     address, port = sock.getsockname()
-    if address != "127.0.0.1" or until <= time.time() or until > time.time() + TRIAL_SECONDS:
+    if (
+        address != "127.0.0.1"
+        or until <= time.time()
+        or until > time.time() + TRIAL_SECONDS
+    ):
         raise ValueError("Only a bounded loopback trial may be opened")
     command = transport_command(host, port)
     with subprocess.Popen(
@@ -150,7 +164,9 @@ def transport(host, sock, until):
         timer.daemon = True
         timer.start()
         try:
-            origin = find_origin(process, host, time.monotonic() + min(20, max(0, until - time.time())))
+            origin = find_origin(
+                process, host, time.monotonic() + min(20, max(0, until - time.time()))
+            )
             yield origin, process
         finally:
             timer.cancel()

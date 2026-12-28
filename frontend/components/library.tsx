@@ -435,8 +435,8 @@ function Catalogue({
   return (
     <>
       <Heading
-        title="知识库"
-        subtitle="搜索原文、对照出处，或把有用的内容收藏起来。"
+        title="知识库管理"
+        subtitle="这里列出全部收录记录，可按项目、来源和标签筛选，含待核对的资料。"
       >
         <Link
           prefetch={false}

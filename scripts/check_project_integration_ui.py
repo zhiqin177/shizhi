@@ -24,6 +24,8 @@ def local_only(event, args):
 
 def check_browser(base):
     # Import the ASGI application only after selecting an empty test instance.
+    from app.core.config import Config, Paths
+    from app.main import create_app
     from check_interaction_ui import workbench
     from check_journal_ui import JournalProbe
     from check_operations_ui import (
@@ -39,11 +41,10 @@ def check_browser(base):
     from local_runtime import complete
     from playwright.sync_api import sync_playwright
 
-    from app.core.config import Config, Paths
-    from app.main import create_app
-
     if not complete(FRONTEND):
-        raise SystemExit("Prepare the desktop production build before the browser checks.")
+        raise SystemExit(
+            "Prepare the desktop production build before the browser checks."
+        )
     desktop = base / "desktop"
     shutil.copytree(
         FRONTEND / ".next/standalone",
@@ -81,7 +82,10 @@ def check_browser(base):
                     generate=forbid_provider,
                     clock=lambda: AT,
                 )
-            with api_server(app) as api, desktop_server(desktop, api, demo=demo) as (url, _):
+            with (
+                api_server(app) as api,
+                desktop_server(desktop, api, demo=demo) as (url, _),
+            ):
                 if name == "conflicts":
                     fault_tour(browser, url, config, WIDTHS, False)
                     continue
@@ -98,11 +102,16 @@ def check_browser(base):
                             # Only the package's project checks, including its
                             # SQLite event count. No distribution is created.
                             page.wait_for_load_state("networkidle")
-                            check_package_project(probe, paths.data / "shizhi.sqlite3", WIDTHS)
+                            check_package_project(
+                                probe, paths.data / "shizhi.sqlite3", WIDTHS
+                            )
                         else:
                             projects_tour(probe, WIDTHS)
                     probe.verify()
-                    print(f"{name}: {probe.visits} layout and accessibility checks passed", flush=True)
+                    print(
+                        f"{name}: {probe.visits} layout and accessibility checks passed",
+                        flush=True,
+                    )
                 finally:
                     probe.context.close()
 
@@ -122,15 +131,16 @@ def main():
         check_browser(base)
 
 
+def report_failure(kind, _error, tb):
+    # An uncaught driver error may contain a URL, document text or profile path.
+    frames = [
+        f"{Path(frame.filename).name}:{frame.lineno}"
+        for frame in traceback.extract_tb(tb)
+        if Path(frame.filename).parent == ROOT / "scripts"
+    ]
+    print(kind.__name__, " > ".join(frames), file=sys.stderr)
+
+
 if __name__ == "__main__":
-    try:
-        main()
-    except Exception as error:
-        # Browser errors may contain a page excerpt, request or profile path.
-        frames = [
-            f"{Path(frame.filename).name}:{frame.lineno}"
-            for frame in traceback.extract_tb(error.__traceback__)
-            if Path(frame.filename).parent == ROOT / "scripts"
-        ]
-        print(type(error).__name__, " > ".join(frames), file=sys.stderr)
-        sys.exit(1)
+    sys.excepthook = report_failure
+    main()

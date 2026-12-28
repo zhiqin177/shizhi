@@ -38,12 +38,17 @@ EXPECTED = (
 
 
 def matches(path, digest):
-    return path.is_file() and not path.is_symlink() and sha256(path.read_bytes()).hexdigest() == digest
+    return (
+        path.is_file()
+        and not path.is_symlink()
+        and sha256(path.read_bytes()).hexdigest() == digest
+    )
 
 
 def payload():
     require(
-        FOLDER.resolve() == FOLDER and matches(FOLDER / "补验材料与五问预览.md", DOCUMENT),
+        FOLDER.resolve() == FOLDER
+        and matches(FOLDER / "补验材料与五问预览.md", DOCUMENT),
         "补验预览缺失或发生变化。",
     )
     preview = load_local(FOLDER / "correction_input.json")
@@ -52,7 +57,8 @@ def payload():
         checksum(json.dumps(inputs, ensure_ascii=False, separators=(",", ":")))
         == preview["sample_digest"]
         == SAMPLE
-        and checksum(json.dumps(first.SHAPE, sort_keys=True, separators=(",", ":"))) == first.FORMAT,
+        and checksum(json.dumps(first.SHAPE, sort_keys=True, separators=(",", ":")))
+        == first.FORMAT,
         "补验输入或格式发生变化。",
     )
     materials = [first.Material.model_validate(m) for m in inputs["materials"]]
@@ -67,12 +73,15 @@ def payload():
         "实际输入与预览不一致。",
     )
     # Neither the observations nor any identifiers are supplied to the provider.
-    new, names, grok, orca = load_local(FOLDER / "correction_observations.json")["reads"]
+    new, names, grok, orca = load_local(FOLDER / "correction_observations.json")[
+        "reads"
+    ]
     texts = [m.text for m in materials[:5]]
     require(
         new["surfaces"] == [texts[0]] * 4
         and names["default"] == "unknown"
-        and names["selected"] == [["supports", "historical"], ["historical", "supports"]]
+        and names["selected"]
+        == [["supports", "historical"], ["historical", "supports"]]
         and texts[1:4] == [new["independent"], names["first"], names["current"]]
         and {grok["case"], orca["case"]} == {"grok_export", "orca_export"}
         and all(
@@ -93,12 +102,16 @@ def checked_points(raw, materials):
     reply = first.Points.model_validate(data)
     require(reply.model_dump() == data, "响应未原样通过。")
     sources = {m.ref: m.text for m in materials[:5]}
-    for n, (point, (ref, expected)) in enumerate(zip(reply.points, EXPECTED, strict=True), 1):
+    for n, (point, (ref, expected)) in enumerate(
+        zip(reply.points, EXPECTED, strict=True), 1
+    ):
         require(
             point.key == f"Q{n}"
             and point.ref == ref
             and point.quote == sources[ref]
-            and re.fullmatch(re.escape(expected).replace(r"\ ", r" *") + r"[。.]?", point.answer),
+            and re.fullmatch(
+                re.escape(expected).replace(r"\ ", r" *") + r"[。.]?", point.answer
+            ),
             "公测状态、单位、时间、原句或版次不符。",
         )
     return data["points"]
@@ -119,7 +132,9 @@ def replay():
         and usage.structure == "valid",
         "补验结果与本批不符。",
     )
-    checked_points(json.dumps({"points": result["points"]}, ensure_ascii=False), materials)
+    checked_points(
+        json.dumps({"points": result["points"]}, ensure_ascii=False), materials
+    )
     return result
 
 
@@ -135,15 +150,22 @@ def check_stage():
         "上批记录不符或本批已留痕，停止。",
     )
     state = FLOW.read_text(encoding="utf-8").splitlines()
-    require(f"阶段={STAGE}" in state and "状态=自检没过" in state, "当前不是 2-8 补验状态。")
+    require(
+        f"阶段={STAGE}" in state and "状态=自检没过" in state, "当前不是 2-8 补验状态。"
+    )
     log = EVIDENCE / "verify-输出.txt"
     require(log.is_file() and not log.is_symlink(), "尚无可核对的本机自检结果。")
     rows = dict(
-        re.findall(r"(?m)^是否表第\s*(\d+)\s*项[^：\n]*：[ \t]*(.*)$", log.read_text(encoding="utf-8"))
+        re.findall(
+            r"(?m)^是否表第\s*(\d+)\s*项[^：\n]*：[ \t]*(.*)$",
+            log.read_text(encoding="utf-8"),
+        )
     )
     require(
         rows.get("3") == "待验（记录早于最近代码改动）"
-        and all(rows.get(key, "").startswith("通过") for key in ("2", "4", "5", "6", "10")),
+        and all(
+            rows.get(key, "").startswith("通过") for key in ("2", "4", "5", "6", "10")
+        ),
         "当前版须先通过其余五项本机自检。",
     )
 
@@ -192,7 +214,9 @@ def once(approval):
                     output_schema=first.SHAPE,
                 )
             require(
-                job.usage.attempted and not job.usage.retries and job.usage == reply.usage,
+                job.usage.attempted
+                and not job.usage.retries
+                and job.usage == reply.usage,
                 "未获得有效的单次请求记录。",
             )
             job.usage.structure = "invalid"
@@ -200,15 +224,15 @@ def once(approval):
             guard()
             job.usage.elapsed_ms = int((time.monotonic() - start) * 1000)
             job.usage.structure = "valid"
-            result = dict(
-                batch=BATCH,
-                stage=STAGE,
-                provider=job.provider.value,
-                model=job.model,
-                sample_digest=SAMPLE,
-                usage=job.usage.model_dump(exclude={"request_id"}),
-                points=points,
-            )
+            result = {
+                "batch": BATCH,
+                "stage": STAGE,
+                "provider": job.provider.value,
+                "model": job.model,
+                "sample_digest": SAMPLE,
+                "usage": job.usage.model_dump(exclude={"request_id"}),
+                "points": points,
+            }
             with (FOLDER / OUTPUT).open("x", encoding="utf-8") as dest:
                 dest.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
                 dest.flush()
@@ -245,7 +269,11 @@ def main():
         result = replay() if args.read_back else once(args.once)
         print(
             json.dumps(
-                {"model": result["model"], "verified": len(result["points"]), "usage": result["usage"]}
+                {
+                    "model": result["model"],
+                    "verified": len(result["points"]),
+                    "usage": result["usage"],
+                }
             )
         )
     except Stop as exc:

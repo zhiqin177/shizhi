@@ -1,15 +1,17 @@
 "use client";
 import {
   useCallback,
+  useSyncExternalStore,
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
-import { useHistoryEnabled } from "@/lib/history-visibility";
-import { DeskLink, useDeskQuery } from "../desk-navigation";
+import { MainNav, More } from "./navigation";
+import { useDeskQuery } from "../desk-navigation";
 import { Workspace, ReadState } from "../work";
-import { Today } from "../today";
+import { Intake } from "../today";
+import { parseView } from "@/lib/today";
 import { RecordView } from "../entry";
 import { byId, entry } from "@/lib/operations";
 import { useRead, useWorkspace } from "../use-work";
@@ -30,10 +32,9 @@ import {
   labels,
   initialView,
   readingLocation,
-  type View,
   type Location,
 } from "./sections";
-import { Settings, route } from "./settings";
+import { Settings } from "./settings";
 import {
   relationLabel,
   Dates,
@@ -50,15 +51,6 @@ import { loadAppearance } from "../desktop-reader/appearance";
 
 type Overlay = "menu" | "search" | "date" | "tools";
 type ReturnPoint = { top: number; button: HTMLElement | null };
-const names: View[] = [
-  "today",
-  "library",
-  "projects",
-  "notes",
-  "saved",
-  "history",
-];
-
 // Reopen the exact receipt and version. Never use a similarly named report.
 function Receipt({ report }: { report: api.DailyReport }) {
   const { data, error, reload } = useRead(
@@ -177,74 +169,6 @@ function SourceInfo({
         </>
       )}
     </Modal>
-  );
-}
-function MainNav({
-  current,
-  go,
-  night,
-  theme,
-  tools,
-}: {
-  current: View;
-  go: (to: Location) => void;
-  night: boolean;
-  theme: () => void;
-  tools: () => void;
-}) {
-  const historyVisible = useHistoryEnabled();
-  return (
-    <>
-      <button
-        className="reading-brand"
-        onClick={() => go(initialView("today"))}
-      >
-        <i className="sz-art sz-brand" aria-hidden />
-        拾知
-      </button>
-      {names
-        .filter((key) => historyVisible || key !== "history")
-        .map((key) => (
-          <button
-            key={key}
-            aria-current={current === key ? "page" : undefined}
-            onClick={() => go(initialView(key))}
-          >
-            <i aria-hidden className={"sz-art sz-" + key} />
-            {labels[key]}
-          </button>
-        ))}
-      <div className="reading-bottom">
-        <button onClick={tools}>
-          <i className="sz-art sz-library" aria-hidden />
-          更多工具
-        </button>
-        <button aria-pressed={night} onClick={theme}>
-          <i className="sz-art sz-moon" aria-hidden />
-          {night ? "日间模式" : "夜间模式"}
-        </button>
-        <DeskLink href={route("skills")}>
-          <i className="sz-art sz-gear" aria-hidden />
-          设置
-        </DeskLink>
-      </div>
-    </>
-  );
-}
-function More() {
-  return (
-    <div className="reading-tools">
-      <DeskLink href="/today?desk=1">工作台 · 新收录与同步</DeskLink>
-      <DeskLink href="/library">知识库管理</DeskLink>
-      <DeskLink href="/projects">项目跟进</DeskLink>
-      <DeskLink href="/news">AI 观察</DeskLink>
-      <DeskLink href="/methods">方法库</DeskLink>
-      <DeskLink href="/bookmarks">收藏夹管理</DeskLink>
-      <DeskLink href="/sources">资料来源</DeskLink>
-      <DeskLink href="/models">模型与授权</DeskLink>
-      <DeskLink href="/preferences">偏好与记忆</DeskLink>
-      <DeskLink href="/devices">手机访问</DeskLink>
-    </div>
   );
 }
 function Reader({ start }: { start: string | null }) {
@@ -509,7 +433,7 @@ function Reader({ start }: { start: string | null }) {
   const nav = (
     <MainNav
       current={location.view}
-      go={go}
+      go={(key) => go(initialView(key))}
       night={night}
       theme={() => dark(!night)}
       tools={() => show("tools")}
@@ -708,20 +632,25 @@ function HomeContent({ view }: { view: string | null }) {
   if (view === "settings") return <Settings />;
   return <Reader start={view} />;
 }
-export function DailyHome() {
+function observeHash(changed: () => void) {
+  window.addEventListener("hashchange", changed);
+  return () => window.removeEventListener("hashchange", changed);
+}
+function hasReceipt() {
+  if (window.location.pathname !== "/today") return false;
+  const target = parseView(window.location.hash.slice(1));
+  return !!target && target !== "brief";
+}
+export function DailyHome({
+  start,
+}: { start?: "library" | "projects" | "saved" } = {}) {
   const params = useDeskQuery();
-  if (
-    params.get("desk") === "1" ||
-    (typeof window !== "undefined" &&
-      window.location.pathname === "/today" &&
-      window.location.hash.startsWith("#view=") &&
-      new URLSearchParams(window.location.hash.slice(1)).get("view") !==
-        "brief")
-  )
-    return <Today />;
+  const receipt = useSyncExternalStore(observeHash, hasReceipt, () => false);
+  const view = start ?? params.get("view");
+  if (!start && (view === "inbox" || receipt)) return <Intake />;
   return (
     <Workspace section="library" reading>
-      <HomeContent view={params.get("view")} />
+      <HomeContent view={view} />
     </Workspace>
   );
 }

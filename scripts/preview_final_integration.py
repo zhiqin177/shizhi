@@ -6,6 +6,13 @@ and the more restrictive public demo launchers.
 """
 
 import re
+import sys
+from pathlib import Path
+
+# Resolve the sibling backend even when this is the first script imported.
+_BACKEND = str(Path(__file__).resolve().parents[1] / "backend")
+if _BACKEND not in sys.path:
+    sys.path.insert(0, _BACKEND)
 
 from app.core.web import HEADERS, error
 from app.services import methods as method_catalog
@@ -75,7 +82,9 @@ def allowed(method, name, body, *, fictional_writer=False):
             ("POST", "preferences/pause"): {"paused", "version", "confirm"},
         }
         return body.get("confirm") is True and set(body) == keys.get((method, name))
-    if method == "PUT" and re.fullmatch("settings/models/(text|vision|retrieval|rerank)", name):
+    if method == "PUT" and re.fullmatch(
+        "settings/models/(text|vision|retrieval|rerank)", name
+    ):
         return (
             body.get("confirm") is True
             and set(body) == {"choice", "version", "confirm"}
@@ -192,7 +201,9 @@ def safe_browser(request):
 def fixture_proxy(client, *, fictional_writer=False):
     adapter = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
-    @adapter.api_route("/api/v1/{name:path}", methods=["GET", "POST", "PATCH", "PUT", "DELETE"])
+    @adapter.api_route(
+        "/api/v1/{name:path}", methods=["GET", "POST", "PATCH", "PUT", "DELETE"]
+    )
     async def dispatch(request: Request, name: str):
         if not safe_browser(request):
             return error(403, "invalid_origin", "仅允许本机访问。")
@@ -203,7 +214,9 @@ def fixture_proxy(client, *, fictional_writer=False):
                 request.headers.get("x-shizhi-action") != "1"
                 or request.headers.get("origin") != "http://" + request.headers["host"]
                 or request.headers.get("content-type") != "application/json"
-                or not re.fullmatch(r"[1-9]\d{0,4}", request.headers.get("content-length", "0"))
+                or not re.fullmatch(
+                    r"[1-9]\d{0,4}", request.headers.get("content-length", "0")
+                )
                 or "transfer-encoding" in request.headers
             ):
                 return error(403, "demo_only", "请从本机预览页面操作。")
@@ -211,8 +224,12 @@ def fixture_proxy(client, *, fictional_writer=False):
                 opts["json"] = await request.json()
             except ValueError:
                 return error(422, "invalid_input", "请重新填写。")
-        if not allowed(method, name, opts.get("json"), fictional_writer=fictional_writer):
-            return error(403, "demo_only", "虚构预览已关闭授权、设备、导入、模型和任务操作。")
+        if not allowed(
+            method, name, opts.get("json"), fictional_writer=fictional_writer
+        ):
+            return error(
+                403, "demo_only", "虚构预览已关闭授权、设备、导入、模型和任务操作。"
+            )
         # The only upstream is the in-memory TestClient. Never forward request
         # headers, cookies or a user-chosen URL. No auth cookie leaves this process.
         res = client.request(

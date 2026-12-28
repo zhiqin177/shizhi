@@ -5,23 +5,28 @@ uses a fresh profile. Do not log request bodies, full URLs, dialog content or se
 """
 
 import os
+import sys
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
-import httpx
-from demo_today import AT, MINUTE, NOON, application, prepare
-from desk_host import FRONTEND, api_server, ensure_build, web_server
-from example_data import COMPETITOR, MISSING, QA, STUDY
-from playwright.sync_api import expect, sync_playwright
-from sqlalchemy import func, select
+# Resolve the sibling backend even when this is the first script imported.
+_BACKEND = str(Path(__file__).resolve().parents[1] / "backend")
+if _BACKEND not in sys.path:
+    sys.path.insert(0, _BACKEND)
 
+import httpx
 from app.core.config import Config, Paths
 from app.main import create_app
 from app.models.briefs import Issue
 from app.models.library import Entry, Project, SyncRun
 from app.models.tables import Job
+from demo_today import AT, MINUTE, NOON, application, prepare
+from desk_host import FRONTEND, api_server, ensure_build, web_server
+from example_data import COMPETITOR, MISSING, QA, STUDY
+from playwright.sync_api import expect, sync_playwright
+from sqlalchemy import func, select
 
 EVIDENCE = FRONTEND.parent / "docs/evidence/阶段3-1"
 VIEWPORTS = {1440: 960, 1280: 900, 768: 1024, 390: 844}
@@ -48,7 +53,9 @@ def browser_for(name):
             runner = driver.webkit
             path = FRONTEND / "node_modules/.cache/playwright"
             if not Path(runner.executable_path).is_file() and path.is_dir():
-                raise RuntimeError("请设置 PLAYWRIGHT_BROWSERS_PATH 指向本产品的 WebKit 测试目录。")
+                raise RuntimeError(
+                    "请设置 PLAYWRIGHT_BROWSERS_PATH 指向本产品的 WebKit 测试目录。"
+                )
             browser = runner.launch(headless=True)
         elif name == "chrome":
             browser = driver.chromium.launch(channel="chrome", headless=True)
@@ -88,11 +95,17 @@ class Probe:
         self.page.add_init_script("""document.addEventListener('securitypolicyviolation',
             e => console.warn('policy-rejected:' + e.effectiveDirective));""")
         self.dialog = self.page.get_by_role("dialog")
-        self.axe = (FRONTEND / "node_modules/axe-core/axe.min.js").read_text() if audit else None
+        self.axe = (
+            (FRONTEND / "node_modules/axe-core/axe.min.js").read_text()
+            if audit
+            else None
+        )
 
     def record_console(self, message):
         if message.type == "error":
-            self.console.append("网络" if "Failed to load resource" in message.text else "控制台报错")
+            self.console.append(
+                "网络" if "Failed to load resource" in message.text else "控制台报错"
+            )
         if message.type == "warning" and message.text.startswith("policy-rejected:"):
             self.errors.append("出现内容策略拦截")
         if message.type == "warning" and "navigation attempts blocked" in message.text:
@@ -107,7 +120,9 @@ class Probe:
                 if route in ("/icon.svg", "/today", "/login", "/favicon.ico")
                 else request.resource_type
             )
-        self.failed.append((request.method, group, request.resource_type, request.failure))
+        self.failed.append(
+            (request.method, group, request.resource_type, request.failure)
+        )
 
     @staticmethod
     def group(url):
@@ -131,7 +146,9 @@ class Probe:
     def response(self, res):
         if res.status >= 400:
             self.failed.append((res.request.method, self.group(res.url), res.status))
-        if "/api/v1/" in res.url and "no-store" not in res.headers.get("cache-control", ""):
+        if "/api/v1/" in res.url and "no-store" not in res.headers.get(
+            "cache-control", ""
+        ):
             self.errors.append("私有响应缺少缓存限制")
 
     def verify(self):
@@ -140,7 +157,9 @@ class Probe:
         check(not self.console, "非预期控制台错误 " + str(self.console))
 
     def resize(self, width):
-        self.page.set_viewport_size({"width": width, "height": VIEWPORTS.get(width, 820)})
+        self.page.set_viewport_size(
+            {"width": width, "height": VIEWPORTS.get(width, 820)}
+        )
         self.page.wait_for_function("w=>window.innerWidth===w", arg=width)
         self.page.evaluate("() => document.fonts.ready.then(()=>true)")
 
@@ -153,7 +172,9 @@ class Probe:
             or not p.locator("input[type=password]").input_value(),
             "拒绝截取含邀请码的页面",
         )
-        p.evaluate("()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))")
+        p.evaluate(
+            "()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))"
+        )
         problems = p.evaluate("""() => {
            const issues=[];
            if (document.documentElement.scrollWidth>innerWidth+1) issues.push('page-width');
@@ -195,7 +216,8 @@ class Probe:
         response = self.page.goto(self.root + "/login", wait_until="load")
         check(
             response.status == 200
-            and "frame-ancestors 'none'" in response.headers.get("content-security-policy", ""),
+            and "frame-ancestors 'none'"
+            in response.headers.get("content-security-policy", ""),
             "登录页安全策略缺失",
         )
         self.page.get_by_text("本机服务已连接").wait_for()
@@ -320,7 +342,9 @@ def tour(probe, config, widths):
             if name == "本机摘要与引用":
                 expect(probe.dialog.locator("summary")).to_have_count(5)
                 probe.dialog.get_by_text("出处 N2", exact=True).click()
-                expect(probe.dialog.locator("details[open]")).to_contain_text("220 毫秒")
+                expect(probe.dialog.locator("details[open]")).to_contain_text(
+                    "220 毫秒"
+                )
                 probe.shot("展开本机出处")
             if name == "最近一期":
                 expect(probe.dialog).not_to_contain_text(COMPETITOR)
@@ -330,7 +354,9 @@ def tour(probe, config, widths):
                 area = probe.dialog.locator(".modal-body")
                 area.focus()
                 p.keyboard.press("End")
-                p.wait_for_function("()=>document.querySelector('dialog .modal-body').scrollTop>0")
+                p.wait_for_function(
+                    "()=>document.querySelector('dialog .modal-body').scrollTop>0"
+                )
                 p.wait_for_function(
                     "()=>{const d=document.querySelector('dialog .modal-body');return d.scrollTop+d.clientHeight>=d.scrollHeight-2}"
                 )
@@ -445,7 +471,9 @@ def evening(browser, url, config, app, widths, *, capture, audit):
     probe.verify()
     check(before == snapshot(app), "阅读晚报触发了写入")
     probe.context.close()
-    print(f"晚报与迟到收录核对 {probe.visits} 处，控制台错误 0，失败请求 0。", flush=True)
+    print(
+        f"晚报与迟到收录核对 {probe.visits} 处，控制台错误 0，失败请求 0。", flush=True
+    )
 
 
 def access_boundaries(url, api):
@@ -453,7 +481,8 @@ def access_boundaries(url, api):
         for route in ("jobs?limit=1", "projects", "briefs", "library", "workspace"):
             res = client.get("/api/v1/" + route)
             check(
-                res.status_code == 401 and res.json()["error"]["code"] == "login_required",
+                res.status_code == 401
+                and res.json()["error"]["code"] == "login_required",
                 "匿名读取未正确拒绝",
             )
         for path in (
@@ -508,7 +537,9 @@ def paired_tabs(browser, url, config):
     probe.logout()
     peer.get_by_text("本机服务已连接").wait_for()
     expect(peer.locator("#login-error")).to_contain_text("已失效")
-    check("语音笔记" not in peer.locator("body").inner_text(), "另一个标签页未清除旧内容")
+    check(
+        "语音笔记" not in peer.locator("body").inner_text(), "另一个标签页未清除旧内容"
+    )
     probe.verify()
     probe.context.close()
     print("同一会话两个标签页退出后同步清屏，发起方仅退出一次。", flush=True)
@@ -621,7 +652,9 @@ def simulated_faults(browser, url, config, *, capture):
 
 def run(name, *, capture=False, audit=False, quick=False):
     if name == "webkit" and (FRONTEND / "node_modules/.cache/playwright").exists():
-        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(FRONTEND / "node_modules/.cache/playwright")
+        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(
+            FRONTEND / "node_modules/.cache/playwright"
+        )
     ensure_build()
     widths = [1440, 390] if quick else list(VIEWPORTS)
     with (

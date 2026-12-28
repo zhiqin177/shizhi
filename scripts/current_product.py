@@ -1,6 +1,12 @@
 """Producer for this checkout only. The recognition service never accepts a directory from HTTP."""
 
+import sys
 from pathlib import Path
+
+# Resolve the sibling backend even when this is the first script imported.
+_BACKEND = str(Path(__file__).resolve().parents[1] / "backend")
+if _BACKEND not in sys.path:
+    sys.path.insert(0, _BACKEND)
 
 from app.core.config import BACKEND
 from app.schemas.workspace import Capture, Scope
@@ -16,13 +22,18 @@ class CurrentProduct:
     def __init__(self):
         self.product = BACKEND.parent
         self.root = self.product.parent.parent
-        if self.product.parent.name != "projects" or not (self.root / "kit.sh").is_file():
+        if (
+            self.product.parent.name != "projects"
+            or not (self.root / "kit.sh").is_file()
+        ):
             raise RuntimeError("请从当前产品的开发目录启动项目核对。")
         self.scope = Scope(
             mode="current",
             name=safe_line(self.product.name),
             workspace=digest("kit-checkout", str(self.root)),
-            product=digest("kit-product", self.product.relative_to(self.root).as_posix()),
+            product=digest(
+                "kit-product", self.product.relative_to(self.root).as_posix()
+            ),
         )
 
     def __call__(self):

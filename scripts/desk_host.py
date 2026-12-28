@@ -24,9 +24,13 @@ PORT = 8423
 def ensure_build():
     if not shutil.which("node"):
         raise LaunchError("未找到 Node.js。请按拾知说明准备 Node.js 26 后再打开。")
-    version = subprocess.check_output(["node", "-p", "process.versions.node.split('.')[0]"], timeout=5)
+    version = subprocess.check_output(
+        ["node", "-p", "process.versions.node.split('.')[0]"], timeout=5
+    )
     if not version.strip().isdigit() or int(version) < 26:
-        raise LaunchError("当前 Node.js 版本过低。请按拾知说明准备 Node.js 26 后再打开。")
+        raise LaunchError(
+            "当前 Node.js 版本过低。请按拾知说明准备 Node.js 26 后再打开。"
+        )
     if (FRONTEND / BUNDLE).exists() or not (FRONTEND / "package.json").is_file():
         contents(FRONTEND)
         if not complete(FRONTEND):
@@ -36,7 +40,9 @@ def ensure_build():
         raise LaunchError("未找到 npm。请按拾知 README 准备 Node.js 26 后再打开。")
     env = {**os.environ, "NEXT_TELEMETRY_DISABLED": "1"}
     if not (FRONTEND / "node_modules/.bin/next").is_file():
-        subprocess.run(["npm", "ci", "--include=dev"], cwd=FRONTEND, env=env, check=True)
+        subprocess.run(
+            ["npm", "ci", "--include=dev"], cwd=FRONTEND, env=env, check=True
+        )
     sources = (
         "app/**/*",
         "components/**/*",
@@ -55,7 +61,9 @@ def ensure_build():
     if complete(FRONTEND):
         built = (FRONTEND / ".next/BUILD_ID").stat().st_mtime_ns
         if not any(
-            f.is_file() and f.stat().st_mtime_ns > built for g in sources for f in FRONTEND.glob(g)
+            f.is_file() and f.stat().st_mtime_ns > built
+            for g in sources
+            for f in FRONTEND.glob(g)
         ):
             return
     print("正在准备拾知页面，请稍候。", flush=True)
@@ -82,7 +90,9 @@ def api_server(app, port=0):
                 ws="none",
             )
         )
-        worker = threading.Thread(target=service.run, kwargs={"sockets": [sock]}, daemon=True)
+        worker = threading.Thread(
+            target=service.run, kwargs={"sockets": [sock]}, daemon=True
+        )
         worker.start()
         try:
             stop = time.monotonic() + 12
@@ -105,7 +115,10 @@ def free_port(port):
 
 @contextmanager
 def web_server(api, *, demo, port=0):
-    with runtime(FRONTEND) as desktop, desktop_server(desktop, api, demo=demo, port=port) as instance:
+    with (
+        runtime(FRONTEND) as desktop,
+        desktop_server(desktop, api, demo=demo, port=port) as instance,
+    ):
         yield instance
 
 
@@ -113,7 +126,11 @@ def web_server(api, *, demo, port=0):
 def desktop_server(desktop, api, *, demo, port=0):
     target = free_port(port)
     address = f"http://{HOST}:{target}"
-    env = {key: os.environ[key] for key in ("PATH", "HOME", "TMPDIR", "LANG") if key in os.environ}
+    env = {
+        key: os.environ[key]
+        for key in ("PATH", "HOME", "TMPDIR", "LANG")
+        if key in os.environ
+    }
     env.update(
         {
             "NEXT_TELEMETRY_DISABLED": "1",
@@ -169,7 +186,12 @@ def notify(event):
 def copy_invitation(config):
     # Only the explicit "copy" command in the native menu or in Terminal uses the clipboard.
     try:
-        subprocess.run(["/usr/bin/pbcopy"], input=config.read().invite.encode(), check=True, timeout=4)
+        subprocess.run(
+            ["/usr/bin/pbcopy"],
+            input=config.read().invite.encode(),
+            check=True,
+            timeout=4,
+        )
         notify("COPIED")
         print("备用邀请码已复制。仅在需要验证的本机拾知登录框中粘贴。", flush=True)
     except (subprocess.SubprocessError, OSError):
@@ -190,7 +212,10 @@ def open_desktop(entry, config):
         pass
     entry.cancel()
     notify("NO_BROWSER")
-    print("无法自动打开默认浏览器。请检查系统浏览器设置后再打开，或使用备用登录。", flush=True)
+    print(
+        "无法自动打开默认浏览器。请检查系统浏览器设置后再打开，或使用备用登录。",
+        flush=True,
+    )
     return False
 
 
@@ -207,7 +232,10 @@ def run(config, app, *, demo=False, reopen=None, auto_port=False, open_browser=T
         ensure_build()
         with (
             api_server(app, 0 if demo or auto_port else 8421) as api,
-            web_server(api, demo=demo, port=0 if demo or auto_port else PORT) as (address, child),
+            web_server(api, demo=demo, port=0 if demo or auto_port else PORT) as (
+                address,
+                child,
+            ),
             ExitStack() as optional,
         ):
             entry = DesktopEntry(api, address, demo=demo)
@@ -216,7 +244,10 @@ def run(config, app, *, demo=False, reopen=None, auto_port=False, open_browser=T
             try:
                 if not demo:
                     optional.enter_context(receiver_host(app.state))
-                print("拾知 · " + ("虚构体验" if demo else "本机个人库") + "  " + address, flush=True)
+                print(
+                    "拾知 · " + ("虚构体验" if demo else "本机个人库") + "  " + address,
+                    flush=True,
+                )
                 print(
                     "按回车重新打开。需要在其他浏览器手动登录时输入 C 并回车，按 Control+C 停止。",
                     flush=True,
@@ -267,6 +298,8 @@ def run(config, app, *, demo=False, reopen=None, auto_port=False, open_browser=T
         print("本机依赖或页面构建失败。请核对 Node.js 和 npm 环境后重新打开。")
         return 1
     except (RuntimeError, OSError):
-        print("拾知未能启动或已停止。请确认已有窗口已关闭、8421 与 8423 端口可用。未停止其他应用。")
+        print(
+            "拾知未能启动或已停止。请确认已有窗口已关闭、8421 与 8423 端口可用。未停止其他应用。"
+        )
         return 1
     return 0

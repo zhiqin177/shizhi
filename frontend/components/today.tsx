@@ -5,8 +5,8 @@ import { FocusList } from "./focus-list";
 import { DiscoveryNotice } from "./discovery-notice";
 import { ScanConsent } from "./scan-consent";
 import { QuickCreate } from "./tools";
-import { DeskLink, Sidebar } from "./desk-navigation";
-import { WorkLinks } from "./work-links";
+import { Sidebar } from "./desk-navigation";
+import { MainNav } from "./daily-reading/navigation";
 import { useDesk } from "./use-desk";
 import { WorkspaceContext } from "./use-work";
 import { Logo } from "./brand";
@@ -15,7 +15,6 @@ import { DeskDialog } from "./sheets";
 import {
   ArrowRight,
   ArrowsClockwise,
-  Laptop,
   List,
   MagnifyingGlass,
   MoonStars,
@@ -24,7 +23,6 @@ import {
   ShieldCheck,
   SignOut,
   Sun,
-  SunHorizon,
   WifiSlash,
 } from "./icons";
 import {
@@ -32,50 +30,54 @@ import {
   dateLabel,
   highlights,
   hm,
-  intro,
   iso,
   jobState,
   stamp,
   type Dashboard,
 } from "@/lib/today";
 
-export function Navigation({
+function Navigation({
   desk,
   open,
-  onHome,
+  account,
 }: {
   desk: Dashboard;
   open: Open;
-  onHome: () => void;
+  account?: React.ReactNode;
 }) {
   const pending = activeProjects(desk).reduce(
     (total, p) => total + p.pending,
     0,
   );
   return (
-    <nav aria-label="今日导航" className="nav-links">
-      <DeskLink href="/today" current close={onHome}>
-        <SunHorizon weight="fill" />
-        今日
-      </DeskLink>
-      <WorkLinks current="today" pending={pending}>
-        {highlights(desk).length > 0 && (
-          <button onClick={() => open("news")}>
-            <Planet />
-            值得一读
-          </button>
-        )}
-        {desk.job.data && (
-          <button onClick={() => open("job")}>
-            <Quotes />
-            摘要与引用
-          </button>
-        )}
-      </WorkLinks>
-    </nav>
+    <MainNav
+      tools={() => open("tools")}
+      account={account}
+      shortcuts={
+        <>
+          {pending > 0 && (
+            <Link prefetch={false} href="/projects?manage=1">
+              待核对项目 · {pending}
+            </Link>
+          )}
+          {highlights(desk).length > 0 && (
+            <button onClick={() => open("news")}>
+              <Planet />
+              资讯线索
+            </button>
+          )}
+          {desk.job.data && (
+            <button onClick={() => open("job")}>
+              <Quotes />
+              摘要与引用
+            </button>
+          )}
+        </>
+      }
+    />
   );
 }
-export function Today() {
+export function Intake() {
   const state = useDesk();
   const {
     desk,
@@ -96,22 +98,20 @@ export function Today() {
         {failure ? (
           <>
             <WifiSlash size={32} />
-            <h1>暂时无法打开今日</h1>
+            <h1>暂时无法打开收录记录</h1>
             <p role="alert">{failure.message}</p>
             <button onClick={reload} className="outline-action" disabled={busy}>
               重新连接
             </button>
           </>
         ) : (
-          <p role="status">正在读取本机记录…</p>
+          <p role="status">正在读取收录记录…</p>
         )}
       </main>
     );
   const live = desk.live.data;
   const projects = activeProjects(desk);
   const today = desk.projects.data?.today ?? (live ? iso(live.as_of) : "");
-  const greeting =
-    live && desk.projects.data ? intro(projects, live.as_of) : null;
   const pending = projects.filter((p) => p.pending > 0);
   const next = pending[0];
   const total = desk.library.data?.total;
@@ -121,45 +121,32 @@ export function Today() {
   const job = desk.job.data;
   const issueError = desk.live.error ?? desk.issue.error;
   const hasAside = !!(news.length || job || desk.job.error || issueError);
-  const home = () => {
-    if (view) close();
-    window.scrollTo({ top: 0 });
-  };
   return (
-    <div className="desk">
+    <div className="reading-shell reading-management">
       <a className="skip" href="#today">
-        跳到今日内容
+        跳到收录记录
       </a>
       <Sidebar>
-        <Logo />
-        <Navigation desk={desk} open={open} onHome={home} />
-        <div className="side-bottom">
-          <button className="sync-link" onClick={() => open("status")}>
-            <ArrowsClockwise size={19} />
-            同步情况
-          </button>
-          <div className="account">
-            <span>
-              <Laptop size={19} aria-hidden />
-            </span>
-            <span>
-              我的工作台<small>{desk.demo ? "虚构体验" : "本机私有"}</small>
-            </span>
-            <button
-              className="icon-button"
-              aria-label="退出登录"
-              title="退出登录"
-              disabled={signingOut}
-              onClick={logout}
-            >
-              <SignOut size={19} />
-            </button>
-          </div>
-        </div>
+        <Navigation
+          desk={desk}
+          open={open}
+          account={
+            <>
+              <button onClick={() => open("status")}>
+                <ArrowsClockwise />
+                同步情况
+              </button>
+              <button disabled={signingOut} onClick={logout}>
+                <SignOut />
+                退出登录
+              </button>
+            </>
+          }
+        />
       </Sidebar>
-      <div className="workspace">
-        <header className="topbar">
-          <div className="topbar-inner">
+      <div className="reading-tool-body">
+        <header className="reading-tool-header">
+          <div className="reading-tool-actions">
             <button
               aria-label="打开导航"
               className="mobile-only icon-button"
@@ -212,34 +199,26 @@ export function Today() {
             <QuickCreate demo={!!desk.demo} />
           </div>
         </header>
-        <main
-          id="today"
-          className={hasAside ? "today-grid" : "today-grid without-aside"}
-          tabIndex={-1}
-        >
+        <main id="today" className="work-main reading-intake" tabIndex={-1}>
           {failure && (
             <Problem
               message={failure.message + " 当前显示上次读取的记录。"}
               retry={reload}
             />
           )}
-          <div className="today-main">
-            <div className="intro">
+          <div className="reading-intake-log">
+            <header className="reading-intake-title">
               <span>
                 <DayIcon size={20} aria-hidden />
                 {today ? dateLabel(today) : "今日"}
                 {desk.demo && <small>虚构体验</small>}
               </span>
-              <h1>{greeting?.title ?? "今日安排"}</h1>
-              {greeting && (
-                <p>
-                  {!projects.length && total
-                    ? "你的知识库已有 " +
-                      total.toLocaleString("zh-CN") +
-                      " 条资料，最近收录的内容在下面。"
-                    : greeting.hint}
-                </p>
-              )}
+              <h1>收录与同步</h1>
+              <p>
+                核对各来源的收件记录和待处理事项。
+                {total !== undefined &&
+                  "已收录 " + total.toLocaleString("zh-CN") + " 条资料。"}
+              </p>
               {next && (
                 <div className="review-prompt">
                   <Link
@@ -261,7 +240,7 @@ export function Today() {
                   )}
                 </div>
               )}
-            </div>
+            </header>
             {!desk.demo && desk.discoveryPrompt != null && (
               <WorkspaceContext.Provider
                 value={{ demo: false, deny: authLost }}
@@ -280,33 +259,35 @@ export function Today() {
               )}
             <FocusList desk={desk} open={open} today={today} retry={reload} />
           </div>
-          <div className="today-right">
-            {issueError && (
-              <Problem message={issueError.message} retry={reload} />
-            )}
-            {(news.length > 0 || job || desk.job.error) && (
-              <section className="worth">
-                <SectionHead title="值得一读" />
-                <Highlights items={news} open={open} />
-                {job && (
-                  <button className="highlight" onClick={() => open("job")}>
-                    <span className="green-text">
-                      <ShieldCheck size={17} />
-                      虚构样例 <i>·</i> {jobState(job)}
-                    </span>
-                    <strong>
-                      {job.purpose === "connection" ? "连接测试" : job.label} ·
-                      查看引用
-                    </strong>
-                    <ArrowRight size={15} aria-hidden />
-                  </button>
-                )}
-                {desk.job.error && (
-                  <Problem message={desk.job.error.message} retry={reload} />
-                )}
-              </section>
-            )}
-          </div>
+          {hasAside && (
+            <aside className="reading-intake-extra">
+              {issueError && (
+                <Problem message={issueError.message} retry={reload} />
+              )}
+              {(news.length > 0 || job || desk.job.error) && (
+                <section className="worth">
+                  <SectionHead title="资讯线索与摘要" />
+                  <Highlights items={news} open={open} />
+                  {job && (
+                    <button className="highlight" onClick={() => open("job")}>
+                      <span className="green-text">
+                        <ShieldCheck size={17} />
+                        虚构样例 <i>·</i> {jobState(job)}
+                      </span>
+                      <strong>
+                        {job.purpose === "connection" ? "连接测试" : job.label}{" "}
+                        · 查看引用
+                      </strong>
+                      <ArrowRight size={15} aria-hidden />
+                    </button>
+                  )}
+                  {desk.job.error && (
+                    <Problem message={desk.job.error.message} retry={reload} />
+                  )}
+                </section>
+              )}
+            </aside>
+          )}
           <div className="sr-only" role="status">
             {busy ? "正在读取" : "已读取本机记录"}
           </div>
@@ -329,7 +310,9 @@ export function Today() {
               today,
             }}
           >
-            <Navigation desk={desk} open={open} onHome={home} />
+            <nav className="reading-nav reading-drawer" aria-label="阅读导航">
+              <Navigation desk={desk} open={open} />
+            </nav>
           </DeskDialog>
         </WorkspaceContext.Provider>
       )}

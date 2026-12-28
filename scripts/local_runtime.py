@@ -31,7 +31,10 @@ APP_ASSETS = {
     ),
     "services/organizer.py": ("services/prompts/organizer.v1.txt",),
     "services/workspace_proof.py": ("services/prompts/workspace.v1.txt",),
-    "tools/companion_flash.py": ("tools/companion_flash.yml", "tools/companion_flash.mjs"),
+    "tools/companion_flash.py": (
+        "tools/companion_flash.yml",
+        "tools/companion_flash.mjs",
+    ),
     "tools/figure_text.py": ("tools/figure_text.m",),
     "tools/voice.py": ("tools/voice.swift",),
     "tools/sentence_vectors.py": ("tools/sentence_vectors.m",),
@@ -90,7 +93,9 @@ def _linked_icons(name, data):
     """Map generated CSS URLs to files relative to the standalone directory."""
     if not (name.startswith(".next/static/") and name.endswith(".css")):
         return set()
-    return {".next/static/media/" + svg.decode("ascii") for svg in LINKED_SVG.findall(data)}
+    return {
+        ".next/static/media/" + svg.decode("ascii") for svg in LINKED_SVG.findall(data)
+    }
 
 
 def _snapshot(frontend, target=None):
@@ -136,13 +141,16 @@ def _snapshot(frontend, target=None):
                 name not in required
                 and not svg
                 and (
-                    not name.startswith(("node_modules/", ".next/")) or rel.suffix not in RUNTIME_TYPES
+                    not name.startswith(("node_modules/", ".next/"))
+                    or rel.suffix not in RUNTIME_TYPES
                 )
             )
         ):
             raise ValueError
         data = _read(desktop / rel)
-        if hashlib.sha256(data).hexdigest() != digest or ((svg or name in required) and not data):
+        if hashlib.sha256(data).hexdigest() != digest or (
+            (svg or name in required) and not data
+        ):
             raise ValueError
         linked.update(_linked_icons(name, data))
         if name == ".next/BUILD_ID" and data.strip() != ready:
@@ -164,7 +172,9 @@ def complete(frontend):
     if not (frontend / BUNDLE).is_file():
         try:
             _snapshot(frontend)
-            return all(_read(frontend.resolve() / ".next/reader" / name) for name in READER)
+            return all(
+                _read(frontend.resolve() / ".next/reader" / name) for name in READER
+            )
         except (OSError, ValueError, TypeError, KeyError, RuntimeError):
             return False
     required = [
@@ -194,7 +204,11 @@ def contents(frontend):
     root = frontend.parent
     try:
         index = json.loads((frontend / BUNDLE).read_text())
-        if index["format"] != 1 or not isinstance(index["files"], dict) or not index["files"]:
+        if (
+            index["format"] != 1
+            or not isinstance(index["files"], dict)
+            or not index["files"]
+        ):
             raise ValueError
         # A re-created checksum list can itself omit a required prompt or tool.
         required = {
@@ -216,7 +230,9 @@ def contents(frontend):
             ):
                 raise ValueError
             data = _read(path)
-            if hashlib.sha256(data).hexdigest() != digest or (name in required and not data.strip()):
+            if hashlib.sha256(data).hexdigest() != digest or (
+                name in required and not data.strip()
+            ):
                 raise ValueError
             if name.startswith(STANDALONE):
                 rel = name.removeprefix(STANDALONE)
@@ -228,7 +244,9 @@ def contents(frontend):
             raise ValueError
         return index["files"]
     except (OSError, ValueError, KeyError, TypeError, RuntimeError):
-        raise LaunchError("本机包不完整或文件已变化。请重新解压到新文件夹，保留原资料。") from None
+        raise LaunchError(
+            "本机包不完整或文件已变化。请重新解压到新文件夹，保留原资料。"
+        ) from None
 
 
 def placeholder(name):
@@ -286,7 +304,9 @@ def desktop_root(project, *, isolated):
                 raise ValueError
         return local
     except (OSError, ValueError, RuntimeError, TypeError, KeyError, LaunchError):
-        raise LaunchError("本机版文件不完整，未打开资料库。请恢复原本机版后再试。") from None
+        raise LaunchError(
+            "本机版文件不完整，未打开资料库。请恢复原本机版后再试。"
+        ) from None
 
 
 @contextmanager

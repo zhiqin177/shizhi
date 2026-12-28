@@ -21,8 +21,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend/tests"))
 
 import pytest
+from app.core.config import OWNER, Paths
+from app.main import create_app
+from app.services import phones
 from conftest import FakeAccounts, open_client, sign_in
 from library_support import call, project, upload
+from playwright.sync_api import Error as BrowserError
 from playwright.sync_api import expect, sync_playwright
 from reader_host import listener, run_reader
 from test_phone_continuity import counts, project_clock
@@ -33,10 +37,6 @@ from test_reading_devices import approve, offer
 from test_reading_time import stamp
 from test_topic_frontier import seed
 
-from app.core.config import OWNER, Paths
-from app.main import create_app
-from app.services import phones
-
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "frontend"
 
@@ -44,7 +44,12 @@ WEB = ROOT / "frontend"
 def offline(event, args):
     if event == "socket.bind" and args[1][0] == "127.0.0.1":
         return
-    if event in {"socket.connect", "socket.bind", "socket.sendto", "socket.getaddrinfo"}:
+    if event in {
+        "socket.connect",
+        "socket.bind",
+        "socket.sendto",
+        "socket.getaddrinfo",
+    }:
         raise RuntimeError("Only the phone loopback listener is allowed")
 
 
@@ -88,16 +93,22 @@ def build(folder):
         "--logLevel",
         "warn",
     ]
-    env = {k: os.environ[k] for k in ("PATH", "TMPDIR", "LANG", "HOME") if k in os.environ}
+    env = {
+        k: os.environ[k] for k in ("PATH", "TMPDIR", "LANG", "HOME") if k in os.environ
+    }
     env.update(NEXT_TELEMETRY_DISABLED="1", npm_config_offline="true")
     subprocess.run(args, check=True, cwd=WEB, env=env)
-    assert {p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()} == {
+    assert {
+        p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()
+    } == {
         "index.html",
         "assets/reader.js",
         "assets/reader.css",
     }
     content = (folder / "assets/reader.js").read_text()
-    assert all(x in content for x in ("phone.feed.v1", "phone.projects.v1", "扫码连接你的电脑"))
+    assert all(
+        x in content for x in ("phone.feed.v1", "phone.projects.v1", "扫码连接你的电脑")
+    )
     assert not any(
         x in content
         for x in (
@@ -165,14 +176,21 @@ class BrowserCheck:
         self.block_read = False
         self.posts = 0
         ctx.route("**/*", self.fulfill)
-        ctx.on("page", lambda p: p.on("pageerror", lambda exc: self.errors.append(type(exc).__name__)))
+        ctx.on(
+            "page",
+            lambda p: p.on(
+                "pageerror", lambda exc: self.errors.append(type(exc).__name__)
+            ),
+        )
 
     def fulfill(self, route):
         req = route.request
         path = urlsplit(req.url).path
         allowed = {"/", "/assets/reader.js", "/assets/reader.css"}
         reading = {"/api/v1/pair", "/api/v1/reading"}
-        if req.url != self.site + path or path not in (allowed if req.method == "GET" else reading):
+        if req.url != self.site + path or path not in (
+            allowed if req.method == "GET" else reading
+        ):
             self.errors.append("unexpected request")
             return route.abort()
         if self.block_read and path == "/api/v1/reading":
@@ -181,9 +199,14 @@ class BrowserCheck:
         assert not headers.get("cookie") and not headers.get("authorization")
         if path in reading:
             assert req.method == "POST" and not headers.get("referer")
-            assert headers.get("origin") == self.site and headers.get("x-shizhi-action") == "1"
+            assert (
+                headers.get("origin") == self.site
+                and headers.get("x-shizhi-action") == "1"
+            )
             assert set(req.post_data_json) == (
-                {"id", "public_key"} if path.endswith("pair") else {"id", "iv", "encrypted"}
+                {"id", "public_key"}
+                if path.endswith("pair")
+                else {"id", "iv", "encrypted"}
             )
             self.posts += 1
         route.continue_()
@@ -210,7 +233,9 @@ class BrowserCheck:
         )
         assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
         if self.evidence:
-            p.screenshot(path=self.evidence / f"{self.name}-{name}.png", animations="disabled")
+            p.screenshot(
+                path=self.evidence / f"{self.name}-{name}.png", animations="disabled"
+            )
 
     def pair(self, t):
         p = self.ctx.new_page()
@@ -218,11 +243,14 @@ class BrowserCheck:
         code = offer(t)
         try:
             p.goto(code["url"])
-        except Exception:
+        except BrowserError:
             raise RuntimeError("Cannot open temporary pairing page") from None
         digits = p.locator(".phone-digits")
         digits.wait_for()
-        assert p.url == self.site + "/" and not p.locator(".reading-room,.edition-body").count()
+        assert (
+            p.url == self.site + "/"
+            and not p.locator(".reading-room,.edition-body").count()
+        )
         approve(t, SimpleNamespace(id=code["id"], digits=digits.text_content()))
         p.locator(".stream-rows article").first.wait_for()
         assert not digits.count() and not self.ctx.cookies()
@@ -285,7 +313,10 @@ class BrowserCheck:
         midnight = row.filter(has_text="午间速写").locator("time")
         fallback = first.locator("time")
         assert precise.get_attribute("datetime") == "2026-12-31T07:45+08:00"
-        assert "原文" in precise.inner_text() and "12 月 31 日 07:45" in precise.inner_text()
+        assert (
+            "原文" in precise.inner_text()
+            and "12 月 31 日 07:45" in precise.inner_text()
+        )
         assert "00:00" in midnight.inner_text()
         assert (
             fallback.get_attribute("datetime") == "2026-12-31T08:48+08:00"
@@ -364,10 +395,13 @@ class BrowserCheck:
         self.step("预览并确认后读到三份项目进度")
 
         due, full, missing = (
-            cards.filter(has_text=alias) for alias in ("材料整理", "知识库检索", "访谈摘记")
+            cards.filter(has_text=alias)
+            for alias in ("材料整理", "知识库检索", "访谈摘记")
         )
         expect(due.locator("dl time")).to_have_attribute("datetime", "2027-01-01")
-        expect(due.locator(".progress-updated")).to_have_attribute("datetime", "2026-12-31T23:59")
+        expect(due.locator(".progress-updated")).to_have_attribute(
+            "datetime", "2026-12-31T23:59"
+        )
         assert "下一步" not in due.inner_text() and not due.locator("details").count()
         expect(missing.locator("dl dd").last).to_have_text("未提供")
         assert (
@@ -441,7 +475,11 @@ class BrowserCheck:
         full.locator("summary").tap()
         configure(t, scope, call(t, scope), projects=False)
         p.get_by_text("暂无可查看的项目进度", exact=True).wait_for(timeout=26000)
-        assert not cards.count() and "知识库检索" not in p.content() and "2027" not in p.content()
+        assert (
+            not cards.count()
+            and "知识库检索" not in p.content()
+            and "2027" not in p.content()
+        )
         self.screenshot(p, "撤下项目")
         configure(t, scope, call(t, scope), projects=True)
         hit("刷新项目进度")
@@ -491,15 +529,17 @@ class BrowserCheck:
                 t,
                 third,
                 internal,
-                dict(
-                    alias="山谷调查" + unit * 26 + f"{i:02}",
-                    stage="正在核对" * 6,
-                    latest="新" * 139 + unit,
-                    next="核" * 119 + unit,
-                    updated="2026-12-31T00:00",
-                    due="2027-01-01",
-                    history=[[f"12 月 {day} 日", unit * 64] for day in range(20, 15, -1)],
-                ),
+                {
+                    "alias": "山谷调查" + unit * 26 + f"{i:02}",
+                    "stage": "正在核对" * 6,
+                    "latest": "新" * 139 + unit,
+                    "next": "核" * 119 + unit,
+                    "updated": "2026-12-31T00:00",
+                    "due": "2027-01-01",
+                    "history": [
+                        [f"12 月 {day} 日", unit * 64] for day in range(20, 15, -1)
+                    ],
+                },
             )
         p3.set_viewport_size({"width": 320, "height": 568})
         p3.locator('.phone-nav [href="#projects"]').tap()
@@ -514,12 +554,16 @@ class BrowserCheck:
         all_cards.first.locator("summary").tap()
         expect(all_cards.first.locator("li:visible")).to_have_count(5)
         assert p3.evaluate("document.documentElement.scrollWidth<=innerWidth")
-        assert all_cards.evaluate_all("els=>els.every(e=>e.scrollWidth<=e.clientWidth+1)")
+        assert all_cards.evaluate_all(
+            "els=>els.every(e=>e.scrollWidth<=e.clientWidth+1)"
+        )
         assert "隔离压测项目" not in p3.content()
         all_cards.last.locator("summary").tap()
         expect(all_cards.last.locator("li:visible")).to_have_count(5)
         assert p3.evaluate("document.documentElement.scrollWidth<=innerWidth")
-        self.step("320 像素下实读 20 个最长项目和 100 条历程，首尾均可展开，日期与正文完整")
+        self.step(
+            "320 像素下实读 20 个最长项目和 100 条历程，首尾均可展开，日期与正文完整"
+        )
         p3.locator('.phone-nav [href="#connection"]').tap()
         p3.get_by_role("button", name="退出并撤销此设备").tap()
         p3.get_by_role("button", name="确认退出").tap()
@@ -544,7 +588,9 @@ def suite(name, browser, temp, evidence):
                 has_touch=True,
                 locale="zh-CN",
                 service_workers="block",
-                timezone_id="America/Los_Angeles" if name == "chromium" else "Pacific/Kiritimati",
+                timezone_id="America/Los_Angeles"
+                if name == "chromium"
+                else "Pacific/Kiritimati",
             )
             run = BrowserCheck(t.state.endpoint.origin, ctx, evidence, name)
             try:
@@ -565,7 +611,9 @@ def suite(name, browser, temp, evidence):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--engine", choices=("chromium", "webkit", "both"), default="chromium")
+    parser.add_argument(
+        "--engine", choices=("chromium", "webkit", "both"), default="chromium"
+    )
     parser.add_argument("--evidence", type=Path)
     args = parser.parse_args()
     if not __debug__:
@@ -577,7 +625,9 @@ def main():
         temp = Path(folder)
         build(temp / "reader")
         with sync_playwright() as pw:
-            engines = ("chromium", "webkit") if args.engine == "both" else (args.engine,)
+            engines = (
+                ("chromium", "webkit") if args.engine == "both" else (args.engine,)
+            )
             results = []
             for name in engines:
                 launcher = getattr(pw, name)

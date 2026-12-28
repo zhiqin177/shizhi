@@ -13,16 +13,20 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend"
 sys.path[:0] = [str(ROOT / "scripts"), str(BACKEND), str(BACKEND / "tests")]
 
-from conftest import FakeAccounts  # noqa: E402
-from desk_host import api_server, web_server  # noqa: E402
-
-from app.core.config import OWNER, Config, Paths  # noqa: E402
-from app.main import create_app  # noqa: E402
-from app.repositories.owned import writing  # noqa: E402
-from app.services.library import put_report  # noqa: E402
+from app.core.config import OWNER, Config, Paths
+from app.main import create_app
+from app.repositories.owned import writing
+from app.services.library import put_report
+from conftest import FakeAccounts
+from desk_host import api_server, web_server
 
 SENTENCE = "白桦样方约定每周三复测。"
-BODY = "# 溪谷样方复测手册\n山脊样方仍待记录。🌳\n" + SENTENCE + "\n分界标记。\n" + SENTENCE
+BODY = (
+    "# 溪谷样方复测手册\n山脊样方仍待记录。🌳\n"
+    + SENTENCE
+    + "\n分界标记。\n"
+    + SENTENCE
+)
 THOUGHT = "核实样方编号与天气。"
 QUESTION = "白桦样方每周几复测？"
 
@@ -36,8 +40,14 @@ def seed(app):
         for number in range(35):
             when = 1798272000000 - number * 3_600_000
             title = "山坡记录" + str(number + 1)
-            raw = BODY if number == 0 else f"# {title}\n第 {number + 1} 号样方的坡度与光照需要复核。"
-            ok, row = put_report(db, OWNER, f"{title}.md", raw, len(raw.encode()), stamp=when)
+            raw = (
+                BODY
+                if number == 0
+                else f"# {title}\n第 {number + 1} 号样方的坡度与光照需要复核。"
+            )
+            ok, row = put_report(
+                db, OWNER, f"{title}.md", raw, len(raw.encode()), stamp=when
+            )
             assert ok == "added"
             row.updated_at = row.created_at = when
 
@@ -63,7 +73,9 @@ def audit(page, tag, shots, check_axe):
 
 def run_page(browser, cfg, base, restart, width, shots, check_axe):
     ctx = browser.new_context(
-        locale="zh-CN", viewport={"width": width, "height": 850}, reduced_motion="reduce"
+        locale="zh-CN",
+        viewport={"width": width, "height": 850},
+        reduced_motion="reduce",
     )
     net = []
     errors = []
@@ -121,14 +133,19 @@ def run_page(browser, cfg, base, restart, width, shots, check_axe):
             p.locator(".rd-card h3").first.click()
             click("回到上次原句")
             expect(p.locator(".rd-text mark")).to_have_text(SENTENCE)
-            assert p.locator(".rd-text mark").evaluate("m=>m.previousSibling.data.includes('分界标记')")
+            assert p.locator(".rd-text mark").evaluate(
+                "m=>m.previousSibling.data.includes('分界标记')"
+            )
             expect(p.locator(".rd-text")).to_have_css("font-size", "21px")
             inspect("resumed")
             click("← 返回列表")
             click("设置")
             click("技能库")
             p.get_by_role("heading", name="复核观测限制").wait_for()
-            print("restart: note, two turns, visit, exact duplicate, typography, skill", flush=True)
+            print(
+                "restart: note, two turns, visit, exact duplicate, typography, skill",
+                flush=True,
+            )
         else:
             click("按日查阅")
             p.locator(".rd-calendar button").nth(1).click()
@@ -184,7 +201,9 @@ def run_page(browser, cfg, base, restart, width, shots, check_axe):
             follow = p.locator(".rd-turn").last.locator(".rd-quote")
             expect(follow).to_contain_text(SENTENCE)
             follow.click()
-            assert body.locator("mark").evaluate("m=>m.previousSibling.data.includes('分界标记')")
+            assert body.locator("mark").evaluate(
+                "m=>m.previousSibling.data.includes('分界标记')"
+            )
             inspect("reading")
             click("记住进度")
             p.get_by_text("已记住进度", exact=False).first.wait_for()
@@ -209,7 +228,13 @@ def run_page(browser, cfg, base, restart, width, shots, check_axe):
             names = ["名称", "用途", "要查的问题", "限制条件", "结果格式"]
             for name, val in zip(
                 names,
-                ["复核观测限制", "核对样方", "收集条件是什么？", "只查已核准的摘录", "写明条件和出处"],
+                [
+                    "复核观测限制",
+                    "核对样方",
+                    "收集条件是什么？",
+                    "只查已核准的摘录",
+                    "写明条件和出处",
+                ],
                 strict=True,
             ):
                 p.get_by_label(name, exact=True).fill(val)
@@ -231,7 +256,11 @@ def run_page(browser, cfg, base, restart, width, shots, check_axe):
             p.locator(".rd [role=alert]").count(),
             flush=True,
         )
-        if shots and p.locator(".rd").count() and not p.locator("input[type=password]").count():
+        if (
+            shots
+            and p.locator(".rd").count()
+            and not p.locator("input[type=password]").count()
+        ):
             p.screenshot(path=shots / "failure.png")
         raise
     finally:

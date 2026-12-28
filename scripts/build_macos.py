@@ -24,9 +24,15 @@ def run(*args):
 
 
 def validate(target):
-    if target.is_symlink() or not target.is_dir() or any(p.is_symlink() for p in target.rglob("*")):
+    if (
+        target.is_symlink()
+        or not target.is_dir()
+        or any(p.is_symlink() for p in target.rglob("*"))
+    ):
         raise RuntimeError("应用目录异常，保留原文件。")
-    if {p.relative_to(target).as_posix() for p in target.rglob("*") if p.is_file()} != FILES:
+    if {
+        p.relative_to(target).as_posix() for p in target.rglob("*") if p.is_file()
+    } != FILES:
         raise RuntimeError("应用中有其他文件，请先核对。")
     info = plistlib.loads((target / "Contents/Info.plist").read_bytes())
     if info["CFBundleIdentifier"] != ID or not os.access(target / EXE, os.X_OK):
@@ -46,20 +52,20 @@ def build():
         (app / EXE).parent.mkdir(parents=True)
         resources = app / "Contents/Resources"
         resources.mkdir()
-        info = dict(
-            CFBundleDevelopmentRegion="zh_CN",
-            CFBundleIdentifier=ID,
-            CFBundleName="拾知",
-            CFBundleDisplayName="拾知",
-            CFBundlePackageType="APPL",
-            CFBundleVersion="307",
-            CFBundleShortVersionString="3.7",
-            CFBundleExecutable="Shizhi",
-            CFBundleIconFile="Shizhi",
-            LSMinimumSystemVersion="13.0",
-            LSUIElement=True,
-            NSHighResolutionCapable=True,
-        )
+        info = {
+            "CFBundleDevelopmentRegion": "zh_CN",
+            "CFBundleIdentifier": ID,
+            "CFBundleName": "拾知",
+            "CFBundleDisplayName": "拾知",
+            "CFBundlePackageType": "APPL",
+            "CFBundleVersion": "307",
+            "CFBundleShortVersionString": "3.7",
+            "CFBundleExecutable": "Shizhi",
+            "CFBundleIconFile": "Shizhi",
+            "LSMinimumSystemVersion": "13.0",
+            "LSUIElement": True,
+            "NSHighResolutionCapable": True,
+        }
         (app / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
         run(
             "/usr/bin/clang",
@@ -81,7 +87,9 @@ def build():
         for size in (16, 32, 128, 256, 512):
             for scale in (1, 2):
                 pixels = str(size * scale)
-                target = icons / (f"icon_{size}x{size}" + ("@2x" if scale == 2 else "") + ".png")
+                target = icons / (
+                    f"icon_{size}x{size}" + ("@2x" if scale == 2 else "") + ".png"
+                )
                 run(
                     "/usr/bin/sips",
                     "-s",

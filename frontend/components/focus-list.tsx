@@ -1,3 +1,4 @@
+import { libraryReading } from "@/lib/reading-navigation";
 import { useState } from "react";
 import Link from "next/link";
 import type { Project } from "@/lib/contracts";
@@ -157,7 +158,7 @@ export function FocusList({
           <Link
             prefetch={false}
             className="open-library"
-            href={kind ? "/library?category=" + kind : "/library"}
+            href={kind ? "/library?category=" + kind : libraryReading}
           >
             <Books size={17} aria-hidden />
             {kind ? "查看全部" + labels[kind] : "打开知识库"}

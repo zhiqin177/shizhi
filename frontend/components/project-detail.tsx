@@ -1,5 +1,6 @@
 "use client";
 
+import { libraryReading } from "@/lib/reading-navigation";
 import Link from "next/link";
 import { useState } from "react";
 import {
@@ -227,7 +228,7 @@ function Comparison({
       <div className="work-line review-help">
         <ShieldCheck size={17} aria-hidden />
         <span>只更新拾知。保留原安排会关闭这条建议。</span>
-        <Link prefetch={false} className="text-link" href="/projects">
+        <Link prefetch={false} className="text-link" href="/projects?manage=1">
           稍后处理
         </Link>
       </div>
@@ -400,7 +401,7 @@ function Details({ id }: { id: string }) {
               </p>
             )}
             {!p.linked && !candidate && (
-              <Link prefetch={false} className="desk-cta" href="/library">
+              <Link prefetch={false} className="desk-cta" href={libraryReading}>
                 打开知识库 <CaretRight />
               </Link>
             )}

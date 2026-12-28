@@ -88,7 +88,7 @@ function RunDialog({
         )}
         {run.error && <p role="alert">{run.error.message}</p>}
         {run.error?.code === "check_required" && (
-          <DeskLink href="/models">到模型与授权核对 ChatGPT 订阅 ›</DeskLink>
+          <DeskLink href="/models?tab=accounts">到模型与授权核对 ChatGPT 订阅 ›</DeskLink>
         )}
         {done && <p>AI 按公开摘录整理，判断和建议请结合原文核实。</p>}
         {run.sources.map((source, i) => {

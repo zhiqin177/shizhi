@@ -100,7 +100,7 @@ function JobRow({ initial }: { initial: Task }) {
     </div>
   );
 }
-function Models() {
+export function ModelTasks() {
   const params = useSearchParams();
   const tab =
     params.get("tab") === "accounts"
@@ -148,7 +148,7 @@ function Models() {
     history.replaceState(
       null,
       "",
-      value === "materials" ? "/models" : "/models?tab=" + value,
+      "/models?tab=" + value,
     );
   }
   function open(id: string) {
@@ -203,7 +203,7 @@ function Models() {
   return (
     <>
       <Heading
-        title="模型与授权"
+        title="模型任务与账号"
         subtitle={
           demo
             ? "虚构体验只读预先保存的本机摘录，不检查账号、不发送材料。"
@@ -513,7 +513,7 @@ function Models() {
 export function ModelsPage() {
   return (
     <Workspace section="models">
-      <Models />
+      <ModelTasks />
     </Workspace>
   );
 }

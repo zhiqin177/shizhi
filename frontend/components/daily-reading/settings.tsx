@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { DeskLink, useDeskQuery } from "../desk-navigation";
 import { ReaderSettings } from "../reader-settings";
 import { ReadingAccess } from "../reading-access";
@@ -11,17 +11,8 @@ import { useReadingOption } from "@/lib/history-visibility";
 import style from "../reading-settings.module.css";
 import { List } from "../icons";
 
-const panels = {
-  skills: "Skill 库",
-  permissions: "权限管理",
-  sources: "资料来源",
-  models: "模型与服务",
-  preferences: "个人偏好",
-  appearance: "阅读排版",
-  devices: "手机与设备",
-};
-type Panel = keyof typeof panels;
-export const route = (panel: Panel) => "/today?view=settings&panel=" + panel;
+import { panels, route, type Panel } from "@/lib/reading-navigation";
+export { route };
 export function settingsPanel(name: string | null): Panel {
   return name && Object.hasOwn(panels, name) ? (name as Panel) : "skills";
 }
@@ -75,8 +66,12 @@ function SourceSummary({ list }: { list: Source[] }) {
     </section>
   );
 }
-export function Settings() {
-  const panel = settingsPanel(useDeskQuery().get("panel"));
+export function Settings({
+  fixedPanel,
+  children,
+}: { fixedPanel?: Panel; children?: ReactNode } = {}) {
+  const params = useDeskQuery();
+  const panel = fixedPanel ?? settingsPanel(params.get("panel"));
   const [mobile, set] = useState(false);
   return (
     <div className="reading-shell reading-config" data-menu={mobile}>
@@ -115,27 +110,46 @@ export function Settings() {
           <List size={22} />
           设置
         </button>
-        {panel === "skills" && (
-          <>
-            <ReaderSettings page="技能库" />
+        {children ? (
+          <section className="reading-settings-detail work">
             <div className="reading-actions">
-              <span className="rd-help">
-                启用 Skill 不会扩大资料范围或发送权限。
-              </span>
-              <DeskLink href={route("permissions")}>管理权限 ›</DeskLink>
+              <DeskLink href={route(panel)}>← 返回{panels[panel]}</DeskLink>
             </div>
+            {children}
+          </section>
+        ) : (
+          <>
+            {panel === "skills" && (
+              <>
+                <ReaderSettings page="技能库" />
+                <div className="reading-actions">
+                  <span className="rd-help">
+                    启用 Skill 不会扩大资料范围或发送权限。
+                  </span>
+                  <DeskLink href={route("permissions")}>管理权限 ›</DeskLink>
+                </div>
+              </>
+            )}
+            {panel === "permissions" && <ReadingAccess />}
+            {panel === "devices" && <ReadingDevices />}
+            {panel === "preferences" && <PreferenceSettings embedded />}
+            {panel === "sources" && (
+              <SourceManager
+                renderSummary={(list) => <SourceSummary list={list} />}
+              />
+            )}
+            {panel === "models" && (
+              <>
+                <ReaderSettings page="模型偏好" />
+                <div className="reading-actions">
+                  <DeskLink href="/models?tab=accounts">账号与接口 ›</DeskLink>
+                  <DeskLink href="/models?tab=history">近期任务 ›</DeskLink>
+                </div>
+              </>
+            )}
+            {panel === "appearance" && <FormatPanel />}
           </>
         )}
-        {panel === "permissions" && <ReadingAccess />}
-        {panel === "devices" && <ReadingDevices />}
-        {panel === "preferences" && <PreferenceSettings embedded />}
-        {panel === "sources" && (
-          <SourceManager
-            renderSummary={(list) => <SourceSummary list={list} />}
-          />
-        )}
-        {panel === "models" && <ReaderSettings page="模型偏好" />}
-        {panel === "appearance" && <FormatPanel />}
       </main>
     </div>
   );

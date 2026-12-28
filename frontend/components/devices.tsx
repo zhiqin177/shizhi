@@ -273,7 +273,7 @@ function Pairing({
     </section>
   );
 }
-function Manager() {
+export function DeviceManagement() {
   const { data, install, error, reload } = useRead("devices", journal.devices);
   const [selected, select] = useState<Device>();
   const [message, notice] = useState("");
@@ -293,8 +293,8 @@ function Manager() {
   return (
     <>
       <Heading
-        title="手机访问"
-        subtitle="用手机读同一份简报。扫码后，还要在电脑上确认。"
+        title="配对与撤销"
+        subtitle="管理手机连接与读取范围。扫码后，还要在电脑上确认。"
       >
         <button className="outline-action" onClick={() => done("")}>
           <ArrowsClockwise size={18} aria-hidden />
@@ -409,7 +409,7 @@ function Manager() {
 export function DevicesPage() {
   return (
     <Workspace section="devices">
-      <Manager />
+      <DeviceManagement />
     </Workspace>
   );
 }

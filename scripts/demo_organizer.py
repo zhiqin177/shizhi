@@ -18,11 +18,6 @@ from sqlalchemy import select
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
 
-from demo_insights import REPORTS
-from desk_host import api_server
-from example_data import invoke
-from project_fixture import fictional_observation
-
 from app.api.routes import browser_cookie
 from app.core.config import BACKEND, OWNER, Config, Paths
 from app.core.errors import AppError
@@ -35,6 +30,10 @@ from app.schemas.library import ProjectCreate
 from app.services import briefs, library, projects
 from app.services.research import SHANGHAI, Message, digest, pair
 from app.tools.daily import Report, day
+from demo_insights import REPORTS
+from desk_host import api_server
+from example_data import invoke
+from project_fixture import fictional_observation
 
 PORT = 0
 PRODUCT = Path(__file__).resolve().parents[1]
@@ -49,7 +48,13 @@ ASSETS = BACKEND / "static/home"
 def isolated(root=ROOT):
     if any(
         p.is_symlink()
-        for p in [PRODUCT / "data", root, root / "data", root / ".env", root / "data/shizhi.sqlite3"]
+        for p in [
+            PRODUCT / "data",
+            root,
+            root / "data",
+            root / ".env",
+            root / "data/shizhi.sqlite3",
+        ]
     ):
         raise RuntimeError("体验目录不能指向其他位置。")
     if root.resolve() == (PRODUCT / "data").resolve():
@@ -95,7 +100,14 @@ def populate(db):
         projects.create(
             db,
             OWNER,
-            ProjectCreate(confirm=True, name=name, stage=stage, next_step=step, follow=True, due=due),
+            ProjectCreate(
+                confirm=True,
+                name=name,
+                stage=stage,
+                next_step=step,
+                follow=True,
+                due=due,
+            ),
             observation=fictional_observation(db),
         )
     for project in db.scalars(select(Project)):
@@ -195,7 +207,11 @@ def populate(db):
                 "先请对方描述最近一次真实经历，再追问具体操作。把解决方案放到最后谈，可减少受访者迎合产品设想的机会。"
             ],
         ),
-        (148, "嘈杂环境中，哪种麦克风更合适？", ["我已找到两份环境测试记录，正在核实采样条件。"]),
+        (
+            148,
+            "嘈杂环境中，哪种麦克风更合适？",
+            ["我已找到两份环境测试记录，正在核实采样条件。"],
+        ),
     ]
     count = 0
     for i, (delta, q, replies) in enumerate(conversations):
@@ -268,12 +284,16 @@ def application(config):
         or not (config.paths.data.parent / "fictional-v1").is_file()
     ):
         raise ValueError("只允许虚构体验库。")
-    app = create_app(config.paths, demonstration=True, clock=lambda: AT, legacy_ui=False)
+    app = create_app(
+        config.paths, demonstration=True, clock=lambda: AT, legacy_ui=False
+    )
 
     app.state.demo_cookie = "shizhi_home_demo"
     app.state.simulated_collection = True
     icons = (
-        (ASSETS / "icons.svg").read_text().replace("<svg ", '<svg id="sprite" aria-hidden="true" ', 1)
+        (ASSETS / "icons.svg")
+        .read_text()
+        .replace("<svg ", '<svg id="sprite" aria-hidden="true" ', 1)
     )
     page = (ASSETS / "index.html").read_text().replace("<!-- home-icons -->", icons)
 
@@ -287,7 +307,9 @@ def application(config):
         response = HTMLResponse(page)
         try:
             sessions.owner_for(
-                app.state.db, request.cookies.get(browser_cookie(request)), config.read().invite
+                app.state.db,
+                request.cookies.get(browser_cookie(request)),
+                config.read().invite,
             )
         except AppError:
             invite = config.read().invite

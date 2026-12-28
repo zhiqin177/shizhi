@@ -1,4 +1,5 @@
 "use client";
+import { libraryReading } from "@/lib/reading-navigation";
 import { useState } from "react";
 import Link from "next/link";
 import { journal, type Choices, type PrefInput } from "@/lib/journal";
@@ -303,7 +304,7 @@ function Form({
             <p>
               已授权的研究问答留在知识库，按问题回查原文。这里的偏好不影响明确搜索和往期简报。
             </p>
-            <Link href="/library" className="desk-cta" prefetch={false}>
+            <Link href={libraryReading} className="desk-cta" prefetch={false}>
               打开知识库 <CaretRight aria-hidden />
             </Link>
           </section>

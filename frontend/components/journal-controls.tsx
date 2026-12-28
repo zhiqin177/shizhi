@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ArrowLeft, BookmarkSimple, MagnifyingGlass, X } from "./icons";
 export function SavedLink() {
   return (
-    <Link href="/bookmarks" prefetch={false} className="outline-action">
+    <Link href="/bookmarks?manage=1" prefetch={false} className="outline-action">
       <BookmarkSimple size={17} aria-hidden />
       我的收藏
     </Link>

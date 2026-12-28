@@ -15,12 +15,11 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
-from offline_transport import accounts, dispatch, providers
-
 from app.core.config import Config, Paths
 from app.schemas.contracts import Material, Provider, State, Usage
 from app.services.agent import unique_keys
 from app.services.workspace_proof import SHAPE, Points
+from offline_transport import accounts, dispatch, providers
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -74,7 +73,9 @@ def checked_parts(data, materials, *, live):
     )
     if live:
         require(data["app"] == application(), "本机回报回查与当前应用版本不符。")
-    for n, (row, source) in enumerate(zip(data["items"], materials[:5], strict=True), 1):
+    for n, (row, source) in enumerate(
+        zip(data["items"], materials[:5], strict=True), 1
+    ):
         require(
             type(row) is dict
             and set(row) == {"ref", "part", "quote"}
@@ -98,12 +99,15 @@ def payload(*, live=False):
     }
     require(
         inputs == sample
-        and checksum(json.dumps(inputs, ensure_ascii=False, separators=(",", ":"))) == SAMPLE,
+        and checksum(json.dumps(inputs, ensure_ascii=False, separators=(",", ":")))
+        == SAMPLE,
         "获准的虚构材料发生变化。",
     )
     data = load_local(FOLDER / "回报回查.json")
     checked_parts(data, materials, live=live)
-    system, user = providers.messages(providers.SubscriptionBatch("", materials), instruction)
+    system, user = providers.messages(
+        providers.SubscriptionBatch("", materials), instruction
+    )
     wire = system["content"] + "\n材料数组\n" + user["content"]
     require(
         system == {"role": "system", "content": instruction}
@@ -114,7 +118,11 @@ def payload(*, live=False):
         and json.dumps(SHAPE) in preview,
         "实际请求、预览或格式不符。",
     )
-    return instruction, materials, checksum(json.dumps(data, sort_keys=True, separators=(",", ":")))
+    return (
+        instruction,
+        materials,
+        checksum(json.dumps(data, sort_keys=True, separators=(",", ":"))),
+    )
 
 
 def checked_points(raw, materials):
@@ -123,7 +131,9 @@ def checked_points(raw, materials):
     reply = Points.model_validate(data)
     require(reply.model_dump() == data, "响应未原样通过。")
     sources = {m.ref: m.text for m in materials[:5]}
-    for n, (point, (ref, expected)) in enumerate(zip(reply.points, EXPECTED, strict=True), 1):
+    for n, (point, (ref, expected)) in enumerate(
+        zip(reply.points, EXPECTED, strict=True), 1
+    ):
         require(
             point.key == f"Q{n}"
             and point.ref == ref
@@ -169,7 +179,9 @@ def replay():
         and usage.structure == "valid",
         "验证结果与本批不符。",
     )
-    checked_points(json.dumps({"points": result["points"]}, ensure_ascii=False), materials)
+    checked_points(
+        json.dumps({"points": result["points"]}, ensure_ascii=False), materials
+    )
     return result
 
 
@@ -182,7 +194,9 @@ def check_stage():
         "当前阶段或证据位置不符。",
     )
     for path in (EVIDENCE / "冒烟记录.md", FOLDER / OUTPUT):
-        require(not path.exists() and not path.is_symlink(), "本批已有记录，禁止再次发送。")
+        require(
+            not path.exists() and not path.is_symlink(), "本批已有记录，禁止再次发送。"
+        )
     state = FLOW.read_text(encoding="utf-8").splitlines()
     require(
         [s for s in state if s.startswith("阶段=")] == [f"阶段={STAGE}"]
@@ -199,7 +213,9 @@ def check_stage():
     require(
         len(entries) == len(rows)
         and rows.get("3") == "待验（缺冒烟记录）"
-        and all(rows.get(key, "").startswith("通过") for key in ("2", "4", "5", "6", "10")),
+        and all(
+            rows.get(key, "").startswith("通过") for key in ("2", "4", "5", "6", "10")
+        ),
         "当前版须先通过其余五项本机自检。",
     )
 
@@ -260,7 +276,9 @@ def once(approval):
                     output_schema=SHAPE,
                 )
             require(
-                job.usage.attempted and not job.usage.retries and job.usage == reply.usage,
+                job.usage.attempted
+                and not job.usage.retries
+                and job.usage == reply.usage,
                 "未获得有效的单次请求记录。",
             )
             job.usage.structure = "invalid"
