@@ -1,41 +1,52 @@
 <h1 align="center">
-  <img src="frontend/components/daily-reading/art/brand.svg" width="52" alt=""><br>
-  Shizhi · 拾知
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/showcase/wordmark-dark.png">
+    <img src="docs/showcase/wordmark.png" width="272" alt="Shizhi · 拾知">
+  </picture>
 </h1>
 
-<p align="center"><strong>A local reading and research workspace for product managers</strong></p>
-<p align="center">Read the news one item at a time, check a claim against its source and decide what changes in your project.</p>
 <p align="center">
-  <a href="#quick-start"><strong>Try the demo</strong></a> ·
-  <a href="docs/guide.md">Guide in Chinese</a> ·
-  <a href="CHANGELOG.md">Changelog</a> ·
-  <a href="README.md">中文</a>
+  <strong>Find the sentence behind a claim, even weeks later.</strong><br>
+  A Mac workspace for product managers. Read stories, save quotes and follow projects locally.
 </p>
 
-![The desktop feed shows individual stories with sources, test conditions and a reading companion](docs/images/daily-reading.png)
+<p align="center">
+  <a href="#quick-start"><img src="docs/showcase/mac.png" width="90" alt="Local on macOS"></a>
+  <a href="CHANGELOG.md"><img src="docs/showcase/version.png" width="92" alt="RC10 source"></a>
+  <a href="LICENSE"><img src="docs/showcase/mit.png" width="84" alt="MIT license"></a>
+</p>
 
-**A review reports a first-character latency of 220 ms. Would that hold on a train?** The fictional review above covers twelve recordings made in a quiet room. Shizhi keeps those conditions alongside the result and lets you trace the item back to the full bulletin.
+<p align="center">
+  <a href="#quick-start"><strong>Try on Mac</strong></a> ·
+  <a href="#read-on-a-phone">Phone</a> ·
+  <a href="docs/guide.md">Guide</a> ·
+  <a href="https://github.com/zhiqin177/shizhi/archive/refs/heads/main.zip">ZIP</a><br>
+  <sub><a href="README.md">简体中文</a> · <strong>English</strong></sub>
+</p>
 
-| Task | Where to look |
-| --- | --- |
-| Catch up | **Today** presents each item separately. Filter by topic, search and move between articles in the same set. Missing originals and summaries are labeled. |
-| Check a claim | **Library** keeps the report, source and surrounding text. A research question can remain useful even when its answer is missing. |
-| Save evidence | **Notes** keeps a quote with your own comment. Jump back to the passage, or resume from saved items and history. |
-| Review a project | **Projects** shows stage, next step, deadline and last update. Review the evidence behind a suggestion before accepting it. |
-| Read on a phone | **Devices** controls access per device. New devices start with public headlines, excerpts and available source details. Full news text, research summaries, project progress and deadlines require additional approval. |
+<p align="center">
+  <a href="docs/showcase/read.webp">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/showcase/today.png">
+      <img src="docs/showcase/read.webp" width="100%" alt="Open a fictional review, check twelve recordings made in a quiet room and return to item two in the full bulletin.">
+    </picture>
+  </a><br>
+  <sub>Demo stills　<a href="docs/showcase/today.png">① Today</a>　<a href="docs/showcase/story.png">② Article</a>　<a href="docs/showcase/report.png">③ Full bulletin</a></sub>
+</p>
 
-<details>
-<summary><strong>See the project list</strong></summary>
+## Would 220 ms hold up on the subway?
 
-![Three fictional projects showing stages, next steps, dates and pending reviews](docs/images/projects.png)
+A fictional review of a transcription app reports a median delay of **220 ms** before the first character appears. In the same bulletin, a commuter says the app missed a name on the subway. What can you safely put in a product brief?
 
-All stories, projects and measurements shown here are fictional.
+1. **Read the article.** Today separates the bulletin into individual stories. The review used twelve recordings on the same phone in a quiet room. The reviewers never tested a noisy environment.
+2. **Open the full bulletin.** Follow the link to item two. The review measured speed. The commuter reported a missed word. Each tells you something different.
+3. **Keep a quote.** In your own library, select the sentence and add a note to test subway conditions. Open the quote from Notes to check the original wording later.
 
-</details>
+Search or choose a category and move between stories within that selection. Shizhi labels excerpts, missing originals and research questions that still need an answer.
 
 ## Quick start
 
-The `main` branch contains the **RC10 source**. The interface is in Chinese. Use a single-user Mac with Git, [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Node.js 26 or later](https://nodejs.org/en/download) with npm. Initial dependency setup needs an internet connection. The demo requires no model key.
+Try the Chinese interface on a Mac with **no model key or personal files**. Install Git, [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Node.js 26 or later](https://nodejs.org/en/download) with npm. Initial setup needs internet access. uv can provide Python 3.12.
 
 ```sh
 git clone --depth 1 --branch main https://github.com/zhiqin177/shizhi.git shizhi
@@ -45,23 +56,50 @@ uv sync --directory backend --locked --python 3.12
 backend/.venv/bin/python scripts/demo_today.py
 ```
 
-Alternatively, [download the current branch](https://github.com/zhiqin177/shizhi/archive/refs/heads/main.zip), extract it to an empty folder and start with `uv sync`. The [v2.0.0 release](https://github.com/zhiqin177/shizhi/releases/tag/v2.0.0) still contains the older interface.
+In 今日阅读 (Today), open **弦音 2.0 · 转写延迟**. Scroll down to 原文与出处 for the full bulletin. Leave the terminal running. Press Enter to reopen the page and `Ctrl+C` to quit. The demo limits writes and external calls. A normal exit removes the temporary library.
 
-Look for **弦音 2.0 · 转写延迟** in the feed and check the last line for the limits of the test. Open **在研项目** to see the next step for **语音笔记**. Keep the terminal open. Press Enter to reopen the desktop or Ctrl+C to stop. The fictional library is temporary. Some writes and external services are disabled.
+<details>
+<summary><strong>Using a ZIP file or an older release?</strong></summary>
+
+Extract the [main branch ZIP](https://github.com/zhiqin177/shizhi/archive/refs/heads/main.zip) into an empty directory. Open a terminal in the folder containing `frontend`, `backend` and `scripts`, then begin at the `uv sync` line. This page shows the RC10 source. The [v2.0.0 release](https://github.com/zhiqin177/shizhi/releases/tag/v2.0.0) retains the earlier interface.
+
+</details>
+
+## Follow a project
+
+Open 语音笔记 (Voice Notes) in 在研项目 (Projects). A small pilot is under way. Someone needs to review speaker labels on twelve recordings. The list shows both the deadline and the last update.
+
+![Three sample projects with their current stage, next step, deadline, pending reviews and update time](docs/images/projects.png)
+
+In your own library, open the project timeline and check the evidence behind each suggestion. You can accept a new deadline and leave the stage and next step unchanged.
+
+## Read on a phone
+
+In 设置 → 手机与设备 (Settings → Phones and devices), choose what each phone can read. A newly paired phone starts with public headlines, excerpts and available source details. Approve full articles, research summaries and project progress separately.
+
+<p align="center">
+  <a href="docs/showcase/phone.png"><img src="docs/showcase/phone.png" width="680" alt="The read-only phone interface shows an approved article, project history, next steps, a separately approved deadline and update times."></a><br>
+  <sub>Fictional data over a simulated connection. A physical device needs a secure reader endpoint and pairing.</sub>
+</p>
+
+未提供 (not provided) means the phone did not receive that field. A deadline may still exist on the Mac. You can withdraw an item or revoke a device. [Access and withdrawal guide in Chinese](docs/guide.md#手机授权)
 
 ## Use your own library
 
-**Upgrading an existing installation?** Stop the old instance and back up the entire library, configuration and matching program together before opening it. A new version may migrate the database. Restore a compatible backup for rollback and keep phone access disabled while checking for revoked permissions or sessions. See the [upgrade guide](docs/guide.md#升级与回退).
+**[Back up existing data and check the upgrade steps](docs/guide.md#升级与回退) first.** Startup may migrate the database. After setup, quit the demo and run this command from the project root.
 
-Start a personal workspace from the repository root with `backend/.venv/bin/python scripts/launch.py --auto-port`.
+```sh
+backend/.venv/bin/python scripts/launch.py --auto-port
+```
 
-- The default locations are `data/` and `backend/.env`. Protect your OS account and backups. Never commit private content or credentials.
-- Reading a local source and sending text to a provider require separate decisions. Skill drafting supports a local template. Optional model requests may incur charges.
-- A real phone needs a secure reader endpoint and pairing. On supported browsers, an available on-device model can answer questions about an approved item or transcribe a selected short recording. Check the transcript before submitting it. Text search remains available without a model.
+- **Collect.** Choose a file or dedicated folder in Settings → Sources. Protect your system account, backups, local data in `data/` and configuration in `backend/.env`.
+- **Read.** Search the library for reports and research questions. Continue from saved items or history. Local reading, search and Skill templates work without a model key.
+- **Review access.** Reading a source and sending material to a service require separate decisions. Check the destination, text and potential charges first. The desktop voice demo uses example text and does not record audio. [Settings explained in Chinese](docs/guide.md#权限页能改什么)
 
-## Development and verification
+<details>
+<summary><strong>Development and verification</strong></summary>
 
-The desktop uses Next.js and React. Vite builds the separate phone reader. FastAPI and SQLite handle local data and permissions. Run these checks after setup.
+The desktop uses Next.js and React. Vite builds the separate phone reader. FastAPI manages local requests and permissions. SQLite stores your library. Run these offline checks after setup.
 
 ```sh
 (cd backend && .venv/bin/python -B -m pytest -q)
@@ -69,6 +107,8 @@ The desktop uses Next.js and React. Vite builds the separate phone reader. FastA
 backend/.venv/bin/python -IB scripts/check_device_integration_api.py
 ```
 
-The offline checks use temporary data and substitutes for external services. They do not establish live provider or physical device compatibility.
+These checks use temporary databases and fictional content. Live providers, audio input and pairing a physical phone across networks require separate verification. [Full checks and scope](docs/guide.md#开发验证)
 
-[Third-party notices](THIRD_PARTY_NOTICES.md) · [MIT license](LICENSE)
+</details>
+
+[Guide in Chinese](docs/guide.md) · [Changelog](CHANGELOG.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [MIT license](LICENSE)
