@@ -42,6 +42,7 @@ import {
   Stamp,
   DailyGap,
   sourceTitle,
+  ResearchGap,
   DailyCitation,
   type Open,
 } from "./feed";
@@ -127,7 +128,7 @@ function SourceInfo({
               <DailyGap detail={data} />
             )
           ) : data.item.missing ? (
-            <p className="reading-gap">原回答待补充。已保留问题与出处。</p>
+            <ResearchGap reason={data.item.missing} />
           ) : (
             <blockquote>
               {data.item.summary || data.body.slice(0, 320)}

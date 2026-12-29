@@ -25,6 +25,7 @@ from app.services.research import (
     tags_for,
     usable_answer,
 )
+from app.services.research_content import answer_lead, placeholder
 from app.tools.daily import day, local
 from app.tools.documents import private_text
 
@@ -87,7 +88,7 @@ def trial(data):
         state="paired",
         reason="找到一条对应的完整回答，可作为研究成果候选。",
         title=row.title,
-        answer=library.excerpt(row.body, ""),
+        answer=library.excerpt(answer_lead(row.body), ""),
     )
 
 
@@ -341,7 +342,7 @@ def valid_finding(row):
         or data["category"] != "question"
     ):
         return "excluded"
-    if not answer or (row.missing and not row.edits.get("body")):
+    if not answer or placeholder(answer) or (row.missing and not row.edits.get("body")):
         return "searchable"
     if (
         quality.agent_mail(answer)

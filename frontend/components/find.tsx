@@ -72,7 +72,7 @@ export function Find({
   );
   const lookup = useLookup(key, offset);
   const local = offset ? [] : localMatches(key, desk, details.data?.projects);
-  const rows = uniqueMatches(local, lookup.data?.items ?? []);
+  const rows = uniqueMatches(local, lookup.data?.items ?? [], key);
   const ids = rows.flatMap((row) => ("entry" in row ? [row.entry] : []));
   const titles = rows.flatMap((row) =>
     "entry" in row ? [readableTitle(row.title, row.detail, key)] : [],

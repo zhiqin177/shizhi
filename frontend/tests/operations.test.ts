@@ -100,6 +100,7 @@ describe("library input boundaries", () => {
       q: "a&source=manual # +%",
       tag: "标签",
       missing: "true",
+      readable_only: "true",
       offset: "24",
       limit: "12",
     });

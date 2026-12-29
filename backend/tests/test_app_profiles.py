@@ -29,7 +29,16 @@ def verified_progress_project(t, tmp_path):
     folder.mkdir()
     (folder / "main.py").write_text("print('fictional-project')\n", encoding="utf-8")
     with patch.object(project_folder, "select_folder", return_value=str(folder.resolve())):
-        p = project(t, verify_folder=True)
+        # Preserve the one-script fixture. Its folder must be verified before a
+        # distinct follow decision; neither step grants a progress source.
+        candidate = project(t, follow=False)
+        endpoint = "reading/projects/" + candidate["id"]
+        checked = call(t, endpoint + "/verify", "POST", **consent(candidate))["project"]
+        assert checked["state"] == "candidate" and not checked["following"]
+        p = call(
+            t, endpoint + "/decision", "POST", **consent(checked), action="follow", following=True
+        )["project"]
+        assert p["following"] and call(t, "sources") == []
     assert p["folder_check"]["state"] == "verified"
     return p
 

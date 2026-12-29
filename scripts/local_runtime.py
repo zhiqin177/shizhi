@@ -22,6 +22,7 @@ APP_ASSETS = {
     "tools/qwen_voice.py": ("tools/qwen_voice.mjs",),
     "tools/accounts.py": ("tools/harness.mjs", "tools/harness.yml"),
     "services/skill_authoring.py": ("services/prompts/skill_author.v1.txt",),
+    "services/project_purpose.py": ("services/prompts/project_purpose.v1.txt",),
     "tools/providers.py": ("services/prompts/summary.v1.txt",),
     "services/methods.py": ("resources/methods.json",),
     "services/permissions.py": (

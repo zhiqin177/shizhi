@@ -502,7 +502,7 @@ def _export_pages(rows, namespace, fallback, issue, active, basis, cuts=()):
                 if prompt and (m.text, m.complete) != (prompt.text, prompt.complete):
                     return True
                 prompt = m
-            elif usable_answer(m)[0]:
+            elif usable_answer(m, cursor=True)[0]:
                 if answer and m.text != answer.text and (not m.at or 0 in clocks):
                     return True
                 if m.at in clocks:

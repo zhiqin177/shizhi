@@ -24,6 +24,7 @@ def fictional_folder(data):
         (root / "main.py").write_text(
             "def example():\n    return 1\n", encoding="utf-8"
         )
+        (root / "view.py").write_text("def render(): return 1", encoding="utf-8")
         yield str(root)
 
 

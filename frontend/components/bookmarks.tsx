@@ -119,7 +119,7 @@ function SavedRecords({
   group: Project[];
 }) {
   const path = query(
-    { ...clearFilters, favorite: true, q, project_id: project },
+    { ...clearFilters, favorite: true, q, project_id: project, includeRecords: true },
     offset,
   );
   const { data, error, reload } = useRead(path, (s) =>

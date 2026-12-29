@@ -55,7 +55,7 @@ describe.runIf(hasCases)("FR1–FR3 in-process API responses in desktop pages", 
     replay({
       "GET workspace": c.workspace,
       "GET desk/projects": c.after,
-      "GET desk/library?category=question&missing=true&limit=12&offset=0": c.list,
+      "GET desk/library?category=question&missing=true&readable_only=true&limit=12&offset=0": c.list,
     });
     render(<LibraryPage />);
     expect(await screen.findByText("回答待核")).toBeVisible();
@@ -68,11 +68,11 @@ describe.runIf(hasCases)("FR1–FR3 in-process API responses in desktop pages", 
     const c = readCase("search");
     const common = "红岩 草原 草甸 高山 沿海 湖区 台地 盆地 ";
     const route = (last: string, offset: number) =>
-      "GET desk/library?" + new URLSearchParams({ q: common + last, limit: "12", offset: String(offset) });
+      "GET desk/library?" + new URLSearchParams({ q: common + last, readable_only: "true", limit: "12", offset: String(offset) });
     replay({
       "GET workspace": c.workspace,
       "GET desk/projects": c.projects,
-      "GET desk/library?limit=12&offset=0": c.all,
+      "GET desk/library?readable_only=true&limit=12&offset=0": c.all,
       [route("北坡", 0)]: c.first,
       [route("北坡", 12)]: c.second,
       [route("北岸", 0)]: c.empty,

@@ -18,6 +18,8 @@ from app.api.insights import router as insights_router
 from app.api.library import router as library_router
 from app.api.model_choices import router as model_choices_router
 from app.api.phone_scope import router as phone_scope_router
+from app.api.project_index import router as project_index_router
+from app.api.project_purpose import router as project_purpose_router
 from app.api.qwen_voice import router as qwen_router
 from app.api.reading import router as reading_router
 from app.api.reading_feed import router as reading_feed_router
@@ -40,6 +42,7 @@ from app.services import discovery, skill_authoring
 from app.services.agent import Agent
 from app.services.desktop_entry import ENTRY_PATH
 from app.services.organizer import InformationOrganizer
+from app.services.project_checks import Checks
 from app.services.qwen_voice import Turns
 from app.services.scheduler import Scheduler
 from app.tools.accounts import AccountMonitor
@@ -239,11 +242,18 @@ def create_app(
                 state.discovery_lock = threading.Lock()
                 discovery.initialize(state, OWNER)
             state.accounts = accounts or AccountMonitor()
+            # One-use receipts and transient results for both Skill and project purpose drafts.
             skill_authoring.startup(state)
             state.agent = Agent(db, config, state.accounts, generate)
             try:
                 state.organizer = InformationOrganizer(state.agent)
-                state.scheduler = Scheduler(db, config, clock=clock)
+                state.project_checks = Checks(db, config, clock)
+                state.scheduler = Scheduler(
+                    db,
+                    config,
+                    clock=clock,
+                    projects_due=state.project_checks.due if not (demonstration or legacy_ui) else None,
+                )
                 try:
                     with reader(state) if reader else nullcontext() as endpoint:
                         state.endpoint = endpoint
@@ -295,6 +305,8 @@ def create_app(
     instance.include_router(reading_router)
     instance.include_router(reading_feed_router)
     instance.include_router(reading_index_router)
+    instance.include_router(project_index_router)
+    instance.include_router(project_purpose_router)
     instance.include_router(reading_space_router)
     instance.include_router(voice_router)
     instance.include_router(qwen_router)

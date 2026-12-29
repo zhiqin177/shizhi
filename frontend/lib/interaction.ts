@@ -7,12 +7,13 @@ import {
 } from "./today";
 import { kindNames, labels, originNames } from "./calendar";
 import { answerGap, clearFilters, type Filters } from "./library";
+import { questionHeading } from "./readable";
 
 export type Match = { title: string; label: string; detail?: string } & (
   { entry: string } | { view: View } | { href: string }
 );
 
-export function libraryMatch(c: Card, recent = false): Match {
+export function libraryMatch(c: Card, recent = false, term = ""): Match {
   const source = c.sources[0]?.source;
   const label = [
     recent ? "新收录" : labels[c.category],
@@ -21,7 +22,9 @@ export function libraryMatch(c: Card, recent = false): Match {
   ]
     .filter(Boolean)
     .join(" · ");
-  return { title: c.title, label, entry: c.id, detail: c.excerpt };
+  const title =
+    c.category === "question" ? questionHeading(c.title, term) : c.title;
+  return { title, label, entry: c.id, detail: c.excerpt };
 }
 
 export function localMatches(
@@ -42,7 +45,7 @@ export function localMatches(
     });
   }
   for (const c of desk?.library.data?.items ?? [])
-    rows.push(libraryMatch(c, true));
+    rows.push(libraryMatch(c, true, key));
   if (desk)
     highlights(desk).forEach((a, i) =>
       rows.push({
@@ -58,13 +61,15 @@ export function localMatches(
     ),
   );
 }
-export function uniqueMatches(local: Match[], cards: Card[]) {
+export function uniqueMatches(local: Match[], cards: Card[], term = "") {
   const seen = new Set(
     local.flatMap((row) => ("entry" in row ? [row.entry] : [])),
   );
   return [
     ...local,
-    ...cards.filter((c) => !seen.has(c.id)).map((c) => libraryMatch(c)),
+    ...cards
+      .filter((c) => !seen.has(c.id))
+      .map((c) => libraryMatch(c, false, term)),
   ];
 }
 
@@ -136,6 +141,8 @@ export function filterTokens(filters: Filters, group: Project[]) {
     tokens.push({ name: "标签 · " + filters.tag, remove: { tag: "" } });
   if (filters.favorite)
     tokens.push({ name: "已收藏", remove: { favorite: false } });
+  if (filters.includeRecords)
+    tokens.push({ name: "含已过滤记录", remove: { includeRecords: false } });
   if (filters.missing)
     tokens.push({ name: "暂无可靠回答", remove: { missing: false } });
   return tokens;

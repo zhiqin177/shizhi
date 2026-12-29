@@ -6,9 +6,8 @@ so totals, anchors, date groups and both neighbors describe the same items.
 
 from sqlalchemy import case, func, true
 
-from app.services import quality
+from app.services import quality, research_content
 from app.services.research import (
-    ACK,
     ACTION,
     ACTION_QUERY,
     CHAT,
@@ -17,6 +16,7 @@ from app.services.research import (
     FILLER,
     REQUEST,
     REQUEST_ACTION,
+    short_receipt,
 )
 
 HEAD = 400
@@ -30,9 +30,11 @@ def readable(title, answer_head):
     clean = FILLER.sub("", title).strip()
     request = REQUEST.match(clean)
     subject = FILLER.sub("", clean[request.end() :].strip()) if request else clean
-    conditional = ACTION.search(subject) and quality.operation_question(subject)
+    conditional = research_content.technical_question(subject)
     if (
         not clean
+        or research_content.housekeeping(clean)
+        or research_content.CONTEXT_ONLY.fullmatch(clean)
         or CHAT.fullmatch(clean)
         or CONTACT.fullmatch(clean)
         or quality.envelope(clean)
@@ -53,14 +55,14 @@ def readable(title, answer_head):
         # A progress preamble may precede a substantive conclusion. Never
         # classify the entire reply as an update from a truncated prefix.
         return True
-    answer = quality.after_acknowledgment(answer_head.strip())
+    answer = research_content.reply_content(answer_head.strip())
     return not (
         not answer
         or quality.noise(answer)
         or quality.work_request(answer)
         or CONTACT.fullmatch(answer)
         or DELIVERY.search(FILLER.sub("", answer))
-        or (len(answer) < 120 and (ACK.search(answer) or CHAT.fullmatch(answer)))
+        or short_receipt(answer)
     )
 
 

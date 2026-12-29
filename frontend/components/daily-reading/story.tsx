@@ -16,6 +16,7 @@ import {
   Source,
   DailyGap,
   sourceTitle,
+  ResearchGap,
   Stamp,
   DailyParagraphs,
   DailyCitation,
@@ -814,7 +815,7 @@ function Paper({
           <DailyGap detail={d} />
         )
       ) : d.item.missing ? (
-        <p className="reading-gap">原回答待补充。已保留问题和出处。</p>
+        <ResearchGap reason={d.item.missing} />
       ) : !d.body ? (
         <p className="reading-gap">未提供原文，可在出处核对。</p>
       ) : (

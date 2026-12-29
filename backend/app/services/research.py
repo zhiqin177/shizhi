@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
-from app.services import quality
+from app.services import quality, research_content
 from app.tools.documents import private_text
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
@@ -169,7 +169,7 @@ def tags_for(title, text):
     return list(dict.fromkeys(tags))[:12]
 
 
-def _filtered_question(raw: str, context=False, *, legacy_cursor=False) -> str:
+def _filtered_question(raw: str, context=False, *, legacy_cursor=False, previous_intent=False) -> str:
     if not raw or len(raw) > 12000:
         return ""
     normalized_raw = unicodedata.normalize("NFKC", raw)
@@ -190,9 +190,10 @@ def _filtered_question(raw: str, context=False, *, legacy_cursor=False) -> str:
         part = part.strip(" \r\n，,；;")
         part = GREETING.sub("", part)
         clean = quality.RESEARCH_INTRO.sub("", FILLER.sub("", part).strip())
+        technical = not previous_intent and research_content.technical_question(clean)
         if (
             not clean
-            or quality.administrative(clean)
+            or (quality.administrative(clean) and not technical)
             or (not legacy_cursor and quality.coordination(clean))
             or CONTACT.fullmatch(clean)
         ):
@@ -213,7 +214,7 @@ def _filtered_question(raw: str, context=False, *, legacy_cursor=False) -> str:
         if REQUIREMENT.search(clean) and not re.search("怎么|如何|为什么|哪种|什么区别", clean):
             continue
         if ACTION.search(clean):
-            if DELIVERY.search(clean) or not ACTION_QUERY.search(clean):
+            if DELIVERY.search(clean) or (not technical and not ACTION_QUERY.search(clean)):
                 continue
         elif not (INTENT.search(clean) or ((context or keep) and FOLLOW_UP.search(clean))):
             continue
@@ -232,7 +233,8 @@ def _display_title(title: str, issue) -> str:
 
 
 def question_only(raw: str, context=False, *, issue=None) -> str:
-    return _display_title(_filtered_question(raw, context), issue)
+    title = _display_title(_filtered_question(raw, context), issue)
+    return "" if research_content.housekeeping(title) else title
 
 
 @dataclass(frozen=True)
@@ -283,13 +285,46 @@ class Research:
     multiple_message_prompts: bool = field(default=False, repr=False)
 
 
-def usable_answer(item):
+def short_receipt(text: str) -> bool:
+    # "好的产品" and "收到回执后" are the subjects of real answers.
+    if text.startswith("好的") and re.match(r"^好的(?!我|那|先|马上|接着|稍后|收到|继续)[一-鿿]", text):
+        return False
+    if re.match(r"^收到[^，,。！？!?]{0,24}(?:后|时|之前|之后)", text):
+        return False
+    return len(text) < 120 and bool(ACK.search(text) or CHAT.fullmatch(text))
+
+
+def usable_answer(item, *, cursor=False, previous_intent=False):
+    """Old cursor grouping must run before discarding newly recognized control replies."""
     if not item.complete or not item.text.strip():
         return "", "incomplete"
     text = item.text.strip()
     if private_text(text) or INJECTION.search(text) or len(text) > 120000:
         return "", "unsafe_answer"
-    if quality.noise(text) or (len(text) < 120 and (ACK.search(text) or CHAT.fullmatch(text))):
+    if cursor or previous_intent:
+        if quality.noise(text) or (len(text) < 120 and (ACK.search(text) or CHAT.fullmatch(text))):
+            return "", "incomplete"
+    else:
+        content = research_content.reply_content(text)
+        if (
+            not content
+            or short_receipt(content)
+            or quality.noise(content)
+            or (
+                content != text
+                and (
+                    # Check the full envelope even when a marked conclusion
+                    # follows a courtesy phrase or progress update.
+                    quality.envelope(text)
+                    or quality.administrative(text)
+                    or quality.coordination(content)
+                    or quality.agent_mail(content)
+                    or research_content.control_reply(content)
+                )
+            )
+        ):
+            return "", "incomplete"
+    if not cursor and research_content.control_reply(text):
         return "", "incomplete"
     return text, ""
 
@@ -313,8 +348,32 @@ def _message_replays(copies):
     return [editions[t] for t in sorted(editions)]
 
 
-def pair(messages: list[Message], origin: str, *, state=None, issue=None, legacy_cursor=False):
+def select_records(records):
+    """Apply selection after replay resolution, preserving v5/v6 resume offsets."""
+    selected = []
+    for row in records:
+        if research_content.housekeeping(row.title):
+            continue
+        # Keep revision grouping unchanged even for repeated messages. A bare
+        # machine status is never evidence for the answer to a real question.
+        if row.body and research_content.control_reply(row.body):
+            row = replace(row, body="", missing="incomplete", answer_at=0)
+        selected.append(row)
+    return selected
+
+
+def pair(
+    messages: list[Message],
+    origin: str,
+    *,
+    state=None,
+    issue=None,
+    legacy_cursor=False,
+    cursor_rows=False,
+    previous_intent=False,
+):
     """Exact request joins first. Legacy Orca permits one unambiguous adjacent answer."""
+    previous_intent = legacy_cursor or previous_intent
     by_thread = defaultdict(list)
     seen = set()
     for m in messages:
@@ -385,7 +444,9 @@ def pair(messages: list[Message], origin: str, *, state=None, issue=None, legacy
             # These are alternatives within one turn, not follow-ups to
             # one another. Classify each against the context before the group.
             before = prior_context.setdefault(group, context) if repeated else context
-            question = _filtered_question(m.text, before, legacy_cursor=legacy_cursor)
+            question = _filtered_question(
+                m.text, before, legacy_cursor=legacy_cursor, previous_intent=previous_intent
+            )
             title = _display_title(question, issue if m.complete else None)
             context = bool(title) or (repeated and group in pending)
             following = []
@@ -435,7 +496,11 @@ def pair(messages: list[Message], origin: str, *, state=None, issue=None, legacy
                 if m.at and candidate.at and candidate.at < m.at:
                     missing = "unlinked"
                     continue
-                text, reason = usable_answer(candidate)
+                text, reason = usable_answer(
+                    candidate,
+                    cursor=legacy_cursor or (replay and previous_intent),
+                    previous_intent=previous_intent,
+                )
                 if (
                     text
                     and not legacy_cursor
@@ -528,4 +593,7 @@ def pair(messages: list[Message], origin: str, *, state=None, issue=None, legacy
             else:
                 expanded.append(record)
         results = expanded
-    return results, filtered, unmatched
+    if cursor_rows or legacy_cursor:
+        return results, filtered, unmatched
+    selected = select_records(results)
+    return selected, filtered + len(results) - len(selected), unmatched

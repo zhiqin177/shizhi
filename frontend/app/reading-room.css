@@ -595,8 +595,15 @@ body:has(.reading-shell[data-night="true"]) {
 .reading-catalog .reading-row {
   padding-block: 14px;
 }
-.reading-catalog .story-open p {
+.reading-catalog .story-open p:not(.research-answer) {
   display: none;
+}
+.story-open .research-answer > span {
+  color: var(--pine);
+  margin-inline-end: 0.6em;
+  font-size: 0.88em;
+  font-weight: 600;
+  white-space: nowrap;
 }
 .reading-catalog .story-open h2 {
   font-size: 16px;

@@ -163,7 +163,7 @@ export function GroupEntry({ item, close, save }: Props) {
   const [offset, page] = useState(0);
   const [target, select] = useState<Card>();
   const op = useAction();
-  const path = query({ ...clearFilters, q }, offset, size);
+  const path = query({ ...clearFilters, q, includeRecords: true }, offset, size);
   const { data, error, reload } = useRead(path, (s) => getPage(path, offset, s));
   const choices = data?.items.filter((c) => c.id !== item.id && !item.related.includes(c.id));
   function confirm(other: Card) {

@@ -107,6 +107,28 @@ function shorten(value: string, limit: number, term: string) {
   );
 }
 
+// Leave the stored question, source and search offsets intact. A short
+// courtesy phrase adds no subject. Never remove a matched search term.
+export function questionHeading(title: string, term = "") {
+  const text = title.trim();
+  // Older imports could keep just the punctuation or 一下 after 请问.
+  // Do not change the source label used for editions or matching offsets.
+  const heading = text
+    .replace(/^(?:[，,]|(?:一下|好的)[，,：:])\s*/u, "")
+    .replace(
+      /^(?:(?:你好|您好)[，, ]+)?(?:(?:我想(?:再|先)?(?:请教|咨询|问)(?:你|您)?|请问)(?:一下|下|(?=[，,：: ]))|能否请教一下|麻烦你解释一下|请你帮我解释一下)[，,：: ]*/u,
+      "",
+    );
+  const query = term.trim().toLowerCase();
+  if (
+    query &&
+    text.toLowerCase().includes(query) &&
+    !heading.toLowerCase().includes(query)
+  )
+    return text;
+  return /[\p{L}\p{N}]/u.test(heading) ? heading : text;
+}
+
 export function readableTitle(title: string, excerpt = "", term = "") {
   const rows = lines(title);
   const needle = term.trim().toLowerCase();

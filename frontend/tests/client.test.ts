@@ -20,7 +20,8 @@ describe("desktop reads", () => {
     expect(paths[0]).toBe("/api/v1/session/status");
     expect(paths.at(-1)).toBe("/api/v1/briefs?cutoff=" + noon + "&offset=0&news_offset=0");
     expect(paths).toContain("/api/v1/jobs?limit=1");
-    expect(paths).toContain("/api/v1/library?limit=12");
+    expect(paths).toContain("/api/v1/library?limit=12&readable_only=true");
+    expect(paths).not.toContain("/api/v1/library?limit=12");
   });
   it("does not touch business records before login", async () => {
     const fn = answer({ authenticated: false });

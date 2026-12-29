@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { shortDay } from "@/lib/calendar";
 import { ReadError } from "@/lib/client";
-import { readableExcerpt, readableTitle } from "@/lib/readable";
+import {
+  questionHeading,
+  readableExcerpt,
+  readableTitle,
+} from "@/lib/readable";
 import * as api from "@/lib/reader-data";
 import { publicationLabel, sourceLabel } from "../read-ui";
 import { useRead } from "../use-work";
@@ -22,6 +26,16 @@ export function storyTitle(row: api.Story) {
     ? readableTitle(title, row.missing ? "" : row.summary)
     : title;
 }
+export function ResearchGap({ reason }: { reason: string }) {
+  return (
+    <p className="reading-gap">
+      {reason === "ambiguous"
+        ? "回答待核。同一轮有不同回答，暂不采作结论。"
+        : "原回答待补充。已保留问题和出处。"}
+    </p>
+  );
+}
+
 export function Stamp({ item }: { item: api.Story }) {
   const info = item.time_info;
   return (
@@ -167,7 +181,9 @@ export function Source({ item, open }: { item: api.Story; open: () => void }) {
       <span aria-hidden>·</span>
       <Stamp item={item} />
       {item.missing ? (
-        <strong className="reading-warn">原回答待补充</strong>
+        <strong className="reading-warn">
+          {item.missing === "ambiguous" ? "回答待核" : "原回答待补充"}
+        </strong>
       ) : item.risk ? (
         <strong className="reading-warn">{item.risk}</strong>
       ) : item.corrected ? (
@@ -192,8 +208,11 @@ export function Row({
   hint?: ProjectSignal;
   reset?: () => void;
 }) {
-  const title = storyTitle(item);
   const daily = item.key.startsWith("article:");
+  const research = !daily && item.section === "research";
+  const title = research
+    ? questionHeading(storyTitle(item), target.scope.q)
+    : storyTitle(item);
   const original = item.daily_original;
   const excerpt = readableExcerpt(item.summary, target.scope.q);
   // Use a complete lead paragraph when the following text is a heading.
@@ -209,7 +228,14 @@ export function Row({
       {daily && <DailyChoice item={item} />}
       <button type="button" className="story-open" onClick={() => open(target)}>
         <h2>{title}</h2>
-        {!daily && summary && summary !== title && <p>{summary}</p>}
+        {!daily && summary && summary !== title && (
+          <p className={research ? "research-answer" : undefined}>
+            {research && (
+              <span>{item.summary_kind === "ai" ? "AI 总结" : "回答摘录"}</span>
+            )}
+            {summary}
+          </p>
+        )}
       </button>
       {daily &&
         (original?.state === "available" ? (

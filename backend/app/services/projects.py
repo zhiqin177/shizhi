@@ -9,6 +9,7 @@ from sqlalchemy import func, literal_column, select
 from app.core.errors import AppError
 from app.models.app_profiles import AppProfile
 from app.models.library import Project, ProjectEvent, ProjectLink, Proposal, Source, now_ms
+from app.models.project_index import ProjectBinding
 from app.repositories.audit import log
 from app.repositories.owned import all_for, owned
 from app.schemas.library import (
@@ -21,7 +22,7 @@ from app.schemas.library import (
     ProjectDetail,
     ProjectList,
 )
-from app.services import preferences
+from app.services import preferences, project_bindings
 from app.services.research import SHANGHAI, digest, normalized
 from app.services.sources import stop_runs
 from app.tools.documents import ReadIssue, private_text, text_bytes
@@ -168,8 +169,15 @@ def inventory_candidates(db, source, folders):
             )
         )
     )
+    # An export can only suggest a name. Don't create another card for a known
+    # name or link the imported records by it. Distinct local folders can still
+    # be reviewed separately in the directory index.
+    known = {
+        normalized(name)
+        for name in db.scalars(select(Project.name).where(Project.owner_id == source.owner_id))
+    }
     for key, name in keys.items():
-        if key in existing:
+        if key in existing or normalized(name) in known:
             continue
         project = Project(owner_id=source.owner_id, name=name, state="candidate", hint_key=key)
         db.add(project)
@@ -192,7 +200,12 @@ def _observations(owner):
     # labels, a reported file list, a past follow or the latest timeline page.
     return (
         select(ProjectEvent.project_id, func.max(ProjectEvent.created_at))
-        .where(ProjectEvent.owner_id == owner, ProjectEvent.action == "folder_verified")
+        .join(ProjectBinding, ProjectBinding.project_id == ProjectEvent.project_id)
+        .where(
+            ProjectBinding.owner_id == owner,
+            ProjectEvent.owner_id == owner,
+            ProjectEvent.action == "folder_verified",
+        )
         .group_by(ProjectEvent.project_id)
     )
 
@@ -205,23 +218,33 @@ def require_folder(db, owner, key=None):
     raise AppError("project_unverified", "请先选择项目自己的文件夹并核验非空源文件。", 409)
 
 
-def _record_folder(db, row, observation: Observation):
+def _record_folder(db, row, observation: Observation, *, indexed=False):
+    project_bindings.bind(db, row, observation)
+    label = (
+        "本人确认了目录中的项目，已复核自有源文件元数据。未读取代码正文。"
+        if indexed
+        else "本人选择了项目文件夹，已核对非空源文件的元数据。未读取代码或保存路径。"
+    )
+    if observation.strength == "weak":
+        label += "仅见独立脚本，是否跟进由本人决定。"
     evidence = Evidence(
         kind="manual",
-        label="本人选择了项目文件夹，已核对非空源文件的元数据。未读取代码或保存路径。",
+        label=label,
         observed_at=observation.observed_at,
     )
     event(db, row, "folder_verified", snapshot(row), [evidence.model_dump()])
 
 
-def verify_folder(db, owner, key, version, observation: Observation):
+def verify_folder(db, owner, key, version, observation: Observation, *, indexed=False):
     row = owned(db, Project, owner, key, version)
     row.touch()
-    _record_folder(db, row, observation)
+    _record_folder(db, row, observation, indexed=indexed)
     db.flush()
 
 
-def create(db, owner, data, *, observation: Observation | None = None):
+def create(db, owner, data, *, observation: Observation | None = None, indexed=False):
+    if data.follow and observation and observation.strength == "weak":
+        raise AppError("project_weak", "单个脚本需要先建立候选，核验后再单独确认跟进。", 409)
     if data.follow and observation is None:
         require_folder(db, owner)
     fields = data.model_dump(
@@ -235,7 +258,7 @@ def create(db, owner, data, *, observation: Observation | None = None):
     change_fields(row, fields, sources)
     event(db, row, "follow" if data.follow else "candidate", None, sources)
     if observation is not None:
-        _record_folder(db, row, observation)
+        _record_folder(db, row, observation, indexed=indexed)
     db.flush()
     return detail(db, owner, row.id)
 

@@ -7,6 +7,7 @@ const API = "/api/v1/";
 const objectPath = /^(?:library|jobs)\/[a-f0-9]{32}$/;
 const queries: Record<string, (value: string) => boolean> = {
   limit: (value) => /^[1-9]$|^1[0-2]$/.test(value),
+  readable_only: (value) => value === "true",
   cutoff: (value) => /^[1-9]\d{0,14}$/.test(value),
   offset: (value) => /^\d{1,7}$/.test(value),
   news_offset: (value) => /^\d{1,7}$/.test(value),
@@ -17,7 +18,7 @@ const readers: Record<string, string[]> = {
   "session/status": [],
   workspace: [],
   projects: [],
-  library: ["limit"],
+  library: ["limit", "readable_only"],
   briefs: ["cutoff", "offset", "news_offset"],
   jobs: ["limit"],
 };
@@ -93,7 +94,8 @@ export async function gateway(
   const name = pathname.slice(API.length).replace(/^(desk|journal)\//, "");
   if (
     (destination.demo || destination.development) &&
-    /^(?:discovery\/locations|settings\/(?:voice(?:\/qwen)?|metered)|reading\/voice\/(?:check|transcribe|qwen\/[^/]+)|home\/organizer\/.*|reading\/companion\/model\/.*|settings\/skills\/(?:receivers(?:\/draft)?|[0-9a-f]{32}\/delivery-draft)|skill-tasks(?:\/.*)?|settings\/skills\/builtin\/(?:recall|preview))$/.test(name)
+    (/^reading\/project-(index|purpose)(?:\/|$)/.test(name) ||
+      /^(?:discovery\/locations|settings\/(?:voice(?:\/qwen)?|metered)|reading\/voice\/(?:check|transcribe|qwen\/[^/]+)|home\/organizer\/.*|reading\/companion\/model\/.*|settings\/skills\/(?:receivers(?:\/draft)?|[0-9a-f]{32}\/delivery-draft)|skill-tasks(?:\/.*)?|settings\/skills\/builtin\/(?:recall|preview))$/.test(name))
   ) {
     return errorResponse(403, "restricted_mode", "请在本机正式版中操作。");
   }

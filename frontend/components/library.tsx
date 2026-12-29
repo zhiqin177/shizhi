@@ -26,7 +26,11 @@ import {
 } from "@/lib/library";
 import { filterTokens, pageOffset, startingFilters } from "@/lib/interaction";
 import { labels, originNames, stamp } from "@/lib/today";
-import { readableExcerpt, readableTitle } from "@/lib/readable";
+import {
+  questionHeading,
+  readableExcerpt,
+  readableTitle,
+} from "@/lib/readable";
 import {
   BookmarkSimple,
   CaretLeft,
@@ -252,7 +256,9 @@ export function LibraryRows({
       >
         {data.items.map((c) => {
           const title = readableTitle(
-            c.title,
+            c.category === "question" && !filters?.includeRecords
+              ? questionHeading(c.title, term)
+              : c.title,
             c.missing ? "" : c.excerpt,
             term,
           );
@@ -407,7 +413,7 @@ function Catalogue({
   }
   const reset = () => {
     type("");
-    apply(clearFilters);
+    apply({ ...clearFilters, includeRecords: false });
   };
   const missingProject =
     filters.project_id && !group.some((p) => p.id === filters.project_id);
@@ -726,11 +732,19 @@ function Catalogue({
                 />
                 只看暂无可靠回答的问题
               </label>
+              <label className="work-check">
+                <input
+                  type="checkbox"
+                  checked={!!filters.includeRecords}
+                  onChange={(e) => apply({ includeRecords: e.target.checked })}
+                />
+                同时显示已过滤的历史记录
+              </label>
             </div>
           </section>
           <div className="work-aside">
             <ShieldCheck size={17} aria-hidden />
-            检索只在本机进行。找到的是收录时的记录，缺少依据时保留问题。
+            检索只在本机进行。默认隐藏工作指令、进度回执和没有主题的追问，保留有明确主题的待答问题。
           </div>
         </aside>
       </div>

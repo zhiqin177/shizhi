@@ -14,6 +14,7 @@ const searchFields: Record<string, (s: string) => boolean> = {
   tag: (s) => [...s].length <= 32 && !/[\p{Cc}\uFFFD,，]/u.test(s),
   favorite: (s) => s === "true",
   missing: (s) => s === "true",
+  readable_only: (s) => s === "true",
   limit: (s) => /^(?:[1-9]\d?|100)$/.test(s),
   offset: (s) => /^(?:0|[1-9]\d{0,5}|1000000)$/.test(s),
 };
@@ -93,6 +94,9 @@ export function bodyLimit(name: string, method: string) {
 }
 
 export function deadline(name: string, method = "GET") {
+  if (name === "reading/project-index/choose") return 130_000;
+  if (/^reading\/project-index\/[0-9a-f]{32}\/(?:refresh|review)$/.test(name))
+    return 15_000;
   if (
     (method === "POST" && name === "projects") ||
     /^reading\/projects\/[0-9a-f]{32}\/verify$/.test(name)

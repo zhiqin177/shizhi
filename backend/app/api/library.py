@@ -158,6 +158,7 @@ def _list_entries(
     tag: Annotated[str, Query(max_length=32)] = "",
     favorite: bool = False,
     missing: bool = False,
+    readable_only: bool = False,
     offset: Annotated[int, Query(ge=0, le=1000000)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
 ) -> tuple[str, contract.LibraryPage]:
@@ -174,6 +175,7 @@ def _list_entries(
             tag=tag,
             favorite=favorite,
             missing=missing,
+            readable_only=readable_only,
             offset=offset,
             limit=limit,
         )

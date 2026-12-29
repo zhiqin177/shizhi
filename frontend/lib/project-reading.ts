@@ -79,8 +79,22 @@ export const statusLabels: Record<Status, string> = {
   finished: "完成",
 };
 
+export function followedGroups(projects: Summary[]) {
+  const followed = projects.filter((p) => p.following);
+  return [
+    {
+      title: "已跟进",
+      items: followed.filter((p) => p.recorded_status !== "finished"),
+    },
+    {
+      title: "已完成 · 保留跟进，不再提醒",
+      items: followed.filter((p) => p.recorded_status === "finished"),
+    },
+  ].filter((group) => group.items.length);
+}
+
 export const folderNotice =
-  "请选择这个项目自己的根文件夹。只检查文件夹及非空源文件的元数据，不读取代码、不保存路径和文件名，也不持续扫描。无需 PRD。";
+  "请选择这个项目自己的根文件夹。只检查文件夹及非空源文件的元数据，在本机保留用于去重的稳定标识，不读取代码、不保存路径和文件名，也不持续扫描。无需 PRD。";
 
 export function needsFolder(p: Summary) {
   return !!p.folder_check && p.folder_check.state !== "verified";

@@ -174,6 +174,7 @@ def test_in_place_stage_1_upgrade_adds_tables_preserves_history(paths):
             "0024_app_profiles",
             "0025_phone_copies",
             "0026_skill_authoring",
+            "0027_project_index",
         ]
         for previous, version in zip(chain, chain[1:], strict=False):
             assert ScriptDirectory.from_config(cfg).get_revision(version).down_revision == previous
@@ -186,6 +187,9 @@ def test_in_place_stage_1_upgrade_adds_tables_preserves_history(paths):
             "skill_local_fragments",
             "skill_local_deliveries",
             "model_choices",
+            "project_roots",
+            "project_sightings",
+            "project_bindings",
             "reading_project_intros",
             "reading_visits",
             "reading_spaces",
@@ -208,8 +212,7 @@ def test_in_place_stage_1_upgrade_adds_tables_preserves_history(paths):
         ):
             assert db.execute(f"SELECT COUNT(*) FROM {name}").fetchone()[0] == 0
         assert (
-            db.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-            == "0026_skill_authoring"
+            db.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0027_project_index"
         )
         assert db.execute("SELECT COUNT(*) FROM news_changes").fetchone()[0] == 0
 

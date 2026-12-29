@@ -22,7 +22,7 @@ def desk(t, cutoff):
         "session/status": call(t, "session/status"),
         "workspace": call(t, "workspace"),
         "projects": call(t, "projects"),
-        "library?limit=12": call(t, "library", limit=12),
+        "library?limit=12&readable_only=true": call(t, "library", limit=12, readable_only=True),
         "jobs?limit=1": call(t, "jobs", limit=1),
         "briefs": call(t, "briefs"),
         f"briefs?cutoff={cutoff}&offset=0&news_offset=0": call(

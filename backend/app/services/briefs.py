@@ -12,7 +12,7 @@ from app.repositories.audit import log
 from app.repositories.owned import writing
 from app.schemas.briefs import Action, IssueTime, Reading, ReadingItem
 from app.services import preferences, press
-from app.services.library import effective, excerpt
+from app.services.library import effective, excerpt, reading_answer
 from app.services.provenance import supports_body
 from app.services.research import SHANGHAI
 from app.services.research_visibility import eligible
@@ -353,13 +353,18 @@ def reading_items(db, owner, ids, start, end, *, legacy_receipts=False):
             # wins. A tag, category or favourite alone does not replace text.
             personal = "body" in row.Entry.edits or "title" in row.Entry.edits
             channel = sources[row.entry_id]
+            # Keep the old device contract exact. A status token in an older
+            # record is not an excerpt or a conclusion for current readers.
+            body = data["body"]
+            if not legacy_receipts:
+                body, _ = reading_answer(data, row.Entry.missing)
             items.append(
                 ReadingItem(
                     state="available",
                     title=data["title"],
                     category=data["category"],
-                    excerpt=excerpt(data["body"], ""),
-                    missing=not bool(data["body"]),
+                    excerpt=excerpt(body, ""),
+                    missing=not bool(body),
                     published_at=row.Entry.published_at,
                     received_at=row.created_at,
                     late=row.reason == "import" and row.Entry.published_at < start,

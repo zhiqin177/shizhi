@@ -502,12 +502,14 @@ def _window(db, owner, options, matches):
     return [(item, rows[item.id]) for item in window]
 
 
-def ranked_page(db, owner, q, options, filters, tags_table):
+def ranked_page(db, owner, q, options, filters, tags_table, *, readable_only=False):
     """Legacy cards keep their exact shape and explicitly grouped count."""
     plan = _plan(db, owner, q, options)
     matches, _ = _search(db, owner, plan, options, filters, tags_table, similar=False)
     window = _window(db, owner, options, matches)
-    cards = library.cards(db, owner, [row for _, row in window], _words(plan)[0])
+    cards = library.cards(
+        db, owner, [row for _, row in window], _words(plan)[0], readable_only=readable_only
+    )
     for card, (item, row) in zip(cards, window, strict=True):
         span = item.passage
         text = row.edits.get("body", row.body)

@@ -127,7 +127,8 @@ def test_read_filter_precedes_calendar_and_navigation_and_preserves_originals(us
     assert stored == [call(user, "library/" + uid) for uid in ids]
 
 
-def test_resume_still_counts_a_hidden_step(paths, tmp_path, monkeypatch):
+@pytest.mark.parametrize("writer", [6, 7])
+def test_resume_still_counts_a_hidden_step(paths, tmp_path, monkeypatch, writer):
     rows = [
         user_message(STATUS, "step"),
         answer_message("虚构的进度回执。", "step"),
@@ -148,6 +149,10 @@ def test_resume_still_counts_a_hidden_step(paths, tmp_path, monkeypatch):
     with offline(paths) as user:
         source = grant(user, "orca_export", path)
         with monkeypatch.context() as patch:
+            # Create an actual v6 or current checkpoint. Resume below with the
+            # unpatched scheduler, not the writer used for this first batch.
+            if writer == 6:
+                patch.setattr(scheduler, "RESEARCH_CURSOR_VERSION", 6)
             patch.setattr(scheduler, "RESEARCH_PAGE", 1)
             patch.setattr(library, "put_research", stop_after_first)
             sync(user, source, "interrupted")
@@ -155,7 +160,7 @@ def test_resume_still_counts_a_hidden_step(paths, tmp_path, monkeypatch):
         assert not page(user)["items"] and call(user, "library")["total"] == 1
         with user.client.app.state.db() as db:
             saved = db.get(Source, source["id"]).checkpoint[key]
-            assert (saved["qa"], saved["next"]) == (6, 1)
+            assert (saved["qa"], saved["next"]) == (writer, 1)
     with offline(paths) as user:
         done = sync(user, source)
         assert done["added"] == 1 and not done["duplicates"] and not done["updated"]

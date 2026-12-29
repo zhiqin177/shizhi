@@ -1,5 +1,6 @@
 import { useState, useLayoutEffect } from "react";
 import { ReadingDetails } from "../project-reading";
+import { ProjectDiscovery } from "../project-discovery";
 import { useHistoryEnabled } from "@/lib/history-visibility";
 import {
   type Scope,
@@ -9,7 +10,12 @@ import {
   type Target,
 } from "@/lib/reader-data";
 import { dateLabel, shortDay, stamp } from "@/lib/calendar";
-import { folderLabel, getPortfolio, statusLabels } from "@/lib/project-reading";
+import {
+  folderLabel,
+  followedGroups,
+  getPortfolio,
+  statusLabels,
+} from "@/lib/project-reading";
 import { useRead } from "../use-work";
 import { ReadState } from "../work";
 import { DeskLink } from "../desk-navigation";
@@ -200,75 +206,84 @@ function Portfolio({
     return () => cancelAnimationFrame(frame);
   }, [data, location]);
   if (!data) return <ReadState error={error} reload={reload} />;
-  const items = data.projects.filter((p) => p.following);
+  const groups = followedGroups(data.projects);
   return (
     <div className="reading-portfolio">
-      {!items.length && (
+      {!groups.length && (
         <p className="reading-empty">
-          暂无跟进中的项目。可以从「选择跟进」开始。
+          暂无跟进中的项目。可先「发现本机项目」，或从「选择跟进」中挑选已有项目。
         </p>
       )}
-      {items.map((p) => (
-        <article key={p.id}>
-          <h2>
-            <i className="sz-art sz-project" aria-hidden />
-            {p.name}
-            <a
-              id={"project-link-" + p.id}
-              href={"#reading-projects/" + p.id}
-              onClick={(e) => {
-                if (
-                  e.button !== 0 ||
-                  e.metaKey ||
-                  e.ctrlKey ||
-                  e.shiftKey ||
-                  e.altKey
-                )
-                  return;
-                e.preventDefault();
-                enter(p.id);
-              }}
-            >
-              项目详情 ›
-            </a>
-          </h2>
-          {p.intro && <p>{p.intro}</p>}
-          <dl>
-            <div>
-              <dt>当前进度</dt>
-              <dd>{p.stage || "未提供"}</dd>
-            </div>
-            <div>
-              <dt>
-                {p.recorded_status === "finished" ? "原定安排" : "下一步"}
-              </dt>
-              <dd>{p.next_step || "未提供"}</dd>
-            </div>
-            <div>
-              <dt>截止日</dt>
-              <dd>
-                {p.due ? (
-                  <time dateTime={p.due}>
-                    {shortDay(
-                      p.due,
-                      p.due.slice(0, 4) !== data.today.slice(0, 4),
+      {groups.map((group) => (
+        <section key={group.title} aria-label={group.title}>
+          <p className="work-meta">
+            {group.title} · {group.items.length} 项
+          </p>
+          {group.items.map((p) => (
+            <article key={p.id}>
+              <h2>
+                <i className="sz-art sz-project" aria-hidden />
+                {p.name}
+                <a
+                  id={"project-link-" + p.id}
+                  href={"#reading-projects/" + p.id}
+                  onClick={(e) => {
+                    if (
+                      e.button !== 0 ||
+                      e.metaKey ||
+                      e.ctrlKey ||
+                      e.shiftKey ||
+                      e.altKey
+                    )
+                      return;
+                    e.preventDefault();
+                    enter(p.id);
+                  }}
+                >
+                  项目详情 ›
+                </a>
+              </h2>
+              {p.intro && <p>{p.intro}</p>}
+              <dl>
+                <div>
+                  <dt>当前进度</dt>
+                  <dd>{p.stage || "未提供"}</dd>
+                </div>
+                <div>
+                  <dt>
+                    {p.recorded_status === "finished" ? "原定安排" : "下一步"}
+                  </dt>
+                  <dd>{p.next_step || "未提供"}</dd>
+                </div>
+                <div>
+                  <dt>截止日</dt>
+                  <dd>
+                    {p.due ? (
+                      <time dateTime={p.due}>
+                        {shortDay(
+                          p.due,
+                          p.due.slice(0, 4) !== data.today.slice(0, 4),
+                        )}
+                      </time>
+                    ) : (
+                      "未提供"
                     )}
-                  </time>
-                ) : (
-                  "未提供"
-                )}
-              </dd>
-            </div>
-          </dl>
-          <footer>
-            <strong>
-              {p.recorded_status ? statusLabels[p.recorded_status] : "待确认"}
-            </strong>
-            {p.folder_check && <span>{folderLabel(p)}</span>}
-            {!!p.pending && <span>{p.pending} 项待核对</span>}
-            <time>{stamp(p.updated_at)} 更新</time>
-          </footer>
-        </article>
+                  </dd>
+                </div>
+              </dl>
+              <footer>
+                <strong>
+                  {p.recorded_status
+                    ? statusLabels[p.recorded_status]
+                    : "待确认"}
+                </strong>
+                {p.folder_check && <span>{folderLabel(p)}</span>}
+                {!!p.pending && <span>{p.pending} 项待核对</span>}
+                <time>{stamp(p.updated_at)} 更新</time>
+              </footer>
+            </article>
+          ))}
+        </section>
       ))}
       <DeskLink href="/projects?manage=1">管理全部项目与待核对项 ›</DeskLink>
     </div>
@@ -441,7 +456,10 @@ export function Sections({
         </>
       )}
       {view === "projects" && (
-        <Portfolio key={revision} location={location} enter={enterProject} />
+        <>
+          <ProjectDiscovery changed={reset} enter={enterProject} />
+          <Portfolio key={revision} location={location} enter={enterProject} />
+        </>
       )}
       {view === "notes" && (
         <>

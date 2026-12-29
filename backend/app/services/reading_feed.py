@@ -16,6 +16,7 @@ from app.services import daily_original, library, news, organizer, provenance
 from app.services.home import project_signals
 from app.services.reading_time import reading_time
 from app.services.research import SHANGHAI
+from app.services.research_content import answer_lead
 from app.services.research_visibility import eligible
 from app.tools import daily
 
@@ -306,10 +307,11 @@ def _load(db, owner, rows, *, originals_at=None):
     return objects, notes, projects, sources, originals, daily_sources, saved
 
 
-def _card(row, loaded, today, following):
+def _card(row, loaded, today, following, *, query=""):
     objects, notes, projects, sources, originals, daily_sources, saved = loaded
     raw = objects[row.key]
     note, model = notes.get(row.key, (None, ""))
+    excerpt_term = ""
     if isinstance(raw, Article):
         stated = raw.stated_date
         timed = stated and raw.stated_time
@@ -331,8 +333,7 @@ def _card(row, loaded, today, following):
         stated = timed = False
         basis = "record"
         data = library.effective(raw)
-        body = data["body"]
-        missing = (raw.missing or "no_answer") if not body.strip() else ""
+        body, missing = library.reading_answer(data, raw.missing)
         topic = ""
         tags = data["tags"]
         source = "、".join(sources[raw.id]) or "本机资料"
@@ -342,6 +343,12 @@ def _card(row, loaded, today, following):
         risk = "此条尚无可用回答。" if missing else "正文包含本人修订。" if "body" in raw.edits else ""
         if note and (missing or note.lens != "research" or row.section != "research"):
             note = None
+        if row.section == "research" and body and not note:
+            # In search, preserve the match even if the conclusion is elsewhere.
+            if query and query.casefold() in body.casefold():
+                excerpt_term = query
+            else:
+                body = answer_lead(body)
     day = daily.local(row.at).date()
     closing = not following or daily.local(following.at).date() != day
     return spec.FeedItem(
@@ -350,7 +357,7 @@ def _card(row, loaded, today, following):
         version=row.version,
         section=row.section,
         title=row.title,
-        summary=note.summary if note else library.excerpt(body, ""),
+        summary=note.summary if note else library.excerpt(body, excerpt_term),
         model=model if note else "",
         summary_kind="ai" if note else "missing" if missing else "excerpt",
         published_at=row.at,
@@ -390,7 +397,7 @@ def page(db, owner, data, now):
     visible = window[: data.limit]
     loaded = _load(db, owner, visible, originals_at=int(meta["snapshot"].partition(".")[0]))
     items = [
-        _card(r, loaded, meta["today"], window[i + 1] if i + 1 < len(window) else None)
+        _card(r, loaded, meta["today"], window[i + 1] if i + 1 < len(window) else None, query=data.q)
         for i, r in enumerate(visible)
     ]
     after = None
@@ -420,7 +427,7 @@ def detail(db, owner, data, now):
     public_order = _public_order(owner, data, meta)
     prev = _window(db, src, 1, point, newer=True, public_order=public_order)
     nxt = _window(db, src, 1, point, public_order=public_order)
-    item = _card(row, loaded, meta["today"], nxt[0] if nxt else None)
+    item = _card(row, loaded, meta["today"], nxt[0] if nxt else None, query=data.q)
     raw = loaded[0][row.key]
     entry = article = daily_edition = None
     url = ""
@@ -450,7 +457,15 @@ def detail(db, owner, data, now):
                 daily_edition = proof.body.edition_id
     else:
         entry = provenance.evidence(db, owner, raw.id, version=raw.version)
-        body = library.effective(raw)["body"]
+        fields = library.effective(raw)
+        body, _ = library.reading_answer(fields, raw.missing)
+        if fields["body"] and not body:
+            # Preserve the source of the question, but never claim the marker
+            # proves an answer. The original edition stays available as stored.
+            entry.body.kind = "missing"
+            for source in entry.sources:
+                if source.relation == "supports":
+                    source.relation = "unknown"
         kind = entry.body.kind
     return spec.FeedDetail(
         **meta,

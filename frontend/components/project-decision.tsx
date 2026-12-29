@@ -13,6 +13,7 @@ import { fieldNames } from "@/lib/today";
 import { Modal } from "./dialog";
 import { ComparisonFields } from "./project-detail";
 import { progressText } from "./project-form";
+import { ProjectPurpose } from "./project-purpose";
 import { useDirty } from "./use-work";
 import { ActionError } from "./work";
 
@@ -222,6 +223,9 @@ export function ProjectDecision({
                 : "必填，最多 100 字。"}
             </small>
           </label>
+        )}
+        {edit.kind === "intro" && p.folder_check?.state === "verified" && (
+          <ProjectPurpose project={p} disabled={locked} fill={setText} />
         )}
         {(edit.kind === "accept" || edit.kind === "ignore") && (
           <ComparisonFields p={p} c={edit.change} keys={keys} explainDeadline />

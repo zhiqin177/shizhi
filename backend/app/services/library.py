@@ -14,7 +14,7 @@ from app.repositories.audit import log
 from app.repositories.owned import all_for, owned
 from app.schemas.library import Card, Detail, LibraryPage, Revision, RevisionBody, RevisionPage, Trace
 from app.schemas.retrieval import Filters
-from app.services import news, provenance
+from app.services import news, provenance, research_content, research_visibility
 from app.services.question_identity import QuestionIdentity
 from app.services.report_identity import ReportIdentity, removal_marks
 from app.services.research import Research, digest, tags_for
@@ -471,7 +471,15 @@ def excerpt(text, query):
     )
 
 
-def cards(db, owner, entries, query=""):
+def reading_answer(data, missing):
+    """Only the reading view treats a legacy control token as an absent reply."""
+    body = data["body"]
+    if data["category"] == "question" and research_content.placeholder(body):
+        return "", "incomplete"
+    return body, "" if body.strip() else (missing or "no_answer")
+
+
+def cards(db, owner, entries, query="", *, readable_only=False):
     if not entries:
         return []
     ids = [row.id for row in entries]
@@ -495,14 +503,20 @@ def cards(db, owner, entries, query=""):
     result = []
     for row in entries:
         data = effective(row)
+        body = data["body"]
+        missing = row.missing if not body else ""
+        if readable_only and data["category"] == "question":
+            body, missing = reading_answer(data, row.missing)
+            if body and not query:
+                body = research_content.answer_lead(body)
         result.append(
             Card(
                 id=row.id,
                 version=row.version,
                 category=data["category"],
                 title=data["title"],
-                excerpt=excerpt(data["body"], query),
-                missing=row.missing if not data["body"] else "",
+                excerpt=excerpt(body, query),
+                missing=missing,
                 tags=data["tags"],
                 favorite=row.favorite,
                 corrected=bool(row.edits),
@@ -533,16 +547,17 @@ def lookup_terms(query):
     return value
 
 
-def search_filters(db, owner, options, *, history=False):
+def search_filters(db, owner, options, *, history=False, readable_only=False):
     """Shared library scope. A selected historical edition supplies its own category and gap."""
     filters = [Entry.owner_id == owner]
     tags = func.coalesce(func.json_extract(Entry.edits, "$.tags"), Entry.tags)
     tags_table = func.json_each(tags).table_valued("value").alias("item_tags")
+    category = func.coalesce(func.json_extract(Entry.edits, "$.category"), Entry.category)
     if options.category and not history:
-        filters.append(
-            func.coalesce(func.json_extract(Entry.edits, "$.category"), Entry.category)
-            == options.category
-        )
+        filters.append(category == options.category)
+    if readable_only:
+        title = func.coalesce(func.json_extract(Entry.edits, "$.title"), Entry.title)
+        filters.append(research_visibility.eligible(category, title, effective_body()))
     if options.project_id:
         owned(db, Project, owner, options.project_id)
         filters.append(
@@ -555,7 +570,16 @@ def search_filters(db, owner, options, *, history=False):
     if options.favorite:
         filters.append(Entry.favorite.is_(True))
     if options.missing and not history:
-        filters.extend([Entry.category == "question", effective_body() == ""])
+        body = effective_body()
+        if readable_only:
+            filters.extend(
+                [
+                    category == "question",
+                    (body == "") | (func.research_placeholder(func.substr(body, 1, 65)) == 1),
+                ]
+            )
+        else:
+            filters.extend([Entry.category == "question", body == ""])
     if options.tag:
         filters.append(
             select(1)
@@ -596,6 +620,7 @@ def search(
     tag="",
     favorite=False,
     missing=False,
+    readable_only=False,
     offset=0,
     limit=30,
 ):
@@ -609,11 +634,11 @@ def search(
         offset=offset,
         limit=limit,
     )
-    filters, tags_table = search_filters(db, owner, options)
+    filters, tags_table = search_filters(db, owner, options, readable_only=readable_only)
     if q.strip():
         from app.services.retrieval import ranked_page
 
-        return ranked_page(db, owner, q, options, filters, tags_table)
+        return ranked_page(db, owner, q, options, filters, tags_table, readable_only=readable_only)
     if source:
         filters.append(provenance.matching_origin(owner, source, effective_body(), {}, {}))
     # Present grouped copies as one result without destroying their sources or editions.
@@ -642,7 +667,7 @@ def search(
         )
     )
     return LibraryPage(
-        items=cards(db, owner, subset),
+        items=cards(db, owner, subset, readable_only=readable_only),
         total=total,
         offset=offset,
         available_tags=available_tags(db, owner, tags_table),

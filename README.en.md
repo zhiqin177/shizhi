@@ -88,7 +88,7 @@ In 设置 → 手机与设备 (Settings → Phones and devices), choose what eac
 
 Select public items in Today and review the excerpts before requesting a digest. In the reader, select a passage to check the evidence locally. You can then review the exact question, quotations and service before requesting a model explanation.
 
-Choose the project's own source folder when you start tracking it. Shizhi checks file names, types and sizes without reading source code. A PRD is optional. To hand off a Skill, review a draft, choose an authorized local receiver and review each returned item.
+Use project discovery to grant access to a project folder or a workspace. Shizhi checks source file names, types and sizes locally. Choose which candidates to follow. A PRD is optional. To hand off a Skill, review a draft, choose an authorized local receiver and review each returned item.
 
 ## Use your own library
 
@@ -99,7 +99,7 @@ backend/.venv/bin/python scripts/launch.py --auto-port
 ```
 
 - **Collect.** Choose a file or dedicated folder in Settings → Sources. Protect your system account, backups, local data in `data/` and configuration in `backend/.env`.
-- **Read.** Search the library for reports and research questions. Continue from saved items or history. Local reading, search and Skill templates work without a model key.
+- **Read.** Find reports and research questions with excerpts from the original answers. Missing answers are labeled. Continue from saved items or history. Local reading, search and Skill templates work without a model key.
 - **Ask by voice.** Record up to 20 seconds, review the transcript and decide whether to ask. The desktop supports local speech and optional Qwen transcription and read-aloud. [Voice setup in Chinese](docs/guide.md#电脑语音)
 - **Review access.** Approve reading, sending and metered usage separately. Saving a quote or note does not send it to a model. [Settings explained in Chinese](docs/guide.md#权限页能改什么)
 

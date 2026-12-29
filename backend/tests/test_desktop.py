@@ -105,6 +105,8 @@ def test_shanghai_calendar_is_consistent_with_issue_clock_at_midnight(paths, tmp
     folder = tmp_path / "模拟项目"
     folder.mkdir()
     (folder / "app.py").write_text("print(1)")
+    # Direct follow requires a project, not a lone script. The weak case has its own test.
+    (folder / "calendar_view.py").write_text("def today(): return 1")
     monkeypatch.setattr("app.tools.project_folder.select_folder", lambda: str(folder))
     when = int(datetime(2026, 12, 23, 23, 59, tzinfo=SHANGHAI).timestamp()) * 1000
     with open_client(create_app(paths, clock=lambda: when, legacy_ui=False)) as client:

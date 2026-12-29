@@ -265,9 +265,9 @@ def test_unanswered_keeps_source_version_and_same_status_without_a_scope(user, s
         assert source["source"] == "orca" and source["relation"] != "supports"
 
 
-@pytest.mark.parametrize("old", [True, False])
+@pytest.mark.parametrize(("old", "writer"), [(True, 5), (False, 6), (False, 7)])
 def test_resume_uses_the_saved_parser_without_replaying_any_committed_turn(
-    paths, tmp_path, monkeypatch, old
+    paths, tmp_path, monkeypatch, old, writer
 ):
     rows = [
         user_message(TASK, "step"),
@@ -302,13 +302,15 @@ def test_resume_uses_the_saved_parser_without_replaying_any_committed_turn(
 
     with offline(paths) as user:
         with monkeypatch.context() as patch:
+            if writer == 6:
+                patch.setattr(scheduler, "RESEARCH_CURSOR_VERSION", 6)
             patch.setattr(scheduler, "RESEARCH_PAGE", 1)
             patch.setattr(library, "put_research", interrupt)
             sync(user, source, "interrupted")
         assert seen == [QUESTION, "怎样规划队列分区？"]
         with user.client.app.state.db() as db:
             cursor = db.get(Source, source["id"]).checkpoint[key]
-            assert (cursor["qa"], cursor["next"]) == ((5, 2) if old else (6, 1))
+            assert (cursor["qa"], cursor["next"]) == ((5, 2) if old else (writer, 1))
     with offline(paths) as user:
         done = sync(user, source)
         assert done["added"] == 1 and not done["duplicates"] and not done["updated"]

@@ -9,6 +9,7 @@ export type Filters = {
   tag: string;
   favorite: boolean;
   missing: boolean;
+  includeRecords?: boolean;
 };
 export const clearFilters: Filters = {
   q: "",
@@ -27,7 +28,11 @@ export function answerGap(reason: string) {
 }
 export function query(filters: Filters, offset = 0, limit = pageSize) {
   const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(filters)) if (value) search.set(key, String(value));
+  // The archive remains the original API. Only add the narrower view for
+  // ordinary reading. Never forward client state as arbitrary query fields.
+  const { includeRecords, ...fields } = filters;
+  for (const [key, value] of Object.entries(fields)) if (value) search.set(key, String(value));
+  if (!includeRecords) search.set("readable_only", "true");
   search.set("limit", String(limit));
   search.set("offset", String(offset));
   return "library?" + search;

@@ -17,7 +17,7 @@ from app.schemas.library import Counts
 from app.services import app_profiles, briefs, library, projects, sources
 from app.services.collection import reserve_slot
 from app.services.ingest_resume import FolderRetries
-from app.services.research import digest, pair
+from app.services.research import digest, pair, select_records
 from app.tools import conversations, daily, daily_progress, histories
 from app.tools.documents import (
     AI_EXPORTS,
@@ -47,9 +47,10 @@ RESEARCH_PAGE = 2000
 # v3 preserves literal Unicode separators in JSONL and rejects unfinished text blocks.
 # v4 groups conflicting prompts in one request, changing subsequent question offsets.
 # v5 groups message IDs without a request. Conflicts can shrink a group and dated revisions grow it.
-# v6 skips coordination and agent mail. Only finish an in-flight v5 cursor
-# with its original parser, never reinterpret its offset in the shorter list.
-RESEARCH_CURSOR_VERSION = 6
+# v6 skips coordination and agent mail. v7 recognizes technical questions
+# beginning with an operation and substantive answers after receipts.
+# Retry unfinished v5/v6 offsets with the parser that originally counted them.
+RESEARCH_CURSOR_VERSION = 7
 
 
 def restore_slot(task, source):
@@ -186,7 +187,7 @@ class Collector:
         parser_version = RESEARCH_CURSOR_VERSION
         if (
             isinstance(cursor, dict)
-            and cursor.get("qa") in (5, RESEARCH_CURSOR_VERSION)
+            and cursor.get("qa") in (5, 6, RESEARCH_CURSOR_VERSION)
             and cursor.get("signature") == sig
             and cursor.get("grant") == source.version
         ):
@@ -211,7 +212,13 @@ class Collector:
         for rows in messages.pages if stream else (messages,):
             self.active(force=True)
             found, filtered, unmatched = pair(
-                rows, kind, state=context, issue=self.issue, legacy_cursor=parser_version == 5
+                rows,
+                kind,
+                state=context,
+                issue=self.issue,
+                legacy_cursor=parser_version == 5,
+                previous_intent=parser_version < 7,
+                cursor_rows=True,
             )
             self.stats.filtered += filtered
             if unmatched:
@@ -230,7 +237,11 @@ class Collector:
                 if basis:
                     mark["basis"] = basis
 
-                def collect(db, grant, records=page):
+                def collect(db, grant, slots=page):
+                    # Checkpoints count original parser slots, including hidden
+                    # ones. Only the selected records may reach the library.
+                    records = select_records(slots)
+                    self.stats.filtered += len(slots) - len(records)
                     self.stats.missing += sum(1 for row in records if row.missing)
                     return [
                         library.put_research(
@@ -579,7 +590,8 @@ class Collector:
 
 
 class Scheduler:
-    def __init__(self, factory, config, *, clock=now_ms):
+    def __init__(self, factory, config, *, clock=now_ms, projects_due=None):
+        self.projects_due = projects_due
         self.clock = clock
         self.config = config
         self.db = factory
@@ -743,6 +755,12 @@ class Scheduler:
             except Exception:
                 # A failed transaction leaves its durable due time visible for retry.
                 pass
+            if self.projects_due:
+                try:
+                    self.projects_due(self.stop)
+                except Exception:
+                    # A concurrent revoke, stale version or disk error must not stop source checks.
+                    pass
             try:
                 self.check_due()
             except Exception:

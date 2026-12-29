@@ -18,6 +18,7 @@ ASSETS = {
     ),
     "tools/accounts.py": ("tools/harness.yml", "tools/harness.mjs"),
     "services/skill_authoring.py": ("services/prompts/skill_author.v1.txt",),
+    "services/project_purpose.py": ("services/prompts/project_purpose.v1.txt",),
     "tools/providers.py": ("services/prompts/summary.v1.txt",),
     "tools/companion_flash.py": ("tools/companion_flash.yml", "tools/companion_flash.mjs"),
     "tools/figure_text.py": ("tools/figure_text.m",),

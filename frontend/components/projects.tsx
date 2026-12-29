@@ -18,6 +18,7 @@ import { byScope, type Scope } from "@/lib/interaction";
 import { ScopeChoices } from "./focus-list";
 import { useLaunchAction } from "./tools";
 import { ProjectForm } from "./project-form";
+import { ProjectDiscovery } from "./project-discovery";
 
 export const phases = {
   active: "跟进中",
@@ -62,6 +63,7 @@ function List({ reading = false }: { reading?: boolean }) {
             : "只把你选定的项目放进今日，按已确认的截止日排列。"
         }
       >
+        {reading && <ProjectDiscovery changed={reload} />}
         <button className="work-button" onClick={() => create(true)}>
           <Plus size={18} />
           新建项目
