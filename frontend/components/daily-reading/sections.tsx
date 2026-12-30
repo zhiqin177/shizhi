@@ -5,6 +5,7 @@ import { useHistoryEnabled } from "@/lib/history-visibility";
 import {
   type Scope,
   tabNames,
+  todayScope,
   post,
   dates,
   type Target,
@@ -58,7 +59,7 @@ export function initialView(view: string | null): Location {
       selected === "saved"
         ? { ...all, favorites_only: true }
         : selected === "today"
-          ? { ...all, daily_only: true }
+          ? todayScope(all)
           : all,
   };
 }
@@ -386,13 +387,7 @@ export function Sections({
                 key={section}
                 type="button"
                 aria-pressed={scope.section === section}
-                onClick={() =>
-                  choose({
-                    ...scope,
-                    section,
-                    daily_only: section === "research" ? undefined : true,
-                  })
-                }
+                onClick={() => choose(todayScope({ ...scope, section }))}
               >
                 {tabNames[section]}
               </button>
@@ -417,11 +412,7 @@ export function Sections({
             onClick={() =>
               choose(
                 today
-                  ? {
-                      ...all,
-                      section: scope.section,
-                      daily_only: scope.daily_only,
-                    }
+                  ? todayScope({ ...all, section: scope.section })
                   : initialView(view).scope,
               )
             }
@@ -495,6 +486,7 @@ export function Sections({
         >
           <Feed
             key={JSON.stringify([scope, revision])}
+            compact={today}
             scope={scope}
             open={open}
             onDay={onDay}

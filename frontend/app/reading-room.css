@@ -441,6 +441,103 @@ body:has(.reading-shell[data-night="true"]) {
   color: #8d420b;
   background: #fff0d4;
 }
+/* Today only. Reserve space for the source, actions and optional context. */
+.reading-row[data-compact] {
+  grid-template-columns: minmax(0, 1fr);
+  --preview-lines: 4;
+}
+.reading-row[data-compact]:has(> details, > label, > small) {
+  --preview-lines: 3;
+}
+.reading-row[data-compact][data-project-hint] {
+  --preview-lines: 2;
+}
+.reading-row[data-compact][data-project-hint]:has(> details, > label, > small) {
+  --preview-lines: 1;
+}
+.reading-row[data-compact]
+  :is(.story-open h2, .story-open p, .reading-news-copy, .reading-news-gap) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--preview-lines);
+  overflow: hidden;
+}
+.reading-row[data-compact] .story-open h2 {
+  -webkit-line-clamp: 2;
+}
+.reading-row[data-compact] > details > summary {
+  line-height: 20px;
+}
+.reading-row[data-compact] :is(.reading-news-copy, .reading-news-gap) {
+  margin: 0;
+  line-height: 26px;
+}
+.reading-row[data-compact] .reading-paragraph {
+  display: inline;
+  margin: 0;
+}
+.reading-row[data-compact] .reading-news-gap p {
+  display: inline;
+  margin-inline-start: 0.55em;
+}
+.reading-row-footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.reading-row-footer > .reading-byline {
+  flex: 1;
+}
+.reading-row-footer > button {
+  flex: none;
+  color: var(--pine);
+  font-size: 14px;
+  font-weight: 600;
+}
+.reading-row-footer > button:hover {
+  text-decoration: underline;
+}
+.reading-row[data-compact] .reading-byline {
+  min-width: 0;
+  column-gap: 8px;
+}
+.reading-row[data-compact] .reading-byline button {
+  flex: none;
+  max-width: 38%;
+}
+.reading-row[data-compact] .reading-byline button > :not(.reading-origin) {
+  flex: none;
+}
+.reading-row[data-compact] :is(.reading-origin, .reading-byline strong) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (min-width: 761px) {
+  .reading-row[data-compact] .reading-byline {
+    flex-wrap: nowrap;
+  }
+  .reading-row[data-compact] .reading-byline time {
+    white-space: nowrap;
+  }
+  .reading-row[data-compact] .reading-byline strong {
+    min-width: 6ch;
+  }
+}
+@media (max-width: 760px) {
+  .reading-row[data-compact]:not([data-project-hint]) {
+    --preview-lines: 2;
+  }
+  .reading-row[data-compact]:has(> details, > label, > small) {
+    --preview-lines: 1;
+  }
+  .reading-row[data-compact] .reading-byline button {
+    max-width: 60%;
+  }
+  .reading-row[data-compact] .reading-byline strong {
+    max-width: calc(100% - 32px);
+  }
+}
 .reading-empty,
 .reading-end,
 .reading-progress,

@@ -1,10 +1,10 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { Source, sourceTitle } from "@/components/daily-reading/feed";
+import { Row, Source, sourceTitle } from "@/components/daily-reading/feed";
 import { sourceLabel } from "@/components/read-ui";
 import { scope } from "@/components/source-form";
-import type { Story } from "@/lib/reader-data";
+import { matchesSection, todayScope, type Story } from "@/lib/reader-data";
 
 afterEach(cleanup);
 
@@ -49,6 +49,74 @@ it("keeps the internal daily family neutral and separates the native cache", () 
   expect(scope("grok_file") + scope("grok_folder")).not.toContain("Grok");
   expect(scope("grok_daily")).toContain("Grok Bot");
 });
+
+it("keeps Today scoped to news when leaving research with an active search and date", () => {
+  const all = { section: "all", q: "虚构", day: "2026-12-31" } as const;
+  const research = todayScope({ ...todayScope(all), section: "research" });
+  const question = {
+    section: "research",
+    key: "entry:" + "c".repeat(32),
+  } as const;
+  expect(research).toEqual({ ...all, section: "research" });
+  expect(matchesSection(research, question)).toBe(true);
+  expect(matchesSection(all, question)).toBe(true);
+  const back = todayScope({ ...research, section: "all" });
+  expect(back).toEqual({ ...all, daily_only: true });
+  expect(matchesSection(back, question)).toBe(false);
+  const news = article("每日资讯", "虚构简讯");
+  expect(matchesSection(back, { ...news, section: "research" })).toBe(false);
+  for (const section of ["news", "product", "tech"] as const) {
+    const item = { ...news, section };
+    expect(matchesSection(back, item)).toBe(true);
+    expect(matchesSection(research, item)).toBe(false);
+    expect(matchesSection(todayScope({ ...research, section }), item)).toBe(
+      true,
+    );
+  }
+});
+
+function preview(item: Story, compact = true) {
+  const target = {
+    link: item,
+    scope: todayScope({ section: "all", q: "" }),
+    anchor: item.key,
+  };
+  return <Row compact={compact} item={item} target={target} open={vi.fn()} />;
+}
+
+it("limits only the Today presentation and keeps the original, source and warning intact", () => {
+  const item = article("每日资讯", "虚构简讯");
+  item.risk = "待核实线索，暂不作为结论。".repeat(8);
+  const text = "第一段。\n" + "第二段内容。".repeat(300) + "\n结尾限定。";
+  item.daily_original!.text = text;
+  const { container, rerender } = render(preview(item));
+  expect(container.querySelector(".reading-news-copy")?.textContent).toBe(text);
+  expect(container.querySelectorAll(".reading-paragraph")).toHaveLength(3);
+  expect(screen.getByRole("article")).toHaveAttribute("data-compact");
+  expect(screen.getByRole("button", { name: /阅读全文/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /查看出处/ })).toBeVisible();
+  expect(screen.getByText(item.risk)).toHaveAttribute("title", item.risk);
+  rerender(preview(item, false));
+  expect(screen.getByRole("article")).not.toHaveAttribute("data-compact");
+  expect(container.querySelector(".reading-news-copy")?.textContent).toBe(text);
+});
+
+it.each(["missing", "ambiguous"] as const)(
+  "never labels %s copy as full text",
+  (state) => {
+    const item = article("每日资讯", "虚构简讯");
+    item.daily_original = { state, text: "", report: null, url: "" };
+    item.summary = "仅有摘录。".repeat(90);
+    render(preview(item));
+    expect(
+      screen.getByText(
+        state === "missing" ? "未提供该条原文" : "无法唯一对应原文",
+      ),
+    ).toBeVisible();
+    expect(screen.getByText(/已有摘录/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /阅读全文/ })).toBeNull();
+  },
+);
 
 it.each([
   [

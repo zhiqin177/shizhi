@@ -7,7 +7,7 @@ from test_news_changes import make, post, story, submit
 from test_organizer import A, Q, before, response, result, seed, send
 from test_project_topics import link
 from test_research_replay import offline
-from test_topic_frontier import METHOD, NOTICE, NOW
+from test_topic_frontier import METHOD, NOTICE, NOW, TEST
 from test_topic_frontier import seed as deliver
 
 from app.core.config import OWNER
@@ -68,6 +68,39 @@ def test_missing_answer_visible_without_opening(user):
     assert row["title"] == Q and row["missing"] == "no_answer" and row["risk"]
     assert row["summary_kind"] == "missing" and not row["summary"]
     assert detail(user, row["key"])["body"] == ""
+
+
+@pytest.mark.parametrize("answer", [A, ""])
+def test_today_all_keeps_questions_in_their_own_section(user, answer):
+    deliver(user.state.db, [NOTICE, TEST, METHOD], OWNER, now_ms())
+    question = seed(user, question=True, text=answer)
+    key = "entry:" + question["id"]
+    daily = dict(section="all", daily_only=True)
+    articles = page(user, **daily)["items"]
+    keys = [item["key"] for item in articles]
+    assert len(keys) == 3 and all(k.startswith("article:") for k in keys)
+    assert {row["section"] for row in articles} == {"news", "tech", "product"}
+    assert sum(d["count"] for d in dates(user, **daily)["days"]) == 3
+    assert page(user, q=Q, **daily)["items"] == []
+    assert dates(user, q=Q, **daily)["days"] == []
+    detail(user, key, 404, **daily)
+    page(user, 404, anchor=key, **daily)
+    cursor = None
+    for i, expected in enumerate(keys):
+        part = page(user, **daily, limit=1, cursor=cursor)
+        assert [item["key"] for item in part["items"]] == [expected]
+        info = detail(user, expected, snapshot=part["snapshot"], **daily)
+        assert (info["previous"] or {}).get("key") == (keys[i - 1] if i else None)
+        assert (info["next"] or {}).get("key") == (keys[i + 1] if i + 1 < len(keys) else None)
+        cursor = part["next_cursor"]
+        assert bool(cursor) == (i + 1 < len(keys))
+
+    research = dict(section="research", q=Q)
+    (result,) = page(user, **research)["items"]
+    assert result["key"] == key and result["missing"] == ("" if answer else "no_answer")
+    assert detail(user, key, **research)["body"] == answer
+    assert [item["key"] for item in page(user, q=Q)["items"]] == [key]
+    assert not user.accounts.calls and not user.calls
 
 
 def test_real_local_summary_contract_and_manual_version(user, monkeypatch):

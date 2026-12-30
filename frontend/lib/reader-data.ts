@@ -24,6 +24,23 @@ export type Scope = {
   favorites_only?: boolean;
   daily_only?: boolean;
 };
+
+// "All" in Today means all news categories. The library has a separate,
+// unrestricted "all" scope. Carry a search and date across tab changes.
+export function todayScope({ section, q, day }: Scope): Scope {
+  const range = day ? { section, q, day } : { section, q };
+  return section === "research" ? range : { ...range, daily_only: true };
+}
+
+export function matchesSection(
+  scope: Scope,
+  item: Pick<Story, "section" | "key">,
+) {
+  if (scope.section !== "all" && item.section !== scope.section) return false;
+  if (scope.daily_only)
+    return item.key.startsWith("article:") && item.section !== "research";
+  return scope.section !== "research" || item.key.startsWith("entry:");
+}
 export const link = z.object({ key, title: text, version: revision });
 export type LinkItem = z.infer<typeof link>;
 const timeInfo = z.object({
@@ -152,11 +169,9 @@ export async function loadDetail(t: Target, s: AbortSignal) {
   const d = await post("reading/feed/detail", details, body, s);
   if (
     d.item.key !== body.key ||
+    !matchesSection(t.scope, d.item) ||
     (t.scope.daily_only &&
-      (!d.item.key.startsWith("article:") ||
-        [d.previous, d.next].some(
-          (n) => n && !n.key.startsWith("article:"),
-        ))) ||
+      [d.previous, d.next].some((n) => n && !n.key.startsWith("article:"))) ||
     (d.item.daily_original?.report &&
       !d.article_evidence?.origin_ids.includes(
         d.item.daily_original.report.id,

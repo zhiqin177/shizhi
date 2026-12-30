@@ -175,7 +175,7 @@ export function Source({ item, open }: { item: api.Story; open: () => void }) {
         title={sourceLabel(item.source)}
       >
         {item.key.startsWith("article:") && <span>资讯 · </span>}
-        {originLabel(item)}
+        <span className="reading-origin">{originLabel(item)}</span>
         <i className="sz-art sz-link" aria-hidden />
       </button>
       <span aria-hidden>·</span>
@@ -185,7 +185,9 @@ export function Source({ item, open }: { item: api.Story; open: () => void }) {
           {item.missing === "ambiguous" ? "回答待核" : "原回答待补充"}
         </strong>
       ) : item.risk ? (
-        <strong className="reading-warn">{item.risk}</strong>
+        <strong className="reading-warn" title={item.risk}>
+          {item.risk}
+        </strong>
       ) : item.corrected ? (
         <strong>本人修订</strong>
       ) : null}
@@ -199,12 +201,14 @@ export function Row({
   item,
   target,
   open,
+  compact,
   hint,
   reset,
 }: {
   item: api.Story;
   target: api.Target;
   open: Open;
+  compact?: boolean;
   hint?: ProjectSignal;
   reset?: () => void;
 }) {
@@ -223,11 +227,17 @@ export function Row({
     : !target.scope.q && item.summary_kind === "excerpt" && lead.length >= 21
       ? lead
       : excerpt.replace(/([。！？])；/gu, "$1");
+  const source = <Source item={item} open={() => open(target, true)} />;
   return (
-    <article className="reading-row" data-daily={daily || undefined}>
+    <article
+      className="reading-row"
+      data-daily={daily || undefined}
+      data-compact={compact || undefined}
+      data-project-hint={!!hint || undefined}
+    >
       {daily && <DailyChoice item={item} />}
       <button type="button" className="story-open" onClick={() => open(target)}>
-        <h2>{title}</h2>
+        <h2 title={compact ? title : undefined}>{title}</h2>
         {!daily && summary && summary !== title && (
           <p className={research ? "research-answer" : undefined}>
             {research && (
@@ -255,7 +265,20 @@ export function Row({
               )}
           </div>
         ) : null)}
-      <Source item={item} open={() => open(target, true)} />
+      {compact && daily && original?.state === "available" ? (
+        <div className="reading-row-footer">
+          {source}
+          <button
+            type="button"
+            aria-label={"阅读全文 · " + title}
+            onClick={() => open(target)}
+          >
+            阅读全文 <span aria-hidden>›</span>
+          </button>
+        </div>
+      ) : (
+        source
+      )}
       {daily &&
         original?.state === "available" &&
         item.summary_kind === "ai" && (
@@ -270,6 +293,7 @@ export function Row({
 }
 type Slice = {
   scope: api.Scope;
+  compact?: boolean;
   cursor?: string;
   snapshot?: string;
   lastDay?: string;
@@ -291,6 +315,7 @@ export function Feed(props: Slice) {
 
 function FeedPage({
   scope,
+  compact,
   cursor,
   snapshot,
   lastDay,
@@ -318,8 +343,7 @@ function FeedPage({
           (i) =>
             ancestors?.has(i.key) ||
             (scope.favorites_only && !i.favorite) ||
-            (scope.daily_only && !i.key.startsWith("article:")) ||
-            (scope.section !== "all" && i.section !== scope.section) ||
+            !api.matchesSection(scope, i) ||
             (scope.day && scope.day !== i.day),
         ) ||
         (result.next_cursor &&
@@ -400,6 +424,7 @@ function FeedPage({
             )}
             <Row
               item={item}
+              compact={compact}
               target={target}
               open={open}
               reset={reset}
@@ -417,6 +442,7 @@ function FeedPage({
         append ? (
           <Feed
             scope={scope}
+            compact={compact}
             cursor={data.next_cursor}
             snapshot={data.snapshot}
             lastDay={data.items.at(-1)?.day}
