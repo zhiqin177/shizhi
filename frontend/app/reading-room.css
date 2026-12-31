@@ -498,7 +498,7 @@ body:has(.reading-shell[data-night="true"]) {
   font-variant-numeric: tabular-nums;
 }
 .reading-row[data-report-item] .reading-news-copy {
-  -webkit-line-clamp: 1;
+  --preview-lines: 1;
   font-size: 15px;
   line-height: 22px;
 }
