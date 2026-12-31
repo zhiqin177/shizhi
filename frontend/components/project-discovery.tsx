@@ -1,15 +1,17 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DirectoryView } from "./project-directory";
 import {
   changeDirectory,
   chooseDirectory,
-  getIndex,
   reviewCandidate,
   unbound,
   type Candidate,
   type Index,
   type Review,
 } from "@/lib/project-index";
+import { addCandidates, getChoices, getPending } from "@/lib/project-choices";
+import { explain } from "@/lib/client";
+import { revoked } from "@/lib/desk-reads";
 import { getPortfolio } from "@/lib/project-reading";
 import { Modal } from "./dialog";
 import { useAction, useRead, useWorkspace } from "./use-work";
@@ -25,7 +27,41 @@ export function ProjectDiscovery({
   enter?: Enter;
 }) {
   const [open, setOpen] = useState(false);
-  const { demo } = useWorkspace();
+  const { demo, deny } = useWorkspace();
+  const [pending, setPending] = useState(0);
+  useEffect(() => {
+    if (demo || open) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let loading = false;
+    async function count() {
+      if (document.hidden || signal.aborted || loading) return;
+      loading = true;
+      try {
+        const next = await getPending(signal);
+        if (!signal.aborted) setPending(next.count);
+      } catch (error) {
+        if (signal.aborted) return;
+        const fault = explain(error);
+        if (revoked(fault)) deny(fault);
+        if (fault.code === "restricted_mode" || fault.status === 404)
+          controller.abort();
+      } finally {
+        loading = false;
+      }
+    }
+    // Observe the saved count while this project page is visible. Never trigger a scan.
+    void count();
+    const timer = window.setInterval(count, 60_000);
+    document.addEventListener("visibilitychange", count);
+    window.addEventListener("focus", count);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", count);
+      window.removeEventListener("focus", count);
+    };
+  }, [demo, open, deny]);
   if (demo) return null;
   const trigger = (
     <button
@@ -35,6 +71,9 @@ export function ProjectDiscovery({
       onClick={() => setOpen(true)}
     >
       发现本机项目
+      {pending > 0 && (
+        <span className={styles.pending}>{pending} 个新项目待核对</span>
+      )}
     </button>
   );
   return (
@@ -47,7 +86,8 @@ export function ProjectDiscovery({
         trigger
       )}
       {open && (
-        <DiscoveryDialog
+        <ProjectDiscoveryDialog
+          pendingOnly={pending > 0}
           close={(dirty, next) => {
             setOpen(false);
             if (next) {
@@ -61,15 +101,16 @@ export function ProjectDiscovery({
   );
 }
 
-function DiscoveryDialog({
+export function ProjectDiscoveryDialog({
   close,
+  pendingOnly,
 }: {
+  pendingOnly: boolean;
   close: (dirty: boolean, next?: string) => void;
 }) {
-  const listing = useRead("reading/project-index", getIndex);
+  const listing = useRead("reading/project-index/choices", getChoices);
   const portfolio = useRead("project-index/portfolio", getPortfolio);
   const action = useAction();
-  const [automatic, setAutomatic] = useState(false);
   const [dirty, markDirty] = useState(false);
   const [rootId, selectRoot] = useState("");
   const [receipt, setReceipt] = useState<{ text: string; project?: string }>();
@@ -88,7 +129,14 @@ function DiscoveryDialog({
     portfolio.reload();
   }
   const roots = listing.data?.roots ?? [];
-  const root = roots.find((r) => r.id === rootId) ?? roots[0];
+  const root =
+    roots.find((r) => r.id === rootId) ??
+    roots.find((r) => r.entries.some((e) => e.state === "pending")) ??
+    roots[0];
+  const remaining = roots.reduce(
+    (count, r) => count + r.entries.filter((e) => e.state === "pending").length,
+    0,
+  );
   const match = listing.data &&
     portfolio.data && {
       projects: new Map(portfolio.data.projects.map((p) => [p.id, p])),
@@ -97,13 +145,13 @@ function DiscoveryDialog({
   function run(work: () => Promise<Index>, done: (data: Index) => void) {
     setReceipt(undefined);
     void action.submit(work, (next) => {
-      listing.install(next);
+      listing.reload();
       done(next);
     });
   }
   function choose() {
     run(
-      () => chooseDirectory(automatic),
+      () => chooseDirectory(false),
       (next) => {
         const added = next.roots.find(
           (r) => !roots.some((old) => old.id === r.id),
@@ -111,7 +159,11 @@ function DiscoveryDialog({
         if (added) selectRoot(added.id);
         setReceipt({
           text: added
-            ? "已授权「" + added.name + "」。请逐项核对。"
+            ? "已授权「" +
+              added.name +
+              "」。找到 " +
+              added.entries.length +
+              " 项，可勾选加入候选。"
             : "目录列表已更新。",
         });
       },
@@ -145,7 +197,10 @@ function DiscoveryDialog({
                   : "已改为手动检查。"
                 : current?.issue
                   ? "未能完成检查，保留上次结果。"
-                  : "已重新检查目录。",
+                  : "已重新检查目录，" +
+                    (current?.entries.filter((e) => e.state === "pending")
+                      .length ?? 0) +
+                    " 项待核对。",
         });
       },
     );
@@ -177,52 +232,89 @@ function DiscoveryDialog({
       },
     );
   }
+  function batch(ids: string[]) {
+    run(
+      () => addCandidates(root, ids),
+      () => {
+        markDirty(true);
+        portfolio.reload();
+        setReceipt({
+          text: "已加入 " + ids.length + " 个候选。未开启跟进，未写入进度。",
+        });
+      },
+    );
+  }
   const locked = action.disabled;
+  const grant = (
+    <div className={styles.grant}>
+      <p>
+        选择项目所在的上层文件夹，也可以只选一个项目。系统会请你核对位置后再检查。
+      </p>
+      <p className="quiet">
+        只统计项目、源文件数量和修改时间，不读取代码或文档正文。位置保存在本机，默认只检查一次。
+      </p>
+      <div className="work-actions">
+        <button
+          type="button"
+          className="work-button"
+          disabled={!listing.data || locked || roots.length >= 12}
+          onClick={choose}
+        >
+          选择工作区
+        </button>
+        {!roots.length && (
+          <button
+            type="button"
+            className="text-link"
+            disabled={action.busy}
+            onClick={() => exit()}
+          >
+            暂时跳过
+          </button>
+        )}
+        <button
+          type="button"
+          className="text-link"
+          disabled={action.busy}
+          onClick={reload}
+        >
+          重新读取记录
+        </button>
+      </div>
+      {roots.length >= 12 && (
+        <small>已授权 12 个目录。请先撤销不再使用的目录。</small>
+      )}
+    </div>
+  );
   return (
     <Modal
-      title="发现本机项目"
+      title={roots.length ? "核对本机项目" : "选择项目工作区"}
       variant={"work-dialog " + styles.modal}
       onClose={() => exit()}
     >
       <div className="work-stack">
-        <div className={styles.grant}>
-          <p>
-            请选择项目文件夹，或存放多个项目的工作区。拾知仅在本机记住授权位置、项目名称和源码统计，不读取代码或文档正文。找到项目后由你决定是否跟进。
-          </p>
-          <label className="work-check">
-            <input
-              type="checkbox"
-              checked={automatic}
-              disabled={locked}
-              onChange={(e) => setAutomatic(e.target.checked)}
-            />
-            <span>
-              拾知运行时，每 30 分钟检查新授权的目录
-              <small>可随时改为手动检查，或撤销目录授权。</small>
-            </span>
-          </label>
-          <div className="work-actions">
+        {remaining > 0 && (
+          <div className={"work-actions " + styles.reminder}>
+            <strong>{remaining} 个项目待核对</strong>
             <button
-              type="button"
-              className="work-button"
-              disabled={!listing.data || locked || roots.length >= 12}
-              onClick={choose}
-            >
-              选择并授权文件夹
-            </button>
-            <button
-              type="button"
               className="text-link"
+              type="button"
               disabled={action.busy}
-              onClick={reload}
+              onClick={() => exit()}
             >
-              重新读取记录
+              稍后处理
             </button>
+            <small>稍后可从「发现本机项目」继续。</small>
           </div>
-          {roots.length >= 12 && (
-            <small>已授权 12 个目录。请先撤销不再使用的目录。</small>
-          )}
-        </div>
+        )}
+        {roots.length ? (
+          <details className={styles.more}>
+            <summary>选择其他工作区</summary>
+            {grant}
+          </details>
+        ) : (
+          grant
+        )}
         {action.busy && (
           <p className="quiet" role="status">
             正在处理… 如已打开系统选择器，请选定文件夹或取消。
@@ -282,7 +374,12 @@ function DiscoveryDialog({
               </label>
             )}
             <DirectoryView
-              key={root.id}
+              key={root.id + ":" + root.version}
+              pendingOnly={
+                pendingOnly &&
+                root.entries.some((entry) => entry.state === "pending")
+              }
+              batch={batch}
               root={root}
               change={change}
               review={review}

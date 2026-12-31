@@ -95,7 +95,7 @@ export function bodyLimit(name: string, method: string) {
 
 export function deadline(name: string, method = "GET") {
   if (name === "reading/project-index/choose") return 130_000;
-  if (/^reading\/project-index\/[0-9a-f]{32}\/(?:refresh|review)$/.test(name))
+  if (/^reading\/project-index\/[0-9a-f]{32}\/(?:refresh|review|add-candidates)$/.test(name))
     return 15_000;
   if (
     (method === "POST" && name === "projects") ||

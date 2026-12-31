@@ -182,9 +182,11 @@ export function SourceManager({
           >
             <h2>每日资讯</h2>
             <p>
-              {daily.some((item) => item.schedule) &&
-                "已自定计划的日报按各来源显示的时间核对。使用默认计划时，"}
-              {schedule}
+              {daily.length
+                ? "手动来源只在你点击同步时读取。自动来源按各自的收件计划核对。"
+                : "可手动同步，或为单个来源开启自动检查。"}
+              {daily.some((item) => item.automatic && !item.schedule) &&
+                "默认计划下，" + schedule}
               开启即持续允许读取所选位置，关闭即停止。
             </p>
             {daily.length ? (
@@ -240,7 +242,11 @@ export function SourceManager({
                 <strong>留在本机</strong>收录不会开通外发权限。
               </p>
             </div>
-            <Link prefetch={false} className="desk-cta" href="/models?tab=accounts">
+            <Link
+              prefetch={false}
+              className="desk-cta"
+              href="/models?tab=accounts"
+            >
               查看模型与授权 <CaretRight />
             </Link>
           </section>

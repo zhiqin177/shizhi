@@ -5,15 +5,18 @@ import {
   type Candidate,
   type Source,
   type DiscoveryView,
-  decision,
   discoveryView,
   read,
   write,
-  connection,
   picked,
 } from "@/lib/operations";
-import { ReadError } from "@/lib/client";
 import type { ClassificationTarget, Profile } from "@/lib/profile-contracts";
+import {
+  collectOnce,
+  scopeFor,
+  type Choice,
+  type FileChoice,
+} from "@/lib/first-use";
 import { useAction, useRead } from "./use-work";
 import { ReadState, ActionError } from "./work";
 import { Modal } from "./dialog";
@@ -31,13 +34,6 @@ import {
   X,
 } from "./icons";
 
-type FileChoice = {
-  app: string;
-  mode: "ai_file" | "ai_folder";
-  name?: string;
-  location: string;
-};
-type Choice = { app: string; mode: "native" } | FileChoice;
 type Page = { step: "select" | "review" } | { step: "file"; app: string };
 type Props = {
   grants: Source[];
@@ -180,6 +176,7 @@ export function DiscoveryPanel(props: Props) {
       />
       {open && (
         <Chooser
+          key={view.version}
           {...props}
           direct={open === "direct"}
           view={view}
@@ -213,7 +210,6 @@ function Chooser({
     profiles.classify(target);
   }
   const [chosen, set] = useState<Choice[]>([]);
-  const [auto, allow] = useState(true);
   const [term, search] = useState("");
   const filterField = useRef<HTMLInputElement>(null);
   const [filter, select] = useState<"all" | "history" | "file">("all");
@@ -221,9 +217,6 @@ function Chooser({
   function app(key: string) {
     return view.apps.find((a) => a.key === key);
   }
-  const daily = chosen.some(
-    (c) => c.mode === "native" && app(c.app)?.native === "grok_daily",
-  );
   function toggle(item: Choice) {
     set((previous) =>
       previous.some((c) => c.app === item.app)
@@ -234,27 +227,8 @@ function Chooser({
   function save() {
     if (!legacy || !chosen.length || page.step !== "review") return;
     void action.submit(
-      async () => {
-        const r = await write("discovery/connect", connection, "POST", {
-          ...decision(view),
-          choices: chosen,
-          automatic: daily || auto,
-        });
-        if (
-          r.version <= view.version ||
-          r.sources.length !== chosen.length ||
-          !chosen.every((c) =>
-            r.sources.some(
-              (s) =>
-                s.app_key === c.app &&
-                s.kind === (c.mode === "native" ? app(c.app)?.native : c.mode),
-            ),
-          )
-        )
-          throw new ReadError("stale");
-        return r;
-      },
-      ({ sources }) => {
+      () => collectOnce(view, chosen),
+      (sources) => {
         close();
         complete(
           "已添加 " +
@@ -279,7 +253,7 @@ function Chooser({
       <ChooseFile
         view={{
           ...view,
-          apps: view.apps.filter(
+          apps: (view.scan_enabled ? view.apps : []).filter(
             (app) => !profiles?.items?.some((row) => row.app === app.key),
           ),
         }}
@@ -316,26 +290,9 @@ function Chooser({
               项，资料留在这台电脑。模型外发和项目跟进需另行授权。
             </span>
           </div>
-          <label className="work-check">
-            <input
-              type="checkbox"
-              checked={daily || auto}
-              disabled={daily || action.disabled}
-              onChange={(e) => allow(e.target.checked)}
-            />
-            <span>
-              持续自动同步
-              <small>
-                {daily
-                  ? chosen.length === 1
-                    ? "Grok Bot 日报每天 09:00 检查，可随时关闭。"
-                    : "日报每天 09:00 检查。其他来源现在同步，运行时每 5 分钟更新。如需手动同步，请分开添加。"
-                  : auto
-                    ? "确认后立即同步。拾知运行时，每 5 分钟检查一次，可随时暂停。"
-                    : "确认后只同步这一次。后续可在来源卡片手动同步。"}
-              </small>
-            </span>
-          </label>
+          <p className="disc-explain">
+            确认后只同步这一次。后续如需自动收录，可在每个来源的收件计划中单独开启。
+          </p>
           <ul className="disc-summary">
             {chosen.map((c) => {
               const entry = app(c.app),
@@ -352,7 +309,7 @@ function Chooser({
                     <strong>{title}</strong>
                     <p>
                       {c.mode === "native"
-                        ? entry?.scope
+                        ? entry && scopeFor(entry)
                         : c.mode === "ai_folder"
                           ? "只读这个专用文件夹的第一层。对话仅收研究问答，文档按全文收录。"
                           : "只读此文件。对话仅收研究问答，文档按全文收录。"}
@@ -414,6 +371,11 @@ function Chooser({
         </p>
         {classify && !profiles.items && (
           <p className="work-quiet">请关闭窗口，重新读取应用用途后再选择。</p>
+        )}
+        {!classify && !view.scan_enabled && (
+          <p className="work-quiet">
+            当前仅展示上次发现的应用。请先重新开启扫描，或手动添加导出文件。
+          </p>
         )}
         {!!view.apps.length && (
           <div className="app-search">
@@ -553,7 +515,7 @@ function Chooser({
                 key={a.key}
                 className="disc-item"
                 aria-pressed={!!choice}
-                disabled={atLimit && !choice}
+                disabled={!view.scan_enabled || (atLimit && !choice)}
                 onClick={() => {
                   if (choice) toggle(choice);
                   else if (a.native) toggle({ app: a.key, mode: "native" });

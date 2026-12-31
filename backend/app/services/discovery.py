@@ -3,8 +3,13 @@
 import re
 from dataclasses import dataclass
 
+from sqlalchemy import select
+
 from app.core.errors import AppError
-from app.models.library import AppDiscovery, now_ms
+from app.models.app_profiles import AppProfile
+from app.models.insights import Article
+from app.models.library import AppDiscovery, Entry, Project, Source, now_ms
+from app.models.project_index import ProjectRoot
 from app.repositories.audit import log
 from app.repositories.owned import writing
 from app.schemas.collection import Plan
@@ -53,9 +58,18 @@ def notice(state, owner):
         with state.db() as db:
             row = db.get(AppDiscovery, owner)
             if row is not None and not row.dismissed:
-                if not row.scanned_at:
-                    return {"discovery_prompt": row.version}
-                return {"discovery_count": len(row.apps)}
+                # Upgrades can also have a pristine scan record. Never interrupt an
+                # existing library or infer first use from an empty news filter.
+                empty = not any(
+                    db.scalar(select(model.id).filter_by(owner_id=owner).limit(1))
+                    for model in (Source, Entry, Project, ProjectRoot, AppProfile, Article)
+                )
+                prompt = (
+                    {"discovery_count": len(row.apps)}
+                    if row.scanned_at
+                    else {"discovery_prompt": row.version}
+                )
+                return {**prompt, "first_use": True} if empty else prompt
     return {}
 
 
@@ -244,17 +258,30 @@ def connect(state, owner, data):
     results = []
     with writing(state.db) as db:
         row = require(state, db, owner, data.version)
+        if (
+            data.run_once
+            and any(c.app != "other" for c in data.choices)
+            and not (row.scan_enabled and row.scanned_at and selected(row))
+        ):
+            raise AppError("scan_consent_required", "请先重新核对查找范围。", 409)
         scopes = [(c, *target(row, c, data.automatic)) for c in data.choices]
         now = state.scheduler.clock()
         for choice, scope, label in scopes:
             item = sources.create(db, owner, scope, app_key=choice.app, label=label, now=now)
-            if scope.schedule is not None:
+            if scope.schedule is not None and not data.run_once:
                 # Never interpret choosing a time (or choosing manual) as "run now".
                 results.append(item)
                 continue
             job = state.scheduler.prepare(
-                db, owner, item.id, item.version, automatic=scope.kind in daily.KINDS
+                db,
+                owner,
+                item.id,
+                item.version,
+                automatic=not data.run_once and scope.kind in daily.KINDS,
             )
+            if data.run_once and job is None:
+                # Never retain a partial grant when a requested run wasn't reserved.
+                raise AppError("busy", "未能安排本次收录，请稍后重试。", 503)
             if job:
                 queued.append((job, item.kind))
                 item.recent = job

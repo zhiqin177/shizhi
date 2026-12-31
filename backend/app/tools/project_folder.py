@@ -99,9 +99,16 @@ def select_folder() -> str:
 
 
 def select_root() -> str:
+    # Keep the chosen path entirely inside the native picker until confirmed.
+    # It is data, never interpolated into a script or accepted from HTTP.
     return _pick(
-        'POSIX path of (choose folder with prompt "请选择一个工作区、项目父目录或独立项目。'
-        '拾知将在本机记住这个位置，只检查项目和源码文件的元数据，不读取代码。")'
+        'set selectedRoot to choose folder with prompt "请选择工作区、项目父目录或独立项目。"\n'
+        "set chosenPath to POSIX path of selectedRoot\n"
+        'display dialog ("允许拾知检查这个文件夹吗？" & return & chosenPath & return & '
+        '"只核对项目、源文件数量和修改时间，不读取代码或文档正文。'
+        '位置保存在本机，定时检查需单独开启。") '
+        'buttons {"取消", "允许检查"} default button "取消" cancel button "取消"\n'
+        "return chosenPath"
     )
 
 
@@ -517,8 +524,8 @@ def _member_parts(location):
     return parts
 
 
-def _inspect(value, data, expected, location):
-    budget = _Budget(_enabled, time.monotonic() + MAX_SECONDS, MAX_ENTRIES)
+def _inspect(value, data, expected, location, *, budget=None):
+    budget = budget or _Budget(_enabled, time.monotonic() + MAX_SECONDS, MAX_ENTRIES)
     with _root(value, data, expected, budget, workspace=expected is not None) as (fd, path, blocked, _):
 
         def inspect(current, base, parts):
@@ -553,3 +560,19 @@ def inspect_member(value: str, data: Path, expected: str, location: str) -> Obse
 
 def inspect_selected(value: str, data: Path) -> Observation:
     return _inspect(value, data, None, ".")
+
+
+def inspect_members(value, data, expected, locations, active, before_member):
+    """Recheck only chosen members under both individual and whole-workspace ceilings."""
+    if not expected or not 1 <= len(locations) <= MAX_PROJECTS:
+        raise _invalid()
+    deadline = time.monotonic() + MAX_SCAN_SECONDS
+    remaining = MAX_SCAN_ENTRIES
+    results = []
+    for location in locations:
+        before_member()
+        start = min(remaining, MAX_ENTRIES)
+        budget = _Budget(active, min(deadline, time.monotonic() + MAX_SECONDS), start)
+        results.append(_inspect(value, data, expected, location, budget=budget))
+        remaining -= start - budget.remaining
+    return results

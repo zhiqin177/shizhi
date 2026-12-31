@@ -11,7 +11,7 @@ const label = z
   .regex(/^[^\p{Cc}\u2028\u2029]+$/u);
 const unique = (items: { id: string }[]) =>
   new Set(items.map((item) => item.id)).size === items.length;
-const entry = z
+export const entry = z
   .strictObject({
     id: uid,
     name: label,
@@ -28,7 +28,7 @@ const entry = z
       row.state === "missing" ||
       (row.state === "linked") === (row.project_id !== null),
   );
-const directory = z.strictObject({
+export const directory = z.strictObject({
   id: uid,
   version: z.int().positive(),
   name: label,

@@ -41,10 +41,11 @@ vi.mock("node:http", () => ({
 const root = "/api/v1/desk/reading/";
 const key = "a".repeat(32);
 const index = "project-index";
+const reads = [index, index + "/choices", index + "/pending"];
 const purpose = "project-purpose";
 const actions = [
   index + "/choose",
-  ...["refresh", "review", "schedule", "revoke"].map(
+  ...["refresh", "review", "schedule", "revoke", "add-candidates"].map(
     (part) => index + "/" + key + "/" + part,
   ),
   ...["preview", "confirm", "result", "cancel"].map(
@@ -52,12 +53,12 @@ const actions = [
   ),
 ];
 
-it.each([index, ...actions])(
+it.each([...reads, ...actions])(
   "forwards %s only to the matching local v1 resource",
   async (path) => {
     expect(vi.isMockFunction(request)).toBe(true);
     const host = "localhost:39212";
-    const body = path === index ? undefined : "{}";
+    const body = reads.includes(path) ? undefined : "{}";
     const method = body ? "POST" : "GET";
     const response = await gateway(
       new Request("http://" + host + root + path, {
@@ -82,10 +83,10 @@ it.each([index, ...actions])(
   },
 );
 
-it.each([index, ...actions])(
+it.each([...reads, ...actions])(
   "keeps %s on its exact desktop method and blocks demo and development before forwarding",
   async (path) => {
-    const method = path === index ? "GET" : "POST";
+    const method = reads.includes(path) ? "GET" : "POST";
     for (const verb of ["GET", "POST", "PUT", "DELETE", "PATCH"]) {
       expect(allowed(root + path, verb, new URLSearchParams())).toBe(
         verb === method,
@@ -117,6 +118,9 @@ it.each([index, ...actions])(
 
 it.each([
   index + "/scan",
+  index + "/add-candidates",
+  index + "/" + key + "/add-candidates/all",
+  index + "/" + key + "/pending",
   index + "/refresh",
   index + "/" + key + "/choose",
   index + "/" + key.toUpperCase() + "/review",
@@ -138,6 +142,9 @@ it("allows time for a native selection without lengthening ordinary reads", () =
   expect(deadline("reading/project-index/" + key + "/refresh", "POST")).toBe(
     15000,
   );
+  expect(
+    deadline("reading/project-index/" + key + "/add-candidates", "POST"),
+  ).toBe(15000);
   expect(deadline("reading/project-index")).toBe(9000);
   expect(deadline("reading/project-purpose/result", "POST")).toBe(9000);
 });

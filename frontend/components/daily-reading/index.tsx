@@ -11,6 +11,8 @@ import { MainNav, More } from "./navigation";
 import { useDeskQuery } from "../desk-navigation";
 import { Workspace, ReadState } from "../work";
 import { Intake } from "../today";
+import { FirstUse } from "../first-use";
+import { ProjectDiscoveryDialog } from "../project-discovery";
 import { parseView } from "@/lib/today";
 import { RecordView } from "../entry";
 import { byId, entry } from "@/lib/operations";
@@ -173,8 +175,18 @@ function SourceInfo({
   );
 }
 function Reader({ start }: { start: string | null }) {
-  const { deny, demo } = useWorkspace();
+  const { deny, demo, discovery, firstUse } = useWorkspace();
   const [location, setLocation] = useState(() => readingLocation(start));
+  const [intro, setIntro] = useState<boolean>(
+    () =>
+      !!(
+        discovery &&
+        firstUse &&
+        location.view === "today" &&
+        (!start || start === "today")
+      ),
+  );
+  const [projectSetup, setProjectSetup] = useState(false);
   const [overlay, show] = useState<Overlay>();
   const [day, setDay] = useState("");
   const [record, showRecord] = useState<{
@@ -485,6 +497,7 @@ function Reader({ start }: { start: string | null }) {
           leaveProject={leaveProject}
           search={() => show("search")}
           calendar={() => show("date")}
+          setup={discovery ? () => setIntro(true) : undefined}
         />
         {top && (
           <button
@@ -565,6 +578,51 @@ function Reader({ start }: { start: string | null }) {
           onAccessLost={(problem: ReadError) => deny(problem)}
         />
       </div>
+      {intro &&
+        discovery &&
+        !demo &&
+        location.view === "today" &&
+        !target &&
+        !record &&
+        !overlay &&
+        !origin && (
+          <FirstUse
+            close={() => {
+              setIntro(false);
+              reset();
+            }}
+            open={(destination) => {
+              setIntro(false);
+              reset();
+              go(
+                destination === "research"
+                  ? {
+                      view: "today",
+                      scope: api.todayScope({ ...all, section: "research" }),
+                    }
+                  : initialView(destination),
+              );
+            }}
+            projects={() => {
+              setIntro(false);
+              go(initialView("projects"));
+              setProjectSetup(true);
+            }}
+          />
+        )}
+      {projectSetup &&
+        location.view === "projects" &&
+        !location.project &&
+        !demo && (
+          <ProjectDiscoveryDialog
+            pendingOnly={false}
+            close={(_, id) => {
+              setProjectSetup(false);
+              reset();
+              if (id) enterProject(id);
+            }}
+          />
+        )}
       {overlay === "tools" && (
         <Modal
           title="更多工具"

@@ -131,7 +131,37 @@ function mount(
             { status: options.error },
           );
         return Response.json(
-          { version: 3, sources: options.recovered ?? [item] },
+          {
+            version: JSON.parse(String(init.body)).version + 1,
+            sources: (options.recovered ?? [item]).map((row) => ({
+              ...row,
+              automatic: false,
+              schedule: { mode: "manual" },
+              next_collection_at: null,
+              recent: {
+                id: "b".repeat(32),
+                source_id: row.id,
+                state: "queued",
+                created_at: noon,
+                started_at: null,
+                finished_at: null,
+                reason: "",
+                message: "",
+                stats: {
+                  checked: 0,
+                  added: 0,
+                  updated: 0,
+                  duplicates: 0,
+                  filtered: 0,
+                  missing: 0,
+                  removed: 0,
+                  ignored: 0,
+                  failed: 0,
+                  issues: [],
+                },
+              },
+            })),
+          },
           { status: 201 },
         );
       }
@@ -159,7 +189,8 @@ it("only recognises installations until explicit review and confirmation", async
   await user.click(button("核对范围"));
   expect(screen.getByRole("dialog")).toHaveTextContent("只读本机 Codex");
   expect(requests).toEqual([{ path: "discovery", method: "GET", body: null }]);
-  await user.click(screen.getByRole("checkbox"));
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.getByRole("dialog")).toHaveTextContent("只同步这一次");
   const confirm = button("确认添加并同步");
   fireEvent.click(confirm);
   fireEvent.click(confirm);
@@ -170,9 +201,11 @@ it("only recognises installations until explicit review and confirmation", async
       method: "POST",
       body: {
         version: 1,
-        automatic: false,
+        run_once: true,
         confirm: true,
-        choices: [{ app: "codex", mode: "native" }],
+        choices: [
+          { app: "codex", mode: "native", schedule: { mode: "manual" } },
+        ],
       },
     },
   ]);
@@ -230,13 +263,14 @@ it("an unlisted app can be assigned one exact file without a successful scan", a
   expect(requests[1].body).toEqual({
     confirm: true,
     version: 1,
-    automatic: true,
+    run_once: true,
     choices: [
       {
         app: "other",
         name: "本地助手",
         mode: "ai_file",
         location: added.location,
+        schedule: { mode: "manual" },
       },
     ],
   });
@@ -278,9 +312,10 @@ it("daily only scope is visible and cannot be mistaken for a general chat grant"
   await user.click(await open());
   await user.click(button(/Grok Bot/));
   await user.click(button("核对范围"));
-  expect(screen.getByRole("dialog")).toHaveTextContent("09:00");
-  expect(screen.getByRole("checkbox")).toBeChecked();
-  expect(screen.getByRole("checkbox")).toBeDisabled();
+  expect(screen.getByRole("dialog")).toHaveTextContent("不含普通聊天");
+  expect(screen.getByRole("dialog")).not.toHaveTextContent("09:00");
+  expect(screen.getByRole("dialog")).toHaveTextContent("只同步这一次");
+  expect(screen.queryByRole("checkbox")).toBeNull();
   await user.click(button("关闭"));
   expect(requests).toHaveLength(1);
 });

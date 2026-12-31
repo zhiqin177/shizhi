@@ -410,6 +410,7 @@ class ProjectList(Model):
 
 class Workspace(Model):
     demonstration: bool
+    first_use: bool | None = None
     discovery_count: int | None = None
     discovery_prompt: Version | None = None
     discovery_enabled: bool | None = None
@@ -448,6 +449,7 @@ class AppChoice(Model):
 
 
 class ConnectApps(Decision):
+    run_once: StrictBool = False
     choices: list[AppChoice] = Field(min_length=1, max_length=12)
     automatic: StrictBool | None = None
 
@@ -455,6 +457,10 @@ class ConnectApps(Decision):
     def distinct_apps(self) -> Self:
         if len(set(c.app for c in self.choices)) != len(self.choices):
             raise ValueError("duplicate apps")
+        if self.run_once and any(
+            c.schedule is None or c.schedule.mode != "manual" for c in self.choices
+        ):
+            raise ValueError("one-time collection requires an explicit manual plan per source")
         if any((c.schedule is None) != (self.automatic is not None) for c in self.choices):
             raise ValueError("supply one global switch or an explicit schedule for every source")
         return self

@@ -292,6 +292,7 @@ export function Row({
   );
 }
 type Slice = {
+  setup?: () => void;
   scope: api.Scope;
   compact?: boolean;
   cursor?: string;
@@ -314,6 +315,7 @@ export function Feed(props: Slice) {
 }
 
 function FeedPage({
+  setup,
   scope,
   compact,
   cursor,
@@ -398,6 +400,11 @@ function FeedPage({
             ? "试试其他关键词，或取消筛选。"
             : "可在知识库中查看已有资料和收件进度。"}
         </p>
+        {setup && (
+          <button type="button" onClick={setup}>
+            添加资料来源
+          </button>
+        )}
         <button onClick={reset}>重新读取</button>
       </div>
     );

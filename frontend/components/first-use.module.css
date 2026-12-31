@@ -1,0 +1,419 @@
+/* The first-use flow belongs to the reading shell, including night mode. */
+dialog.card {
+  width: min(478px, calc(100% - 24px));
+  max-height: min(92dvh, 690px);
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 14px 45px #142d2529;
+  font: inherit;
+  line-height: 1.55;
+  --button-bg: #194d40;
+}
+dialog.card::backdrop {
+  background: #182f274f;
+  backdrop-filter: none;
+}
+.card :global(.modal-inside) {
+  max-height: min(calc(92dvh - 2px), 688px);
+}
+.card :global(.modal-bar) {
+  padding: 17px 15px 0 22px;
+  border: 0;
+  gap: 6px;
+}
+.card :global(.modal-bar) h2 {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  font: inherit;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.card :global(.modal-bar) h2::before {
+  content: "";
+  width: 27px;
+  height: 27px;
+  flex: none;
+  background: url("./daily-reading/art/brand.svg") center/contain no-repeat;
+}
+.card :global(.modal-bar) button {
+  height: 32px;
+  width: 32px;
+  color: var(--caption);
+}
+.card :global(.modal-body) {
+  padding: 5px 22px 0;
+  scrollbar-gutter: auto;
+  font-size: 14px;
+}
+.card :global(.modal-body) p {
+  margin: 0 0 11px;
+  font: inherit;
+  color: var(--muted);
+  line-height: 1.7;
+}
+.card :global(.modal-body) .hint {
+  font-size: 12.5px;
+  color: var(--caption);
+  margin: 10px 0 12px;
+}
+.card button,
+.card a {
+  font: inherit;
+  font-weight: 600;
+  color: var(--pine);
+  text-decoration: none;
+  cursor: pointer;
+  border: none;
+  background: none;
+}
+.card :is(button, a):disabled {
+  cursor: default;
+  opacity: 0.42;
+}
+.card label {
+  display: flex;
+  cursor: pointer;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink);
+}
+.card input[type="checkbox"] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border-radius: 5px;
+  accent-color: #20604e;
+  cursor: pointer;
+}
+.card .places {
+  margin: 15px 0 11px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  flex-wrap: wrap;
+  padding: 4px 10px;
+  background: var(--soft);
+  border-radius: 9px;
+}
+.card .places label {
+  min-height: 36px;
+  font-size: 13px;
+  font-weight: 500;
+  gap: 6px;
+}
+.card .places input {
+  width: 20px;
+  height: 20px;
+}
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-top: 1px solid var(--rule);
+  padding: 14px 22px;
+  margin: 7px -22px 0;
+  flex-wrap: wrap;
+  position: sticky;
+  bottom: 0;
+  background: var(--surface);
+  z-index: 1;
+}
+.actions > span {
+  padding-block: 11px;
+  color: var(--muted);
+}
+.card :is(.text, .secondary, .primary) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 9px;
+  font-size: 15px;
+  white-space: nowrap;
+}
+.card .text {
+  padding: 0 2px;
+  font-size: 14px;
+}
+.card .actions .text {
+  margin-right: auto;
+  color: var(--muted);
+}
+.card .secondary {
+  border: 1px solid var(--rule);
+  color: var(--deep);
+}
+.card .primary {
+  background: var(--button-bg);
+  color: white;
+}
+.card .primary:enabled:hover,
+.card a.primary:hover {
+  background: #226453;
+}
+.card :is(.option, .row, .secondary, .exports):hover {
+  background: var(--soft);
+}
+.card .text:hover {
+  text-decoration: underline;
+}
+.card .all {
+  background: var(--control);
+  font-weight: 550;
+  margin: 0 -6px;
+  padding: 0 10px;
+  border-radius: 7px;
+  min-height: 36px;
+}
+.card .all small {
+  color: var(--muted);
+  font-size: 13px;
+  margin-left: auto;
+  font-weight: 400;
+}
+.card .row,
+.card .option,
+.card .exports {
+  display: flex;
+  align-items: center;
+  padding: 7px 4px;
+  min-height: 40px;
+  width: 100%;
+  border-radius: 6px;
+  gap: 10px;
+  text-align: left;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.card :is(.row, .option) span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.card :is(.row, .option) small {
+  display: block;
+  font-size: 12.5px;
+  color: var(--caption);
+  font-weight: 400;
+  line-height: 1.55;
+  margin-top: 2px;
+}
+.card :is(.row, .option) .mark {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--muted);
+  background: var(--control);
+  flex: none;
+}
+.mark img:global(.installed-icon) {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+.card .option > svg:last-child {
+  color: var(--muted);
+  flex: none;
+}
+.card .options button {
+  border-top: 1px solid var(--rule);
+  border-radius: 0;
+  padding: 10px 0;
+}
+.card .options button > svg:first-child {
+  box-sizing: content-box;
+  padding: 7px;
+  background: var(--soft);
+  color: var(--pine);
+  border-radius: 9px;
+}
+.card .exports {
+  gap: 6px;
+  font-size: 13px;
+  color: var(--pine);
+}
+.exports span {
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+}
+.scroll,
+.results {
+  max-height: min(38dvh, 304px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1px;
+  scrollbar-width: thin;
+  scroll-padding: 6px;
+}
+.scroll[data-large="true"] {
+  height: min(34dvh, 200px);
+}
+.card .search {
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  color: var(--muted);
+  padding: 0 10px;
+  gap: 7px;
+  margin: 4px 0 2px;
+}
+.card .search input {
+  color: var(--ink);
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: none;
+  border: none;
+  height: 33px;
+}
+.card .search:focus-within {
+  border-color: var(--pine);
+}
+.card .search input:focus {
+  outline: 0;
+}
+.card .tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 15px;
+  padding-inline: 3px;
+}
+.card .tabs button {
+  padding: 8px 2px;
+  font-size: 14px;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+  font-weight: 500;
+}
+.card .tabs button[aria-pressed="true"] {
+  color: var(--pine);
+  font-weight: 650;
+  border-color: var(--pine);
+}
+.card .tabs button:last-child:not([aria-pressed]) {
+  margin-left: auto;
+  color: var(--pine);
+}
+.card .empty {
+  text-align: center;
+  padding: 24px 0;
+}
+.card .notice {
+  font-size: 13px;
+  color: var(--warning);
+  padding: 6px 0;
+}
+.card .notice button {
+  padding-left: 6px;
+}
+.file {
+  display: grid;
+  gap: 4px;
+  border: 1px solid var(--rule);
+  padding: 12px;
+  border-radius: 8px;
+  margin-block: 12px;
+  word-break: break-word;
+}
+.file bdi {
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.result {
+  padding-block: 10px;
+  border-top: 1px solid var(--rule);
+}
+.result > div:first-child {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--pine);
+}
+.result[data-warning="true"] > div:first-child {
+  color: var(--warning);
+}
+.result strong {
+  font-weight: 500;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.result small {
+  font-size: 13px;
+  margin-left: auto;
+  text-align: right;
+}
+.result button.text {
+  min-height: 32px;
+}
+.card .result p {
+  font-size: 13px;
+  margin: 6px 0 1px 24px;
+}
+@media (max-width: 475px) {
+  .card .places {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+  .card .actions {
+    gap: 6px;
+    padding: 10px 13px;
+  }
+  .card :is(.primary, .secondary) {
+    padding: 0 10px;
+    font-size: 14px;
+  }
+  .card .tabs {
+    gap: 0 5px;
+  }
+  .card .tabs button,
+  .card .text {
+    font-size: 13px;
+  }
+  .card :global(.modal-bar) h2 {
+    font-size: 16px;
+  }
+}
+@media (max-height: 560px) {
+  .actions {
+    position: static;
+  }
+}
+
+/* Keep extra scope text and long user-provided names within the card. */
+.card .file,
+.card .result {
+  overflow-wrap: anywhere;
+}
+.card .actions > .primary:last-child {
+  margin-left: 0;
+}
+@media (max-width: 360px) {
+  .card .actions {
+    gap: 4px;
+  }
+  .card :is(.primary, .secondary) {
+    padding-inline: 7px;
+    font-size: 13px;
+  }
+  .card :global(.modal-body) {
+    padding-inline: 16px;
+  }
+  .card .actions {
+    margin-inline: -16px;
+  }
+}

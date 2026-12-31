@@ -130,11 +130,13 @@ export function SourceForm({
         write("sources", source, "POST", {
           kind,
           confirm: true,
-          automatic: daily || automatic,
+          ...(daily && !automatic
+            ? { schedule: { mode: "manual" } }
+            : { automatic }),
           ...(!native && { location: location.trim() }),
           ...(progress && { project_id: project }),
         }),
-      () => added(daily),
+      () => added(daily && automatic),
     );
   }
   return (
@@ -242,27 +244,21 @@ export function SourceForm({
             )}
           </div>
         )}
-        {daily ? (
-          <div className="work-aside">
-            <strong>开启即持续授权，重启后仍生效。</strong>
-            <p>{schedule}关闭即停止。更换位置请关闭原位置后重新选择。</p>
-          </div>
-        ) : (
-          <label className="work-check">
-            <input
-              type="checkbox"
-              disabled={busy}
-              checked={automatic}
-              onChange={(e) => auto(e.target.checked)}
-            />
-            <span>
-              持续自动同步
-              <small>
-                拾知运行时约每 5 分钟核对一次。关闭时，只在点击同步后读取。
-              </small>
-            </span>
-          </label>
-        )}
+        <label className="work-check">
+          <input
+            type="checkbox"
+            disabled={busy}
+            checked={automatic}
+            onChange={(e) => auto(e.target.checked)}
+          />
+          <span>
+            持续自动同步
+            <small>
+              {daily ? schedule : "拾知运行时约每 5 分钟核对一次。"}
+              不勾选时，仅保存来源，点击同步后才读取。
+            </small>
+          </span>
+        </label>
         <div className="work-line quiet">
           <ShieldCheck size={16} />
           只用于本机整理，不会同时授权模型发送。
@@ -284,7 +280,7 @@ export function SourceForm({
           >
             {save.busy
               ? "正在保存…"
-              : daily
+              : daily && automatic
                 ? "开启日报检查"
                 : automatic
                   ? "授权并开启自动同步"

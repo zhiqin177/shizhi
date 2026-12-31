@@ -291,6 +291,7 @@ function Portfolio({
   );
 }
 export function Sections({
+  setup,
   location,
   go,
   open,
@@ -304,6 +305,7 @@ export function Sections({
   enterProject,
   leaveProject,
 }: {
+  setup?: () => void;
   location: Location;
   go: (loc: Location) => void;
   open: Open;
@@ -487,6 +489,11 @@ export function Sections({
           <Feed
             key={JSON.stringify([scope, revision])}
             compact={today}
+            setup={
+              today && scope.section === "all" && !scope.q && !scope.day
+                ? setup
+                : undefined
+            }
             scope={scope}
             open={open}
             onDay={onDay}

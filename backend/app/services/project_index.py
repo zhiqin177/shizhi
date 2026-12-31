@@ -1,10 +1,10 @@
 """Local sightings are not projects. Only an explicit decision can bind one to a project."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 from unicodedata import normalize
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.core.errors import AppError, conflict
 from app.models.library import Project
@@ -17,6 +17,7 @@ from app.services import projects
 from app.services.project_bindings import Matches
 from app.services.research import normalized
 from app.tools.documents import private_text
+from app.tools.project_inventory import display_name
 
 INTERVAL = 30 * 60 * 1000
 MAX_ROOTS = 12
@@ -218,21 +219,25 @@ def target(db, owner, key, data):
     return root, item
 
 
+def _validate_observation(item, observation):
+    if not observation or (
+        observation.identity != item.identity
+        or observation.strength != item.strength
+        or observation.source_count != item.source_count
+        or observation.latest_at != item.latest_at
+        or observation.shape != item.shape
+        or list(observation.signals) != item.signals
+    ):
+        raise conflict()
+    _safe_name(item.name)
+
+
 def review(db, owner, key, data, observation):
     root, item = target(db, owner, key, data)
     if data.action in ("restore", "ignore"):
         item.ignored = data.action == "ignore"
     else:
-        if not observation or (
-            observation.identity != item.identity
-            or observation.strength != item.strength
-            or observation.source_count != item.source_count
-            or observation.latest_at != item.latest_at
-            or observation.shape != item.shape
-            or list(observation.signals) != item.signals
-        ):
-            raise conflict()
-        _safe_name(item.name)
+        _validate_observation(item, observation)
         if data.action == "add":
             projects.create(
                 db,
@@ -247,4 +252,122 @@ def review(db, owner, key, data, observation):
             )
     root.touch()
     log(db, owner, "project_index", data.action, item.id)
+    db.flush()
+
+
+def pending(db, owner):
+    """Count persisted, unhandled sightings. Reading the badge never accesses disk locations."""
+    bound = select(ProjectBinding.id).where(
+        ProjectBinding.owner_id == owner, ProjectBinding.identity == ProjectSighting.identity
+    )
+    return spec.Pending(
+        count=db.scalar(
+            select(func.count(ProjectSighting.identity.distinct()))
+            .join(ProjectRoot, ProjectSighting.root_id == ProjectRoot.id)
+            .where(
+                ProjectRoot.owner_id == owner,
+                ProjectSighting.owner_id == owner,
+                ProjectSighting.present.is_(True),
+                ProjectSighting.ignored.is_(False),
+                ~bound.exists(),
+            )
+        )
+    )
+
+
+def _parent_name(root, item):
+    # A nested workspace may contain its own projects/ container. Only its
+    # validated display label may leave the service, never a path or ancestor.
+    parts = item.location.split("/")
+    if len(parts) == 3 and parts[1].casefold() == "projects":
+        return display_name(parts[0]) or "名称已隐藏"
+    return root.name
+
+
+def choices(db, owner):
+    """Separate projection: older strict index clients still receive their original shape."""
+    index = listing(db, owner)
+    sightings = {row.id: row for row in all_for(db, ProjectSighting, owner)}
+    present = [row for row in sightings.values() if row.present]
+    names = Counter(normalized(row.name) for row in present)
+    shapes = Counter(row.shape for row in present if row.shape)
+    identities = Counter(row.identity for row in present)
+
+    def block(root, entry, row, parent):
+        if entry.state != "pending":
+            return "handled"
+        if root.issue or "名称已隐藏" in (parent, entry.name):
+            return "unavailable"
+        if root.overlap or identities[row.identity] > 1:
+            return "overlap"
+        if entry.strength == "weak":
+            return "weak"
+        if entry.possible_ids or names[normalized(row.name)] > 1 or shapes[row.shape] > 1:
+            return "similar"
+        return None
+
+    def choice(root, entry):
+        item = sightings[entry.id]
+        parent = _parent_name(root, item)
+        return spec.Choice(
+            **entry.model_dump(), parent_name=parent, batch_block=block(root, entry, item, parent)
+        )
+
+    def rank(entry):
+        return (
+            entry.latest_at is None,
+            -((entry.latest_at or 0) // 1000),
+            normalized(entry.name),
+            normalized(entry.parent_name),
+            entry.id,
+        )
+
+    return spec.Choices(
+        roots=[
+            spec.ChoiceRoot(
+                **root.model_dump(exclude={"entries"}),
+                entries=sorted((choice(root, entry) for entry in root.entries), key=rank),
+            )
+            for root in index.roots
+        ]
+    )
+
+
+def batch_targets(db, owner, key, data):
+    root = owned(db, ProjectRoot, owner, key, data.version)
+    view = next(r for r in choices(db, owner).roots if r.id == root.id)
+    allowed = {entry.id for entry in view.entries if entry.batch_block is None}
+    if not allowed.issuperset(data.entry_ids):
+        raise conflict()
+    items = {
+        row.id: row
+        for row in all_for(
+            db,
+            ProjectSighting,
+            owner,
+            ProjectSighting.root_id == key,
+            ProjectSighting.id.in_(data.entry_ids),
+        )
+    }
+    if len(items) != len(data.entry_ids):
+        raise conflict()
+    return root, [items[item_id] for item_id in data.entry_ids]
+
+
+def add_candidates(db, owner, key, data, observations):
+    root, items = batch_targets(db, owner, key, data)
+    if len(items) != len(observations):
+        raise conflict()
+    for item, observation in zip(items, observations, strict=True):
+        _validate_observation(item, observation)
+    for item, observation in zip(items, observations, strict=True):
+        projects.create(
+            db,
+            owner,
+            ProjectCreate(confirm=True, name=item.name, follow=False),
+            observation=observation,
+            indexed=True,
+        )
+        log(db, owner, "project_index", "add", item.id)
+    root.touch()
     db.flush()

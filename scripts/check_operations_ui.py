@@ -570,6 +570,10 @@ def isolated_tour(pr, widths, root, app):
     folder = root / "单独投递文件夹"
     folder.mkdir()
     pr.dialog.get_by_placeholder("选择或粘贴本机完整路径").fill(str(folder))
+    scheduled = pr.dialog.get_by_role("checkbox", name=re.compile("持续自动同步"))
+    expect(scheduled).not_to_be_checked()
+    expect(button(pr.dialog, "授权手动同步")).to_be_enabled()
+    scheduled.check()
     expect(button(pr.dialog, "开启日报检查")).to_be_enabled()
     button(pr.dialog, "开启日报检查").click()
     expect(p.get_by_role("switch")).to_have_attribute("aria-checked", "true")

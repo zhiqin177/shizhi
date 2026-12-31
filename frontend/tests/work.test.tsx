@@ -93,6 +93,10 @@ describe("desktop forms", () => {
     });
     vi.stubGlobal("fetch", fn);
     render(<SourceForm initial="grok_folder" projects={[plan]} close={vi.fn()} added={vi.fn()} />);
+    const consent=screen.getByRole("checkbox",{name:/持续自动同步/});
+    expect(consent).not.toBeChecked();
+    expect(screen.getByText("授权手动同步")).toBeDisabled();
+    await user.click(consent);
     expect(screen.getByText("开启日报检查")).toBeDisabled();
     await user.click(screen.getByText("选择文件夹"));
     await waitFor(() =>

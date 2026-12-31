@@ -98,6 +98,8 @@ Use project discovery to grant access to a project folder or a workspace. Shizhi
 backend/.venv/bin/python scripts/launch.py --auto-port
 ```
 
+When you first open an empty personal library, Today asks whether to look for AI apps on your Mac. Choose apps, import a file, or skip setup. The first import runs once. To keep a source up to date, set its own schedule in Settings → Sources. [First steps in Chinese](docs/guide.md#第一次打开个人资料库)
+
 - **Collect.** Choose a file or dedicated folder in Settings → Sources. Protect your system account, backups, local data in `data/` and configuration in `backend/.env`.
 - **Read.** Find reports and research questions with excerpts from the original answers. Missing answers are labeled. Continue from saved items or history. Local reading, search and Skill templates work without a model key.
 - **Ask by voice.** Record up to 20 seconds, review the transcript and decide whether to ask. The desktop supports local speech and optional Qwen transcription and read-aloud. [Voice setup in Chinese](docs/guide.md#电脑语音)

@@ -52,6 +52,7 @@ function WorkPage({ section, child, children, reading }: WorkProps) {
   const [discovery, setDiscovery] = useState(
     !!first?.data?.discovery_enabled && !first?.data?.demonstration,
   );
+  const [firstUse, setFirstUse] = useState(first?.data?.first_use === true);
   const [demo, setMode] = useState<boolean | undefined>(
     first?.data?.demonstration,
   );
@@ -74,8 +75,8 @@ function WorkPage({ section, child, children, reading }: WorkProps) {
     [clear],
   );
   const context = useMemo(
-    () => ({ demo: demo === true, discovery, deny }),
-    [demo, discovery, deny],
+    () => ({ demo: demo === true, discovery, firstUse, deny }),
+    [demo, discovery, firstUse, deny],
   );
   useEffect(() => {
     let alive = true;
@@ -97,6 +98,7 @@ function WorkPage({ section, child, children, reading }: WorkProps) {
         const info = await client.workspace(signal);
         if (!signal.aborted) {
           setMode(info.demonstration);
+          setFirstUse(info.first_use === true);
           setDiscovery(!info.demonstration && !!info.discovery_enabled);
           setError(undefined);
         }

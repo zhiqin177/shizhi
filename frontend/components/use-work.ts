@@ -17,6 +17,7 @@ import { explain, type ReadError } from "@/lib/client";
 export const WorkspaceContext = createContext<{
   demo: boolean;
   discovery?: boolean;
+  firstUse?: boolean;
   deny: (fault: ReadError) => void;
 }>({
   demo: false,

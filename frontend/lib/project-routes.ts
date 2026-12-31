@@ -6,14 +6,17 @@ export function projectAllowed(
 ): boolean {
   if (query.size) return false;
   if (method === "GET")
-    return name === "reading/projects" || name === "reading/project-index";
+    return (
+      name === "reading/projects" ||
+      /^reading\/project-index(?:\/(?:pending|choices))?$/.test(name)
+    );
   if (method === "POST")
     return (
       /^reading\/projects\/[0-9a-f]{32}\/(?:timeline|decision|verify)$/.test(
         name,
       ) ||
       name === "reading/project-index/choose" ||
-      /^reading\/project-index\/[0-9a-f]{32}\/(?:refresh|revoke|schedule|review)$/.test(
+      /^reading\/project-index\/[0-9a-f]{32}\/(?:refresh|revoke|schedule|review|add-candidates)$/.test(
         name,
       ) ||
       /^reading\/project-purpose\/(?:preview|confirm|result|cancel)$/.test(name)

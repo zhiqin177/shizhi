@@ -62,3 +62,30 @@ class Root(Model):
 
 class Index(Model):
     roots: list[Root]
+
+
+class Pending(Model):
+    count: int = Field(ge=0)
+
+
+class Choice(Entry):
+    parent_name: Label
+    batch_block: Literal["handled", "unavailable", "overlap", "weak", "similar"] | None
+
+
+class ChoiceRoot(Root):
+    entries: list[Choice]
+
+
+class Choices(Model):
+    roots: list[ChoiceRoot]
+
+
+class AddCandidates(Decision):
+    entry_ids: list[Identifier] = Field(min_length=1, max_length=128)
+
+    @model_validator(mode="after")
+    def distinct(self) -> Self:
+        if len(set(self.entry_ids)) != len(self.entry_ids):
+            raise ValueError("每个项目只可选择一次")
+        return self

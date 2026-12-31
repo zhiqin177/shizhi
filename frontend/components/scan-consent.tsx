@@ -25,12 +25,8 @@ import {
   ShieldCheck,
 } from "./icons";
 
-const places: { key: ScanLocation; title: string }[] = [
-  { key: "system", title: "所有用户的应用程序" },
-  { key: "personal", title: "我的应用程序" },
-  { key: "commands", title: "常用命令行工具" },
-];
-const defaults: ScanLocation[] = ["system", "personal", "commands"];
+import { places } from "@/lib/first-use";
+const defaults = places.map((place) => place.key);
 
 type Props = {
   version: number;

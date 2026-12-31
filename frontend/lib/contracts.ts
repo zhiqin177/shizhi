@@ -32,6 +32,7 @@ const evidence = z.object({
 export const sessionSchema = z.object({ authenticated: flag });
 export const workspaceSchema = z.object({
   demonstration: flag,
+  first_use: flag.optional(),
   discovery_count: count.max(128).optional(),
   discovery_enabled: flag.optional(),
   discovery_prompt: z.int().positive().optional(),

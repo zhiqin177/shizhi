@@ -115,3 +115,56 @@ def review(request: Request, owner: Owner, key: JobID, data: spec.Review) -> spe
         with protect_credentials(recheck_owner(request, db, owner)):
             service.review(db, owner, key, data, observation)
             return service.listing(db, owner)
+
+
+@router.get("/pending")
+def pending(request: Request, owner: Owner) -> spec.Pending:
+    with snapshot(request.app.state.db) as db:
+        data = service.pending(db, owner)
+    with request.app.state.db() as db:
+        recheck_owner(request, db, owner)
+    return data
+
+
+@router.get("/choices")
+def choices(request: Request, owner: Owner) -> spec.Choices:
+    with snapshot(request.app.state.db) as db:
+        data = service.choices(db, owner)
+    with request.app.state.db() as db:
+        recheck_owner(request, db, owner)
+    return data
+
+
+@router.post("/{key}/add-candidates")
+def add_candidates(request: Request, owner: Owner, key: JobID, data: spec.AddCandidates) -> spec.Index:
+    state = request.app.state
+    with state.project_checks.reserve(owner, key) as cancelled:
+        with snapshot(state.db) as db:
+            config = recheck_owner(request, db, owner)
+            root, items = service.batch_targets(db, owner, key, data)
+            path, identity = root.location, root.identity
+            locations = [item.location for item in items]
+
+        def before_member():
+            # Each next folder requires the same live session and grant.
+            with state.db() as db:
+                recheck_owner(request, db, owner)
+                owned(db, ProjectRoot, owner, key, data.version)
+
+        with protect_credentials(config):
+            observations = project_folder.inspect_members(
+                path,
+                state.config.paths.data,
+                identity,
+                locations,
+                lambda: not cancelled.is_set(),
+                before_member,
+            )
+        with writing(state.db) as db:
+            with protect_credentials(recheck_owner(request, db, owner)):
+                if cancelled.is_set():
+                    raise AppError("project_scan_revoked", "本次核对已取消。", 409)
+                service.add_candidates(db, owner, key, data, observations)
+                result = service.listing(db, owner)
+                recheck_owner(request, db, owner)
+                return result
