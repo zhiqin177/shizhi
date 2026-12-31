@@ -6,8 +6,9 @@
 - 确认后仅收录一次。修复勾选日报时其他来源也被开启自动同步的问题。已有收件计划保持不变。
 - 工作区按最近修改时间列出项目，可批量加入候选。新发现的项目等本人核对。
 - 今日阅读的「全部」只展示资讯，长文可打开阅读全文。研究问答单独查看。
+- 分批日报按实际收到的资讯逐条显示。同一时间的条目按原顺序排列。总览和栏目留在整份日报中，可随时回查，无需重新导入。
 
-First-run setup now supports app selection, manual import and skipping. Imports run once unless you schedule a source. Project discovery sorts by recent changes and keeps new projects pending review. Today separates news previews from research questions.
+First-run setup now supports app selection, manual import and skipping. Imports run once unless you schedule a source. Project discovery sorts by recent changes and keeps new projects pending review. Today separates news previews from research questions. Counted sections now open as individual stories in source order when timestamps match. The original report retains its overview and section headings. No reimport is required.
 
 ## RC12 · 2026-12-28
 

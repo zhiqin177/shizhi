@@ -34,7 +34,7 @@ _RISKS = {
     "lead": "待核实线索，暂不作为结论。",
 }
 _TOKEN = re.compile(r"([0-9]{1,15})\.([0-9]{1,18})\.([0-9]{1,18})\.([a-f0-9]{24})")
-_POSITION = re.compile(r"([0-9]{1,15})\.((?:article|entry):[a-f0-9]{32})")
+_POSITION = re.compile(r"([0-9]{1,15})\.((?:0\.[a-f0-9]{32}\.\d{8}\.)?(?:article|entry):[a-f0-9]{32})")
 
 
 def _not_found():
@@ -54,17 +54,17 @@ def _day_start(d):
     return int(datetime.combine(d, time.min, SHANGHAI).timestamp() * 1000)
 
 
-def _scope_id(owner, data, *, previous=False):
+def _scope_id(owner, data, *, generation=3):
     view = "favorites.v1" if data.favorites_only else "feed.v1"
     if data.daily_only:
-        view += ".daily" if previous else ".daily.press.v2"
+        view += {1: ".daily", 2: ".daily.press.v2", 3: ".daily.sections.v3"}[generation]
     return sha256(
         f"{view}\0{owner}\0{data.section}\0{data.project_id}\0{data.day}\0{data.q}".encode()
     ).hexdigest()[:24]
 
 
 def _public_order(owner, data, meta):
-    return data.daily_only and meta["snapshot"].endswith("." + _scope_id(owner, data))
+    return data.daily_only and not meta["snapshot"].endswith("." + _scope_id(owner, data, generation=1))
 
 
 def _query(db, owner, data, now, *, keys=None):
@@ -93,7 +93,7 @@ def _query(db, owner, data, now, *, keys=None):
         # reinterpret their descending tie-break as an ascending one.
         scopes = {scope}
         if data.daily_only:
-            scopes.add(_scope_id(owner, data, previous=True))
+            scopes.update(_scope_id(owner, data, generation=g) for g in (1, 2))
         if not match or match[4] not in scopes or int(match[1]) > now:
             raise _invalid()
         at, entry_limit, article_limit = map(int, match.groups()[:3])
@@ -103,6 +103,9 @@ def _query(db, owner, data, now, *, keys=None):
         article_limit = _watermark(db, Article, owner)
         snapshot = f"{at}.{entry_limit}.{article_limit}.{scope}"
     if after and after[0] > at:
+        raise _invalid()
+    section_order = data.daily_only and snapshot.endswith("." + scope)
+    if after and after[1].startswith("0.") and not section_order:
         raise _invalid()
     pieces = []
     for model, prefix, watermark in [
@@ -207,10 +210,15 @@ def _query(db, owner, data, now, *, keys=None):
             filters.append(
                 daily_original.matches(owner, data.q, at, direct=direct) if model is Article else direct
             )
+        key = literal(prefix) + model.id
+        # Only the counted sections need a source-order prefix. Other daily
+        # ties and existing v1/v2 cursors retain their previous ID order.
+        sequence = news.public_position(owner, at + 1) if section_order else key
         pieces.append(
             select(
                 model.published_at.label("at"),
-                (literal(prefix) + model.id).label("key"),
+                key.label("key"),
+                sequence.label("sequence"),
                 model.version.label("version"),
                 section.label("section"),
                 title.label("title"),
@@ -223,7 +231,7 @@ def _query(db, owner, data, now, *, keys=None):
 
 def _window(db, src, limit, position=None, *, newer=False, inclusive=False, public_order=False):
     stmt = select(src)
-    at, key = src.c.at, src.c.key
+    at, key = src.c.at, src.c.sequence
     if public_order:
         # Match press.articles for a tied public timestamp. Use the same
         # boundary for lists, the anchor and both directions of navigation.
@@ -385,7 +393,7 @@ def page(db, owner, data, now):
         pivot = _position(
             db, owner, data.model_copy(update={"snapshot": meta["snapshot"]}), now, data.anchor
         )
-        pos = pivot.at, pivot.key
+        pos = pivot.at, pivot.sequence
     window = _window(
         db,
         src,
@@ -403,7 +411,7 @@ def page(db, owner, data, now):
     after = None
     if len(window) > data.limit:
         last = visible[-1]
-        after = f"{meta['snapshot']}:{last.at}.{last.key}"
+        after = f"{meta['snapshot']}:{last.at}.{last.sequence}"
     signals = project_signals(db, owner, items, loaded[0], loaded[-1]) if data.daily_only else {}
     return spec.FeedPage(**meta, items=items, next_cursor=after, project_signals=signals)
 
@@ -423,7 +431,7 @@ def detail(db, owner, data, now):
     if data.anchor and data.anchor != row.key:
         _position(db, owner, data, now, data.anchor)
     loaded = _load(db, owner, [row], originals_at=int(meta["snapshot"].partition(".")[0]))
-    point = (row.at, row.key)
+    point = (row.at, row.sequence)
     public_order = _public_order(owner, data, meta)
     prev = _window(db, src, 1, point, newer=True, public_order=public_order)
     nxt = _window(db, src, 1, point, public_order=public_order)

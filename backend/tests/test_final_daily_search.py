@@ -69,6 +69,15 @@ def test_additional_text_only_from_typed_deliveries(t, kind, tmp_path, monkeypat
     profile = update(t, profile, "collection", enabled=True)
     profile_source = next(s for s in call(t, "sources") if s["id"] == profile["source_id"])
     assert sync(t, profile_source)["added"] == 1
+    # The scheduler is fixed at 09:00, but regular reports use the real
+    # insertion clock. Do not ask a snapshot to see a future private entry.
+    with t.state.db() as db:
+        created = db.scalars(
+            select(Entry.created_at).where(Entry.owner_id == OWNER, Entry.body.contains("私人对照记录"))
+        ).one()
+    if created > t.now:
+        assert not page(t, q="私人对照记录")["items"]
+        t.now = created
 
     scope = dict(daily_only=True)
     result = page(t, **scope)

@@ -121,7 +121,7 @@ def _visible(owner):
     return or_(~seen.exists(), allowed.exists())
 
 
-def public_origin(owner, *, verify=False, include_history=False):
+def _receipt_conditions(owner, *, verify=False, include_history=False):
     """An old current link may point at a projection of the owner's private rewrite."""
     edited = func.json_extract(Entry.edits, "$.body")
     delivery = _delivery(owner, Entry.id, Entry.digest).exists()
@@ -130,6 +130,18 @@ def public_origin(owner, *, verify=False, include_history=False):
         # exist, a matching manual upload cannot substitute for the daily.
         tracked = select(Origin.id).where(Origin.owner_id == owner, Origin.entry_id == Entry.id)
         delivery = or_(delivery, ~tracked.exists())
+    return and_(
+        Article.owner_id == owner,
+        ArticleOrigin.owner_id == owner,
+        Entry.owner_id == owner,
+        ArticleOrigin.current.is_(True),
+        or_(edited.is_(None), edited == Entry.body),
+        delivery,
+        True if include_history else _visible(owner),
+    )
+
+
+def _receipt_value(*, verify=False, sequence=False):
     fields = (
         Entry.published_at,
         ArticleOrigin.created_at,
@@ -141,23 +153,39 @@ def public_origin(owner, *, verify=False, include_history=False):
     )
     raw = cast(Entry.body, LargeBinary)
     if verify:
-        proof = func.daily_support(Entry.owner_id, raw, *fields)
-    else:
-        # COALESCE fetches the large text only when it wasn't checked in this
-        # execution. The anonymous bind is evaluated once per statement run.
-        ticket = bindparam(None, callable_=_read_tickets.__next__)
-        args = (ticket, Entry.id, Entry.owner_id, *fields)
-        proof = func.coalesce(func.daily_read(*args), func.daily_read(*args, raw))
+        return func.daily_support(Entry.owner_id, raw, *fields)
+    # COALESCE fetches the large text only when it wasn't checked in this
+    # execution. The anonymous bind is evaluated once per statement run.
+    ticket = bindparam(None, callable_=_read_tickets.__next__)
+    args = (ticket, Entry.id, Entry.owner_id, *fields)
+    read = func.daily_sequence if sequence else func.daily_read
+    return func.coalesce(read(*args), read(*args, raw))
+
+
+def public_origin(owner, *, verify=False, include_history=False):
     return and_(
-        Article.owner_id == owner,
-        ArticleOrigin.owner_id == owner,
-        Entry.owner_id == owner,
-        ArticleOrigin.current.is_(True),
-        or_(edited.is_(None), edited == Entry.body),
-        delivery,
-        proof,
-        True if include_history else _visible(owner),
+        _receipt_conditions(owner, verify=verify, include_history=include_history),
+        _receipt_value(verify=verify),
     )
+
+
+def public_position(owner, before):
+    """Tie-break only. The active-article check still controls visibility."""
+    latest = (
+        select(_receipt_value(sequence=True))
+        .select_from(ArticleOrigin)
+        .join(Entry, Entry.id == ArticleOrigin.entry_id)
+        .where(
+            ArticleOrigin.article_id == Article.id,
+            ArticleOrigin.created_at < before,
+            _receipt_conditions(owner),
+        )
+        .order_by(ArticleOrigin.created_at.desc(), Entry.id.desc())
+        .limit(1)
+        .correlate(Article)
+        .scalar_subquery()
+    )
+    return func.coalesce(latest, "") + "article:" + Article.id
 
 
 def active_article(owner, *, before=None, include_history=False):

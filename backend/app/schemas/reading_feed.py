@@ -60,6 +60,7 @@ class DailyReport(Model):
     version: Version
     title: str
     position: Annotated[StrictInt, Field(ge=1)]
+    sectioned: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class DailyOriginal(Model):

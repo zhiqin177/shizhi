@@ -96,6 +96,7 @@ def _fragments(body, published, received, wanted=None):
 
 
 def _proofs(report, received, wanted):
+    sectioned = daily.sectioned(report.body)
     for key, state, text, position, url in _fragments(
         report.body, report.published_at, received, wanted
     ):
@@ -106,7 +107,11 @@ def _proofs(report, received, wanted):
                 text=text,
                 url=daily.public_link(url),
                 report=DailyReport(
-                    id=report.id, version=report.version, title=report.title, position=position
+                    id=report.id,
+                    version=report.version,
+                    title=report.title,
+                    position=position,
+                    sectioned=sectioned,
                 ),
             ),
         )

@@ -4,7 +4,12 @@ import { afterEach, expect, it, vi } from "vitest";
 import { Row, Source, sourceTitle } from "@/components/daily-reading/feed";
 import { sourceLabel } from "@/components/read-ui";
 import { scope } from "@/components/source-form";
-import { matchesSection, todayScope, type Story } from "@/lib/reader-data";
+import {
+  feed,
+  matchesSection,
+  todayScope,
+  type Story,
+} from "@/lib/reader-data";
 
 afterEach(cleanup);
 
@@ -83,6 +88,46 @@ function preview(item: Story, compact = true) {
   };
   return <Row compact={compact} item={item} target={target} open={vi.fn()} />;
 }
+
+it("uses only verified report positions for six separate Today headlines", () => {
+  const items = Array.from({ length: 6 }, (_, index) => {
+    const story = article("每日资讯", "虚构日报");
+    story.title = "虚构工具更新第" + (index + 1) + "项";
+    story.id = String(index + 1).repeat(32);
+    story.key = "article:" + story.id;
+    const report = story.daily_original!.report!;
+    report.position = index + 1;
+    report.sectioned = true;
+    return story;
+  });
+  const { items: rows } = feed.parse({
+    schema_version: "reading.feed.v1",
+    snapshot: "fixture",
+    today: "2026-12-31",
+    items,
+    next_cursor: null,
+  });
+  const { container, rerender } = render(
+    <>
+      {rows.map((item) => (
+        <div key={item.id}>{preview(item)}</div>
+      ))}
+    </>,
+  );
+  expect(screen.getAllByRole("article")).toHaveLength(6);
+  expect(
+    Array.from(
+      container.querySelectorAll(".reading-item-number"),
+      (n) => n.textContent,
+    ),
+  ).toEqual(["01", "02", "03", "04", "05", "06"]);
+  expect(container.querySelectorAll(".reading-news-copy")).toHaveLength(6);
+  expect(screen.getAllByRole("button", { name: /阅读全文/ })).toHaveLength(6);
+  for (const item of rows)
+    expect(screen.getByRole("heading", { name: item.title })).toBeVisible();
+  rerender(preview(article("每日资讯", "普通日报")));
+  expect(container.querySelector("[data-report-item]")).toBeNull();
+});
 
 it("limits only the Today presentation and keeps the original, source and warning intact", () => {
   const item = article("每日资讯", "虚构简讯");

@@ -30,7 +30,7 @@ def articles(owner, start, end, options):
         .order_by(
             *preferences.order(options, *news.local_columns(), Article.topic),
             Article.published_at.desc(),
-            Article.id,
+            news.public_position(owner, end),
         )
     )
 

@@ -39,7 +39,7 @@ def _proof(key, title, excerpt, url, channel):
 
 # Enough for one maximum-length delivery even at four characters per item.
 def daily_index(capacity=32_768):
-    """Keep only hashed evidence. Never key a result by row ID or version alone."""
+    """Keep hashes and report order, never source text. Do not trust row IDs alone."""
     cache = OrderedDict()
     lock = Lock()
     weight = 0
@@ -54,7 +54,7 @@ def daily_index(capacity=32_768):
         if isinstance(raw, str):
             raw = raw.encode(encoding)
         if not isinstance(raw, bytes) or not raw or len(raw) > MAX_TEXT * 4:
-            return frozenset()
+            return {}
         identity = (encoding, sha256(owner.encode()).digest(), sha256(raw).digest(), stamp, received)
         with lock:
             proofs = cache.get(identity)
@@ -64,17 +64,18 @@ def daily_index(capacity=32_768):
             try:
                 body = raw.decode(encoding)
             except UnicodeDecodeError:
-                return frozenset()
+                return {}
             if len(body) > MAX_TEXT:
-                return frozenset()
-            proofs = frozenset(
-                _proof(legacy_key(item), item.title, item.excerpt, item.url, item.channel)
-                for parsed in daily.parts(body, stamp, received)
+                return {}
+            ordered = daily.sectioned(body)
+            proofs = {}
+            for position, parsed in enumerate(daily.parts(body, stamp, received), 1):
                 # The old reader kept clock fields inside the excerpt. Its exact
                 # spelling still proves a retained record, never a different time.
-                for item in (parsed, parsed.prior_time)
-                if item is not None
-            )
+                for item in (parsed, parsed.prior_time):
+                    if item is not None:
+                        key = _proof(legacy_key(item), item.title, item.excerpt, item.url, item.channel)
+                        proofs.setdefault(key, position if ordered else 0)
             # Parse without holding the lock. Concurrent readers can finish in
             # either order without mixing deliveries or charging for them twice.
             with lock:
@@ -101,10 +102,12 @@ def daily_checker(capacity=32_768, *, index=None):
     return check
 
 
-def daily_reader(index, encoding):
+def daily_reader(index, encoding, sequence=False):
     """Reuse just the last matching receipt inside one SQLite SELECT on one connection."""
     last = None
     bold = "**".encode(encoding)
+    heading = "##".encode(encoding)
+    count = "条".encode(encoding)
     plain = False
     proofs = None
 
@@ -120,13 +123,24 @@ def daily_reader(index, encoding):
             (raw,) = payload
             # Old projections may have dropped a link label or split a numbered
             # heading from its nested text. Recheck both in the storage encoding.
-            plain = isinstance(raw, bytes) and b"]" not in raw and bold not in raw
-            if not (exact and plain):
+            # A previous reader also admitted section titles and overview
+            # bullets as news. Recheck the retained receipt without reimporting.
+            section = isinstance(raw, bytes) and heading in raw and count in raw
+            plain = not section and (
+                sequence or (exact and isinstance(raw, bytes) and b"]" not in raw and bold not in raw)
+            )
+            if not plain:
                 proofs = index(owner, raw, stamp, received, encoding)
+        if sequence and plain:
+            return ""
         if exact and plain:
             return True
         if proofs is None:
             return None  # COALESCE will fetch the body of this candidate.
-        return _proof(key, title, excerpt, url, channel) in proofs
+        identity = _proof(key, title, excerpt, url, channel)
+        if sequence:
+            position = proofs.get(identity)
+            return f"0.{entry}.{position:08d}." if position else ""
+        return identity in proofs
 
     return read

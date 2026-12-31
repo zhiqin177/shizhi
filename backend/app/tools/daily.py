@@ -526,13 +526,72 @@ def grouped_topics(lines, *, fields=False):
     return topics if fields else ["｜".join(group) for group in topics]
 
 
+_SECTION = re.compile(
+    r"^#{2,4}\s+(?:[一二三四五六七八九十百〇零\d]{1,6}\s*[、.．)）]\s*)?"
+    r"[^｜|:：()（）]{1,48}[（(]\s*(?:共\s*)?\d{1,6}\s*条(?:\s*[,，、；;]\s*[^｜|()（）]{1,32})?\s*[）)]\s*$"
+)
+_OVERVIEW = re.compile(r"^#{2,4}\s+(?:日报|今日|本期)?(?:总览|概览|速览|导读)\s*$")
+_SUMMARY_FIELD = re.compile(r"^[-+*•]\s+([^：:｜|]{1,16})[：:]")
+_DISPATCH = re.compile(r"^(?:本期|今日|本次|今天).{0,20}\d+\s*条.{0,35}(?:分批|分次|先发|先推).{0,12}$")
+
+
+def _section_headers(lines):
+    sections = set()
+    next_line = ""
+    for i in range(len(lines) - 1, -1, -1):
+        line = lines[i].strip().replace("**", "")
+        if not line:
+            continue
+        if _SECTION.fullmatch(line) and ROLE.match(next_line) and re.search(r"[｜|]", next_line):
+            sections.add(i)
+        next_line = START.sub("", line).strip()
+    return sections
+
+
+def sectioned(text):
+    return "##" in text and "条" in text and bool(_section_headers(text.splitlines()))
+
+
+def section_lines(lines):
+    """Drop layout only when the next block proves a counted section has real children."""
+    sections = _section_headers(lines)
+    if not sections:
+        return None
+    # An overview is report metadata only when it is an explicitly labelled
+    # list of fields before the first section. Preserve independent headlines.
+    first = min(sections)
+    result = list(lines)
+    for i in sections:
+        result[i] = ""
+    before = [i for i in range(first) if lines[i].strip()]
+    metadata = False
+    for i in reversed(before):
+        line = lines[i].strip().replace("**", "")
+        if _OVERVIEW.fullmatch(line):
+            if not metadata:
+                break
+            for j in before:
+                if j >= i or _DISPATCH.fullmatch(lines[j].strip()):
+                    result[j] = ""
+            break
+        field = _SUMMARY_FIELD.match(line)
+        if not field or ROLE.match(line[field.start(1) :]) or re.search(r"[｜|]", line):
+            break
+        if re.search(r"覆盖时间|时间窗|统计(时|口径|范围)|收录范围|采集范围|分类统计", field[1]):
+            metadata = True
+    return result
+
+
 def blocks(text):
-    grouped = grouped_topics(text.splitlines())
+    lines = text.splitlines()
+    if "##" in text and "条" in text:
+        lines = section_lines(lines) or lines
+    grouped = grouped_topics(lines)
     if grouped:
         yield from grouped
         return
     block = []
-    for line in text.splitlines():
+    for line in lines:
         line = line.strip().replace("**", "")
         if (
             not line

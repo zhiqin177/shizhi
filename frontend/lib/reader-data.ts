@@ -54,6 +54,7 @@ const report = z.object({
   version: revision,
   title: text,
   position: revision,
+  sectioned: z.boolean().optional(),
 });
 export type DailyReport = z.infer<typeof report>;
 const dailyOriginal = z

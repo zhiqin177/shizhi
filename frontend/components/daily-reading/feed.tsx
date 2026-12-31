@@ -218,6 +218,11 @@ export function Row({
     ? questionHeading(storyTitle(item), target.scope.q)
     : storyTitle(item);
   const original = item.daily_original;
+  const report = original?.report;
+  const number =
+    compact && daily && report?.sectioned
+      ? String(report.position).padStart(2, "0")
+      : undefined;
   const excerpt = readableExcerpt(item.summary, target.scope.q);
   // Use a complete lead paragraph when the following text is a heading.
   // Search results keep the matching context, including later paragraphs.
@@ -233,11 +238,19 @@ export function Row({
       className="reading-row"
       data-daily={daily || undefined}
       data-compact={compact || undefined}
+      data-report-item={number}
       data-project-hint={!!hint || undefined}
     >
       {daily && <DailyChoice item={item} />}
       <button type="button" className="story-open" onClick={() => open(target)}>
-        <h2 title={compact ? title : undefined}>{title}</h2>
+        <h2 title={compact ? title : undefined}>
+          {number && (
+            <span aria-hidden="true" className="reading-item-number">
+              {number}
+            </span>
+          )}
+          {title}
+        </h2>
         {!daily && summary && summary !== title && (
           <p className={research ? "research-answer" : undefined}>
             {research && (
