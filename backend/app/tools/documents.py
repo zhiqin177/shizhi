@@ -81,7 +81,10 @@ _credentials = ContextVar("local_credentials", default=())
 @contextmanager
 def protect_credentials(settings):
     # Match the current local configuration even if a credential uses an unfamiliar format.
-    token = _credentials.set((settings.invite, settings.api_key, getattr(settings, "qwen_key", "")))
+    values = getattr(
+        settings, "secrets", (settings.invite, settings.api_key, getattr(settings, "qwen_key", ""))
+    )
+    token = _credentials.set(tuple(values))
     try:
         yield
     finally:

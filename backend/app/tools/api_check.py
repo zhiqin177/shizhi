@@ -34,7 +34,7 @@ def identifiers(body, cfg, previous_key):
     return list(valid)
 
 
-async def models(cfg, previous_key):
+async def directory(cfg):
     async with asyncio.timeout(min(18, cfg.timeout)):
         url, authority, host = await providers.composer_address(cfg.public.base_url)
         headers = {
@@ -68,7 +68,11 @@ async def models(cfg, previous_key):
                     if len(body) + len(block) > _MAX_BODY:
                         raise providers.ProviderError("no_directory")
                     body.extend(block)
-                return identifiers(body, cfg, previous_key)
+                return body
+
+
+async def models(cfg, previous_key):
+    return identifiers(await directory(cfg), cfg, previous_key)
 
 
 async def verify_text(cfg, token, usage):

@@ -15,6 +15,8 @@ const simple = new Set([
   "settings/voice",
   "settings/voice/qwen",
   "settings/voice/input",
+  "settings/voice/output",
+  "settings/model-hub",
   "reading/companion/input",
   "reading/companion/input/pins",
   "reading/companion/input/projects",
@@ -22,6 +24,9 @@ const simple = new Set([
 ]);
 const posts = new Set([
   "settings/api/check",
+  "settings/source-schedules",
+  "settings/model-hub/catalog",
+  "settings/model-hub/verify",
   "discovery/profiles/preview",
   "discovery/profiles/confirm",
   "discovery/profiles/access/preview",
@@ -46,6 +51,8 @@ const posts = new Set([
   "reading/voice/check",
   "reading/voice/qwen/preview",
   "reading/voice/input",
+  "reading/pins/vision/preview",
+  "reading/pins/vision/confirm",
   "reading/companion/input/file",
   "reading/companion/input/remove",
   "reading/companion/input/preview",
@@ -107,6 +114,8 @@ export function readingAllowed(
     return (
       name === "reading/history" ||
       name === "settings/models" ||
+      name === "settings/model-hub/service" ||
+      name === "settings/model-hub/choices" ||
       name === "settings/voice" ||
       name === "settings/voice/qwen" ||
       name === "settings/voice/input" ||

@@ -13,6 +13,7 @@ from app.repositories.audit import log
 from app.repositories.owned import owned, writing
 from app.schemas import library as contract
 from app.schemas import library_ask as questions
+from app.schemas import source_schedules as schedules
 from app.schemas import topic_recall as discovery_spec
 from app.schemas.collection import PreviewRequest, PreviewTimes
 from app.schemas.contracts import ErrorBody
@@ -30,6 +31,7 @@ from app.services import (
     projects,
     provenance,
     retrieval,
+    source_schedules,
     sources,
     topic_recall,
 )
@@ -127,6 +129,20 @@ def schedule_preview(data: PreviewRequest, request: Request, owner: Owner) -> Pr
         schedule=data.schedule,
         next_runs=collection.upcoming(data.schedule, now, anchor=data.anchor),
     )
+
+
+@router.post("/settings/source-schedules")
+def schedule_group(
+    data: schedules.ScheduleGroup, request: Request, owner: Owner
+) -> schedules.SavedGroup:
+    if request.query_params:
+        raise AppError("invalid_input", "不接受查询参数。", 422)
+    state = request.app.state
+    with writing(state.db) as db:
+        with documents.protect_credentials(project_folder.recheck_owner(request, db, owner)):
+            saved = source_schedules.save(db, owner, data, state.scheduler.clock())
+            project_folder.recheck_owner(request, db, owner)
+    return saved
 
 
 @router.get("/sources")

@@ -9,8 +9,8 @@ from dataclasses import dataclass
 from app.core.errors import AppError, conflict
 from app.repositories import audit, sessions
 from app.schemas import qwen_voice as q
-from app.services import voice
-from app.tools import qwen_voice
+from app.services import voice, voice_hub
+from app.tools import providers, qwen_voice
 from app.tools.documents import private_text, protect_credentials
 
 
@@ -28,11 +28,60 @@ def authorize(config, owner, revision, microphone):
         current = config.read()
         if current.public.revision != revision:
             raise conflict()
-        if not current.qwen_enabled or not current.public.metered_allowed:
-            raise AppError("qwen_off", "请先在权限中配置千问并允许按量调用。", 403)
+        if not current.qwen_enabled:
+            raise AppError(
+                "qwen_off",
+                "请在「设置 → 模型与服务 → API 配置 → 管理原千问语音」配置并启用接口。",
+                403,
+            )
+        if not current.public.metered_allowed:
+            raise AppError("qwen_off", "请在「设置 → 权限管理」中允许按量调用。", 403)
         if microphone is not None:
             voice.require(config, owner, microphone)
         return current
+
+
+def _descriptor(cfg, route):
+    service, model = (route.service, route.model) if route else ("bailian", voice_hub.REALTIME)
+    selected = route.config if route else cfg
+    available = (
+        voice_hub.ready(service, model, "voice_output", selected)
+        if route
+        else bool(cfg.qwen_enabled and cfg.qwen_key and cfg.public.metered_allowed)
+    )
+    target = selected.public.base_url if route and selected.api_key else ""
+    return q.VoiceOutput(
+        service=service if available else "local",
+        model=model if available else "local",
+        target=target if available else "",
+        legacy=route is None,
+        revision=route.revision if route else cfg.public.revision,
+    )
+
+
+def output_status(state, owner):
+    with state.config.lock:
+        cfg = state.config.read()
+        return _descriptor(cfg, voice_hub.selection(state, owner, "voice_output", cfg))
+
+
+def _authorize_turn(state, owner, kind, revision, microphone, output):
+    with state.config.lock:
+        cfg = state.config.read()
+        task = "voice_output" if kind == "speak" else "voice_input"
+        route = voice_hub.selection(state, owner, task, cfg)
+        if output is not None:
+            if kind != "speak" or output.service == "local" or output.revision != revision:
+                raise conflict()
+            if output != _descriptor(cfg, route):
+                raise conflict()
+            if route:
+                return route.config
+        # Do not let old pages or a forged missing selector bypass a newer
+        # local-only setting or send to a different vendor on this machine.
+        if route is not None:
+            raise conflict()
+        return authorize(state.config, owner, revision, microphone)
 
 
 @dataclass(repr=False)
@@ -43,6 +92,7 @@ class Turn:
     value: str
     until: float
     timer: threading.Timer
+    output: q.VoiceOutput | None
     running: bool = False
 
 
@@ -66,8 +116,8 @@ class Turns:
             for id in list(self.pending):
                 self.drop(id)
 
-    def preview(self, config, owner, session, data: q.QwenPreview):
-        current = authorize(config, owner, data.revision, data.microphone)
+    def preview(self, state, owner, session, data: q.QwenPreview):
+        current = _authorize_turn(state, owner, data.kind, data.revision, data.microphone, data.output)
         milliseconds = 0
         if data.kind == "transcribe":
             if not data.microphone or data.text or not data.wav:
@@ -80,6 +130,10 @@ class Turns:
         else:
             if data.wav or data.microphone or not data.text:
                 raise AppError("voice_format", "请仅提供本次朗读的文字。", 422)
+            # A scoped legacy voice credential must not obscure a different
+            # configured API secret that appears in the passage itself.
+            with protect_credentials(state.config.read()):
+                voice.checked_text(data.text)
             with protect_credentials(current):
                 if private_text(data.text):
                     raise AppError("voice_format", "请移除敏感内容，或改用本机朗读。", 422)
@@ -95,7 +149,7 @@ class Turns:
             timer = threading.Timer(90, self.drop, args=(id,))
             timer.daemon = True
             self.pending[id] = Turn(
-                session, offer, data.microphone, value, time.monotonic() + 90, timer
+                session, offer, data.microphone, value, time.monotonic() + 90, timer, data.output
             )
             timer.start()
         return offer
@@ -116,7 +170,9 @@ class Turns:
             t.value = ""
 
         def check():
-            current = authorize(state.config, owner, t.offer.revision, t.microphone)
+            current = _authorize_turn(
+                state, owner, t.offer.kind, t.offer.revision, t.microphone, t.output
+            )
             if sessions.owner_for(state.db, cookie, current.invite) != owner:
                 raise conflict()
             with self.lock:
@@ -124,7 +180,8 @@ class Turns:
                     raise conflict()
             return current
 
-        action = "qwen_" + t.offer.kind
+        selected = t.output is not None and not t.output.legacy
+        action = "voice_output" if selected else "qwen_" + t.offer.kind
 
         def record(status):
             with state.db.begin() as db:
@@ -135,9 +192,18 @@ class Turns:
             current = check()
             record("confirmed")
             started = True
-            result = qwen_voice.run(t.offer.kind, current.qwen_key, value, check)
+            if selected:
+                try:
+                    audio = voice_hub.speak(t.output.service, t.output.model, current, value, check)
+                except providers.ProviderError:
+                    raise AppError(
+                        "voice_model_unavailable", "未收到可用音频，请检查所选模型或改用本机朗读。", 503
+                    ) from None
+                output = q.QwenOutput(kind="speak", id=id, audio=audio)
+            else:
+                result = qwen_voice.run(t.offer.kind, current.qwen_key, value, check)
+                output = decode(t.offer, result, current)
             check()
-            output = decode(t.offer, result, current)
             record("done")
             check()
             return output
@@ -157,18 +223,25 @@ def decode(offer, result, current):
             return q.QwenOutput(
                 kind=offer.kind, id=offer.id, transcript=voice.checked_text(result["text"])
             )
-        if (
-            offer.kind != "speak"
-            or set(result) != {"audio", "text"}
-            or "".join(offer.text.split()) != "".join(result["text"].split())
-            or not isinstance(result["audio"], str)
-            or len(result["audio"]) > 6400000
-        ):
+        if offer.kind != "speak":
             raise qwen_voice.unavailable()
-        try:
-            audio = base64.b64decode(result["audio"], validate=True)
-            if not any(audio) or len(audio) % 2 or base64.b64encode(audio).decode() != result["audio"]:
-                raise ValueError
-        except ValueError:
-            raise qwen_voice.unavailable() from None
-        return q.QwenOutput(kind=offer.kind, id=offer.id, audio=result["audio"])
+        return q.QwenOutput(kind=offer.kind, id=offer.id, audio=realtime_audio(offer.text, result))
+
+
+def realtime_audio(text, result):
+    if (
+        not isinstance(result, dict)
+        or set(result) != {"audio", "text"}
+        or not isinstance(result["text"], str)
+        or "".join(text.split()) != "".join(result["text"].split())
+        or not isinstance(result["audio"], str)
+        or len(result["audio"]) > 6400000
+    ):
+        raise qwen_voice.unavailable()
+    try:
+        audio = base64.b64decode(result["audio"], validate=True)
+        if not any(audio) or len(audio) % 2 or base64.b64encode(audio).decode() != result["audio"]:
+            raise ValueError
+    except ValueError:
+        raise qwen_voice.unavailable() from None
+    return result["audio"]

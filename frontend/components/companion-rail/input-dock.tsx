@@ -13,6 +13,8 @@ import type { useCompanion } from "./use-companion";
 import {
   attachFile,
   canMention,
+  currentOrder,
+  type OrderPermit,
   readInputs,
   prepare,
   releaseFile,
@@ -135,6 +137,7 @@ export function InputDock({ state }: { state: Rail }) {
   const [menu, show] = useState<Menu>();
   const [info, notice] = useState("");
   const [file, setFile] = useState<InputFile>();
+  const [order, setOrder] = useState<OrderPermit>();
   const [skill, setSkill] = useState<InputSkill>();
   const [project, setProject] = useState<InputItem>();
   const [chosen, choose] = useState<{ model: InputModel; revision: string }>();
@@ -216,8 +219,12 @@ export function InputDock({ state }: { state: Rail }) {
   const staged = external && hasMaterials;
   const review = useOffer(draft, model, staged, busy);
   const plan = review.current?.offer;
+  const staleOrder = !!order && !currentOrder(order, draft, plan);
   const canSubmit =
-    state.canSend && !locked && (!extra || (!!draft && !review.current?.error));
+    !staleOrder &&
+    state.canSend &&
+    !locked &&
+    (!extra || (!!draft && !review.current?.error));
   const discard = useRef<string | undefined>(undefined);
   const wasRecording = useRef(false);
   useLayoutEffect(() => {
@@ -241,6 +248,7 @@ export function InputDock({ state }: { state: Rail }) {
     if (file) void releaseFile(file.id).catch(() => {});
     discard.current = undefined;
     setFile(undefined);
+    setOrder(undefined);
     notice("");
   }
   function focus() {
@@ -298,6 +306,7 @@ export function InputDock({ state }: { state: Rail }) {
       if (discard.current) void releaseFile(discard.current).catch(() => {});
       discard.current = attachment.id;
       setFile(attachment);
+      setOrder(undefined);
     } catch (error) {
       if (!action.signal.aborted) {
         const fault = explain(error);
@@ -318,6 +327,7 @@ export function InputDock({ state }: { state: Rail }) {
       close();
       return;
     }
+    setOrder(undefined);
     choose(
       m.provider === "local"
         ? undefined
@@ -332,6 +342,7 @@ export function InputDock({ state }: { state: Rail }) {
       notice("已保存的问题超过 140 字，请到 Skill 库精简后使用。");
       return;
     }
+    setOrder(undefined);
     setSkill(row);
     setProject(undefined);
     if (row.fixed_question && !question.trim()) state.edit(row.fixed_question);
@@ -345,6 +356,7 @@ export function InputDock({ state }: { state: Rail }) {
     else close();
   }
   function selectItem(item: InputItem) {
+    setOrder(undefined);
     if (menu === "pins") state.retarget({ ...item, scope: "selection" });
     if (menu === "projects") setProject(item);
     close();
@@ -360,7 +372,7 @@ export function InputDock({ state }: { state: Rail }) {
     if (!model || !draft) return;
     state.directSend(
       external ? model.label : "本机",
-      (signal) => sendDraft(draft, model, plan, signal),
+      (signal) => sendDraft(draft, model, plan, signal, order),
       () => {
         dropFile();
         setSkill(undefined);
@@ -369,6 +381,7 @@ export function InputDock({ state }: { state: Rail }) {
         review.reset();
       },
       (error) => {
+        setOrder(undefined);
         notice(error.message);
         review.reset();
         if (error.status === 409) catalog.reload();
@@ -392,7 +405,10 @@ export function InputDock({ state }: { state: Rail }) {
               : invalid
                 ? "请使用单行问题，最多 140 字。"
                 : review.current?.error?.message || info;
-  const local = chosen?.model.label ?? "本机检索";
+  const modelTitle =
+    chosen?.model.provider === "api"
+      ? chosen.model.model
+      : (chosen?.model.label ?? "本机检索");
   return (
     <div ref={box} className={s.dock}>
       {state.reviewPin && (
@@ -518,6 +534,27 @@ export function InputDock({ state }: { state: Rail }) {
           </div>
         </details>
       )}
+      {order && !recording && (
+        <div className={s.notice} role="status">
+          {staleOrder
+            ? "提问、节选或设置已变化，请重新核对排序。"
+            : "另发问题和节选给 " +
+              order.title +
+              " · " +
+              order.route.model +
+              "，可能额外计费。"}
+          <button
+            type="button"
+            disabled={!editable}
+            onClick={() => {
+              setOrder(undefined);
+              notice("");
+            }}
+          >
+            移除排序
+          </button>
+        </div>
+      )}
       {remote && !recording && (
         <p className={s.route}>
           <span title={routeName(remote)}>{routeName(remote)}</span> ·
@@ -536,6 +573,21 @@ export function InputDock({ state }: { state: Rail }) {
             choose={selectItem}
             status={catalog.error?.message ?? ""}
             refresh={catalog.reload}
+            attachment={
+              file && !fileInvalid
+                ? {
+                    draft,
+                    preview: plan,
+                    permit: order,
+                    error: review.current?.error?.message,
+                    choose: (p) => {
+                      setOrder(p);
+                      close();
+                    },
+                    models: () => popup("models"),
+                  }
+                : undefined
+            }
             selectModel={selectModel}
             selectSkill={selectSkill}
             upload={() => {
@@ -567,12 +619,24 @@ export function InputDock({ state }: { state: Rail }) {
               />
             )}
             {file && (
-              <Tag
-                kind="file"
-                text={file.filename}
-                disabled={locked}
-                remove={dropFile}
-              />
+              <div className={s.file}>
+                <Tag
+                  kind="file"
+                  text={file.filename}
+                  disabled={locked}
+                  remove={dropFile}
+                />
+                <button
+                  type="button"
+                  aria-expanded={menu === "order"}
+                  aria-label="查看文件节选与额外排序方式"
+                  disabled={!editable || fileInvalid}
+                  onClick={() => popup("order")}
+                >
+                  {order ? "查看排序" : "节选与排序"}
+                  <CaretDown size={12} aria-hidden />
+                </button>
+              </div>
             )}
             {skill && (
               <Tag
@@ -580,6 +644,7 @@ export function InputDock({ state }: { state: Rail }) {
                 text={skill.name}
                 disabled={locked}
                 remove={() => {
+                  setOrder(undefined);
                   setSkill(undefined);
                   setProject(undefined);
                   notice("");
@@ -625,6 +690,7 @@ export function InputDock({ state }: { state: Rail }) {
                     return;
                   }
                 }
+                setOrder(undefined);
                 state.edit(next);
                 notice("");
               }}
@@ -649,7 +715,10 @@ export function InputDock({ state }: { state: Rail }) {
                 type="button"
                 aria-label="清空草稿"
                 title="清空草稿"
-                onClick={state.clear}
+                onClick={() => {
+                  setOrder(undefined);
+                  state.clear();
+                }}
                 disabled={busy}
               >
                 <XIcon aria-hidden size={13} />
@@ -685,14 +754,19 @@ export function InputDock({ state }: { state: Rail }) {
             className={s.choose}
             type="button"
             disabled={!editable}
-            aria-label={"选择提问模型，当前" + local}
+            aria-label={"选择提问模型，当前" + modelTitle}
             aria-controls={menu === "models" ? id : undefined}
             aria-expanded={menu === "models"}
-            title={"本次提问 · " + (chosen?.model.model ?? local)}
+            title={
+              "本次提问 · " +
+              (chosen
+                ? chosen.model.label + " · " + chosen.model.model
+                : modelTitle)
+            }
             onClick={() => popup("models")}
           >
-            <span>{local}</span>
-            <CaretDown weight="bold" size={13} aria-hidden />
+            <span>{modelTitle}</span>
+            <i aria-hidden className={s.down} />
           </button>
           {recording ? (
             <button
@@ -731,7 +805,7 @@ export function InputDock({ state }: { state: Rail }) {
             onClick={send}
             aria-label="发送问题"
             disabled={!canSubmit}
-            title={"发送 · " + local + "（回车）"}
+            title={"发送 · " + modelTitle + "（回车）"}
           >
             <Icon name="send" />
           </button>

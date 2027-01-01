@@ -15,6 +15,7 @@ export function projectAllowed(
       /^reading\/projects\/[0-9a-f]{32}\/(?:timeline|decision|verify)$/.test(
         name,
       ) ||
+      name === "reading/project-index/daily/group" ||
       name === "reading/project-index/choose" ||
       name === "reading/project-index/recognize" ||
       name === "reading/project-index/contents" ||

@@ -518,6 +518,7 @@ function Reader({ start }: { start: string | null }) {
       {target && (
         <main aria-label="文章全文" className="reading-paper" hidden={!!record}>
           <StoryPage
+            desktop={!demo}
             key={target.revision}
             target={target}
             back={back}

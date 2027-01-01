@@ -9,7 +9,7 @@ function fixture(kind,value) {
   const result=exchange({kind,key:"test-only",value},(url,opts)=>{
     assert.equal(url,endpoint);
     assert.equal(opts.headers.Authorization,"Bearer test-only");
-    assert.match(url,/^wss:\/\/cn-beijing\.maas\.qianwenaiapi\.com\/api-ws\/v1\/realtime\?model=qwen-audio-3\.1-realtime-plus$/);
+    assert.match(url,/^wss:\/\/dashscope\.aliyuncs\.com\/api-ws\/v1\/realtime\?model=qwen-audio-3\.1-realtime-plus$/);
     return ws;
   });
   const emit=(type,data={})=>ws.onmessage({data:JSON.stringify({type,...data})});
@@ -51,3 +51,38 @@ for(const scenario of ["ok","different","other response","no end","failed","bad 
     else await assert.rejects(result,/voice turn unavailable/);
   });
 }
+
+test("the Beijing Model Studio entry is fixed before sending any credentials",()=>{
+  assert.equal(endpoint,"wss://dashscope.aliyuncs.com/api-ws/v1/realtime?model=qwen-audio-3.1-realtime-plus");
+});
+
+test("a missing session acknowledgement cannot release any input", async()=>{
+  const sent=[];
+  const ws={send(raw){sent.push(JSON.parse(raw).type)},close(){}};
+  const result=exchange({kind:"speak",key:"fixture",value:"仅供测试。"},()=>ws);
+  ws.onopen();
+  ws.onmessage({data:JSON.stringify({type:"session.updated"})});
+  ws.onerror();
+  await assert.rejects(result,/voice turn unavailable/);
+  assert.deepEqual(sent,["session.update"]);
+});
+
+test("a second commit cannot replace the approved recording",async()=>{
+  const {result,emit}=fixture("transcribe","AQI=");
+  emit("input_audio_buffer.committed",{item_id:"first"});
+  emit("input_audio_buffer.committed",{item_id:"other"});
+  emit("conversation.item.input_audio_transcription.completed",{item_id:"other",transcript:"其他录音"});
+  await assert.rejects(result,/voice turn unavailable/);
+});
+
+test("reject audio and captions from different output items in the same response",async()=>{
+  const value="仅供测试。";
+  const {result,emit}=fixture("speak",value);
+  const tags={response_id:"r",item_id:"audio",output_index:0,content_index:0};
+  emit("response.created",{response:{id:"r"}});
+  emit("response.audio.delta",{...tags,delta:"AQI="});
+  emit("response.audio.done",tags);
+  emit("response.audio_transcript.done",{...tags,item_id:"other",transcript:value});
+  emit("response.done",{response:{id:"r",status:"completed"}});
+  await assert.rejects(result,/voice turn unavailable/);
+});

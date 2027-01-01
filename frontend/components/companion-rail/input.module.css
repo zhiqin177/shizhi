@@ -119,6 +119,13 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.dock .choose .down {
+  width: 14px;
+  height: 14px;
+  background: currentColor;
+  mask: url("./art/dock/down.svg") center / contain no-repeat;
+  flex: none;
+}
 .dock .choose svg,
 .dock .tag svg,
 .dock .menu svg {
@@ -140,14 +147,14 @@
   width: 21px;
 }
 .dock .controls > button:first-child span {
-  mask-image: url("./art/plus.svg");
-  height: 23px;
-  width: 23px;
+  mask-image: url("./art/dock/plus.svg");
+  height: 22px;
+  width: 22px;
 }
 .dock .controls .send > span {
-  mask-image: url("./art/send.svg");
-  height: 20px;
-  width: 20px;
+  mask-image: url("./art/dock/send.svg");
+  height: 21px;
+  width: 21px;
 }
 .dock .controls .send,
 .dock .controls .stop {
@@ -170,7 +177,7 @@
   border-radius: 3px;
 }
 .dock .controls .send:disabled {
-  opacity: 0.43;
+  opacity: 0.44;
 }
 .dock .controls button[aria-expanded="true"],
 .dock .field button:enabled:hover,
@@ -278,11 +285,11 @@
   z-index: 3;
 }
 .dock .menu[data-menu="models"] {
-  width: min(268px, 100%);
+  width: min(325px, 100%);
   left: auto;
 }
 .dock .menu[data-menu="add"] {
-  width: min(211px, 100%);
+  width: min(325px, 100%);
   right: auto;
 }
 .dock .menu header {
@@ -324,7 +331,45 @@
 .dock .menu > button svg {
   color: var(--accent);
 }
-.dock .menu[data-menu="add"] > button:last-child,
+.dock .menu[data-menu="add"] > button {
+  min-height: 44px;
+  gap: 14px;
+  padding-inline: 11px 16px;
+}
+.dock .menu[data-menu="add"] > button i,
+.dock .menu header .closeMenu {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  background: currentColor;
+  color: var(--accent);
+  mask: var(--dock-art) center / contain no-repeat;
+}
+.dock .menu header .closeMenu {
+  --dock-art: url("../settings/art/x.svg");
+  color: var(--caption);
+}
+.addFile {
+  --dock-art: url("./art/dock/file.svg");
+}
+.addQuote {
+  --dock-art: url("./art/dock/quote.svg");
+}
+.addSkill {
+  --dock-art: url("./art/dock/skill.svg");
+}
+.dock .menu[data-menu="add"] > button .addImage {
+  --dock-art: url("../settings/art/spark.svg");
+  width: 20px;
+  height: 20px;
+  margin-inline-end: -2px;
+}
+.dock .menu[data-menu="add"] > button .nextOption {
+  --dock-art: url("../project-start/art/next.svg");
+  width: 15px;
+  height: 15px;
+  color: var(--caption);
+}
 .dock .menu > a {
   border-top: 1px solid var(--border);
   border-radius: 0 0 8px 8px;
@@ -452,4 +497,75 @@
   .dock .field button {
     transition: none;
   }
+}
+
+.dock .file {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 4px;
+  background: var(--control);
+  border-radius: 8px;
+}
+.dock .file .tag {
+  flex: 1;
+}
+.dock .file > button {
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--accent);
+  border-radius: 7px;
+  min-height: 30px;
+  padding: 0 6px;
+  gap: 3px;
+}
+.dock .menu[data-menu="vision"] {
+  max-height: min(368px, calc(100cqh - 118px - 100%));
+}
+.dock .menu[data-menu="order"] {
+  max-height: min(410px, calc(100cqh - 156px - 100%));
+}
+.attachment {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.attachment ol {
+  max-height: 118px;
+  overflow: auto;
+  padding: 7px 10px 7px 25px;
+  list-style: decimal;
+  margin: 0;
+  border-radius: 8px;
+  background: var(--control);
+  overscroll-behavior: contain;
+}
+.attachment li + li {
+  margin-top: 5px;
+}
+.attachment label {
+  display: grid;
+  gap: 5px;
+  font-weight: 500;
+}
+.attachment select {
+  background: var(--control);
+  min-width: 0;
+  width: 100%;
+  padding: 8px;
+  border-radius: 7px;
+  font: inherit;
+  color: var(--heading);
+}
+.dock .menu button.attachChoice {
+  background: var(--action);
+  color: white;
+  justify-content: center;
+}
+.dock .menu button.attachChoice:enabled:hover {
+  background: #236552;
+  color: white;
 }

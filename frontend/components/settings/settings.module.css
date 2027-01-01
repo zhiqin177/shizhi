@@ -817,8 +817,31 @@ a.link:hover {
 .rank button:enabled:hover {
   background: var(--tile);
 }
+.group[data-panel="sources"] .heading .trigger[data-tone="plus"] {
+  border: 1px solid var(--rule);
+  background: var(--window);
+  justify-content: center;
+  min-width: 118px;
+  padding-inline: 15px;
+}
+.group[data-panel="sources"] .heading .trigger[data-tone="plus"]:hover {
+  background: var(--tile);
+}
 .group[data-panel="sources"] .trigger[data-tone="soft"] {
   min-width: 132px;
+  width: clamp(132px, 15vw, 204px);
+}
+@media (max-width: 760px) {
+  .group[data-panel="sources"] .row > .actions:has([data-tone="soft"]) {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .group[data-panel="sources"] .trigger[data-tone="soft"] {
+    width: min(58%, 204px);
+  }
+  .group[data-panel="sources"] .heading .trigger[data-tone="plus"] {
+    min-width: 90px;
+  }
 }
 .group[data-panel="preferences"] .pending {
   min-height: 78px;

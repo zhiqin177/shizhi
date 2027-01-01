@@ -91,3 +91,17 @@ def schedule(db, owner, key, data: spec.Schedule, now: int) -> spec.Status:
     project_index.schedule(db, root, data.at is not None, now, daily_at=data.at)
     db.flush()
     return listing(db, owner)
+
+
+def schedule_group(db, owner, data: spec.WorkspaceSchedules, now: int):
+    changed = []
+    for item in data.items:
+        root = owned(db, ProjectRoot, owner, item.id, item.version)
+        automatic = item.at is not None
+        daily_at = None if item.at == "interval" else item.at
+        if (root.automatic, root.daily_at) == (automatic, daily_at):
+            continue
+        project_index.schedule(db, root, automatic, now, daily_at=daily_at)
+        changed.append(root.id)
+    db.flush()
+    return listing(db, owner), changed

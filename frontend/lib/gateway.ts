@@ -68,7 +68,12 @@ export function allowed(path: string, method: string, search: URLSearchParams) {
   return true;
 }
 
-type Destination = { base?: string; port?: string; demo: boolean; development?: boolean };
+type Destination = {
+  base?: string;
+  port?: string;
+  demo: boolean;
+  development?: boolean;
+};
 
 // Preserve the verified browser authority, rather than constructing a trusted origin
 // from an untrusted forwarding header. The upstream socket is always IPv4 loopback.
@@ -94,9 +99,17 @@ export async function gateway(
   const name = pathname.slice(API.length).replace(/^(desk|journal)\//, "");
   if (
     (destination.demo || destination.development) &&
-    (/^reading\/project-(index|purpose)(?:\/|$)/.test(name) ||
-      /^(?:settings\/api\/check$|reading\/companion\/input(?:\/|$)|(?:settings|reading)\/voice\/input$)/.test(name) ||
-      /^(?:discovery\/locations|settings\/(?:voice(?:\/qwen)?|metered)|reading\/voice\/(?:check|transcribe|qwen\/[^/]+)|home\/organizer\/.*|reading\/companion\/model\/.*|settings\/skills\/(?:receivers(?:\/draft)?|[0-9a-f]{32}\/delivery-draft)|skill-tasks(?:\/.*)?|settings\/skills\/builtin\/(?:recall|preview))$/.test(name))
+    (name === "settings/source-schedules" ||
+      name === "settings/voice/output" ||
+      name.startsWith("settings/model-hub/") ||
+      name.startsWith("reading/pins/vision/") ||
+      /^reading\/project-(index|purpose)(?:\/|$)/.test(name) ||
+      /^(?:settings\/api\/check$|reading\/companion\/input(?:\/|$)|(?:settings|reading)\/voice\/input$)/.test(
+        name,
+      ) ||
+      /^(?:discovery\/locations|settings\/(?:voice(?:\/qwen)?|metered)|reading\/voice\/(?:check|transcribe|qwen\/[^/]+)|home\/organizer\/.*|reading\/companion\/model\/.*|settings\/skills\/(?:receivers(?:\/draft)?|[0-9a-f]{32}\/delivery-draft)|skill-tasks(?:\/.*)?|settings\/skills\/builtin\/(?:recall|preview))$/.test(
+        name,
+      ))
   ) {
     return errorResponse(403, "restricted_mode", "请在本机正式版中操作。");
   }
@@ -194,7 +207,7 @@ export async function gateway(
         path: API + name + search,
         method: req.method,
         headers,
-        signal: AbortSignal.timeout(deadline(name,req.method)),
+        signal: AbortSignal.timeout(deadline(name, req.method)),
         agent: false,
       },
       (res) => {

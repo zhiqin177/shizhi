@@ -259,6 +259,20 @@ def daily(request: Request, owner: Owner) -> daily_spec.Status:
     return result
 
 
+@router.post("/daily/group")
+def set_daily_group(
+    request: Request, owner: Owner, data: daily_spec.WorkspaceSchedules
+) -> daily_spec.Status:
+    state = request.app.state
+    with writing(state.db) as db:
+        recheck_owner(request, db, owner)
+        result, changed = project_daily.schedule_group(db, owner, data, state.scheduler.clock())
+        recheck_owner(request, db, owner)
+    for key in changed:
+        state.project_checks.cancel(owner, key)
+    return result
+
+
 @router.post("/{key}/daily")
 def set_daily(
     request: Request, owner: Owner, key: JobID, data: daily_spec.Schedule

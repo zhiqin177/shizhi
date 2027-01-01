@@ -25,7 +25,7 @@ from app.schemas.contracts import (
     Summary,
     Usage,
 )
-from app.services import model_choices
+from app.services import model_choices, model_hub
 from app.services.permissions import (
     HIDDEN,
     METERED,
@@ -163,8 +163,10 @@ class Agent:
 
     def _preview(self, owner, data, materials, skipped, *, account=None) -> JobView:
         cfg = self.config.read()
+        if data.preference_version is not None:
+            cfg = model_hub.task_config(self, owner, "text", cfg)
         settings = cfg.public
-        if secret_in(data.label, cfg.api_key, cfg.invite):
+        if secret_in(data.label, *cfg.secrets):
             raise AppError("unsafe_label", "请勿在标签中填写凭据。", 422)
         model, target = "", "仅本机"
         external = data.provider != Provider.LOCAL and bool(materials)
@@ -238,7 +240,10 @@ class Agent:
         view = self.display(row)
         if view.state != State.WAITING or view.revision != consent.revision or view.error:
             raise conflict()
-        settings = self.config.read().public
+        cfg = self.config.read()
+        if row.config_revision.startswith("p:"):
+            cfg = model_hub.task_config(self, owner, "text", cfg)
+        settings = cfg.public
         if not self._is_current(owner, settings, view, row.config_revision):
             raise conflict()
         try:
@@ -276,6 +281,8 @@ class Agent:
             cfg = None
             try:
                 cfg = self.config.read()
+                if revision.startswith("p:"):
+                    cfg = model_hub.task_config(self, owner, "text", cfg)
 
                 def guard():
                     require_current(self.config, cfg.public.revision, view.created_at)
@@ -290,7 +297,7 @@ class Agent:
                 if revision.startswith("p:"):
                     guard()
                 view.usage = Usage.model_validate(reply.usage.model_dump())
-                result, omissions = parse_reply(reply.text, view, (cfg.api_key, cfg.invite))
+                result, omissions = parse_reply(reply.text, view, cfg.secrets)
                 view.summary = result
                 view.usage.structure = "omissions" if omissions else "valid"
                 view.state = State.DONE
@@ -308,11 +315,7 @@ class Agent:
                 view.error = Fault(code=error, message=ERRORS[error])
                 if error == "invalid_response":
                     view.usage.structure = "invalid"
-            if (
-                cfg
-                and view.usage.request_id
-                and secret_in(view.usage.request_id, cfg.api_key, cfg.invite)
-            ):
+            if cfg and view.usage.request_id and secret_in(view.usage.request_id, *cfg.secrets):
                 view.usage.request_id = None
             view.usage.elapsed_ms = round((time.monotonic() - started) * 1000)
             jobs.transition(self.db, owner, view.id, State.RUNNING, view, "finish")

@@ -34,13 +34,57 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def required_assets():
+    """Keep the original 24 on-screen symbol checks separate from menu masks."""
+    art = FRONT / "components"
+    originals = {digest(ART / f"{name}.svg"): name for name in dimensions()}
+    if len(originals) != EXPECTED:
+        raise ValueError("图标文件重复")
+    sizes = {"file": 18, "quote": 18, "skill": 18, "plus": 22, "send": 21, "down": 14}
+    dock = ART / "dock"
+    if {f.stem for f in dock.glob("*.svg")} != set(sizes):
+        raise ValueError("输入栏图标清单不一致")
+    for name, side in sizes.items():
+        path = dock / f"{name}.svg"
+        svg = ElementTree.parse(path).getroot()
+        if (
+            path.is_symlink()
+            or svg.tag != "{http://www.w3.org/2000/svg}svg"
+            or [svg.get(k) for k in ("width", "height")] != [str(side)] * 2
+        ):
+            raise ValueError("输入栏图标尺寸或位置有误")
+        originals[digest(path)] = f"dock/{name}"
+    if len(originals) != EXPECTED + len(sizes):
+        raise ValueError("输入栏图标重复")
+    shared = [
+        art / "project-start/art/next.svg",
+        art / "settings/art/x.svg",
+        art / "settings/art/spark.svg",
+        *(art / "reading-access-art").glob("*.svg"),
+    ]
+    for path in shared:
+        if path.is_symlink():
+            raise ValueError("共享图标不能是链接")
+        originals.setdefault(digest(path), str(path.relative_to(art)))
+    # Two identical shared assets are deduplicated by the bundler.
+    if len(shared) != 16 or len(originals) != 44:
+        raise ValueError("请核对共享图标及合并后的资源清单")
+    return originals
+
+
+def check_bundle(bundle):
+    expected = required_assets()
+    built = list((bundle / "assets").glob("*.svg"))
+    if len(built) != len(expected) or {digest(file) for file in built} != set(expected):
+        raise ValueError("伴读构建有图标缺失、重复或与设计源文件不一致")
+    return len(expected)
+
+
 def audit(frontend=FRONT):
     sys.path.insert(0, str(FRONT.parent / "scripts"))
     import local_runtime
 
-    source = {digest(ART / f"{name}.svg"): name for name in dimensions()}
-    if len(source) != EXPECTED:
-        raise ValueError("图标文件重复")
+    source = required_assets()
     build = frontend / ".next"
     base = build / "standalone"
     static = base / ".next/static"
@@ -70,6 +114,8 @@ def audit(frontend=FRONT):
         "host_build": "passed",
         "manifest_validation": local_runtime.complete(frontend),
         "original_files": EXPECTED,
+        "dock_files": 6,
+        "all_distinct_assets": len(source),
         "exact_svg": len(standalone),
         "css_named_assets": len(linked),
         "runtime_index_svg": len(listed),

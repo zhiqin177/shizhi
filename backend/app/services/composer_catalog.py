@@ -8,7 +8,15 @@ from app.models.skill_drafts import SkillDraft
 from app.repositories.owned import owned
 from app.schemas import composer as spec
 from app.schemas.contracts import Provider
-from app.services import companion_model, model_choices, reading, skill_drafts, skill_tasks
+from app.services import (
+    companion_model,
+    hub_store,
+    model_choices,
+    model_hub,
+    reading,
+    skill_drafts,
+    skill_tasks,
+)
 from app.services.permissions import METERED
 from app.tools.documents import private_text
 
@@ -16,6 +24,11 @@ _LABELS = {"chatgpt": "ChatGPT", "deepseek": "DeepSeek", "api": "自选 API"}
 
 
 def models(state, db, owner, cfg):
+    chat = model_hub.resolve(state, owner, "chat", cfg, db=db)
+    labels = _LABELS.copy()
+    if chat and hub_store.is_service(chat.service):
+        labels["api"] = hub_store.service_name(cfg, chat.service)
+        cfg = chat.config
     choices = [
         spec.ComposerModel(
             provider=Provider.LOCAL,
@@ -32,6 +45,9 @@ def models(state, db, owner, cfg):
             continue
         provider = Provider(item.key)
         try:
+            # A revoked hub preference must not silently become an older API.
+            if provider == Provider.API and chat and chat.service == "local" and chat.model != "api":
+                raise AppError("model_not_ready", "请在对话问答中选择可用的接口。", 409)
             route = companion_model.checked_route(state, cfg, provider, item)
             target = route["target"]
             reason = ""
@@ -41,7 +57,7 @@ def models(state, db, owner, cfg):
         choices.append(
             spec.ComposerModel(
                 provider=provider,
-                label=_LABELS[item.key],
+                label=labels[item.key],
                 model=item.model if not private_text(item.model) else "",
                 target=target,
                 ready=bool(target),
@@ -52,7 +68,7 @@ def models(state, db, owner, cfg):
     revision = companion_model._digest(
         "composer.targets.v1",
         cfg.public.revision,
-        model_choices.choice_stamp(db, owner, "text"),
+        model_choices.choice_stamp(db, owner, "text", "chat", "retrieval", "rerank"),
         [o.model_dump() for o in choices],
     )
     return revision, choices

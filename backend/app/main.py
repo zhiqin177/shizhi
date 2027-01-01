@@ -18,6 +18,7 @@ from app.api.home import router as home_router
 from app.api.insights import router as insights_router
 from app.api.library import router as library_router
 from app.api.model_choices import router as model_choices_router
+from app.api.model_hub import router as model_hub_router
 from app.api.phone_scope import router as phone_scope_router
 from app.api.project_index import router as project_index_router
 from app.api.project_purpose import router as project_purpose_router
@@ -99,17 +100,25 @@ class LocalOnly(BaseHTTPMiddleware):
                 return error(415, "json_only", "仅支持 JSON 请求。")
             # Require a bounded body; reject unbounded streaming requests to local settings.
             cap = 8192
+            if request.method == "PUT" and request.url.path == "/api/v1/settings/model-hub/service":
+                cap = 16_384
             if request.method == "POST" and request.url.path in (
                 "/api/v1/reading/voice/transcribe",
                 "/api/v1/reading/voice/input",
                 "/api/v1/reading/voice/qwen/preview",
             ):
                 cap = 854000
-            elif request.method == "POST" and request.url.path in {
+            elif request.method == "POST" and request.url.path in (
+                "/api/v1/reading/pins/vision/preview",
+                "/api/v1/reading/pins/vision/confirm",
+            ):
+                cap = 3 * 1024 * 1024
+            elif request.method == "POST" and request.url.path in (
                 "/api/v1/discovery/connect",
                 "/api/v1/collection/preview",
-            }:
-                # The preview, like the schedule editor, accepts up to 1,440 times.
+                "/api/v1/settings/source-schedules",
+            ):
+                # Explicit discovery paths, collection previews or versioned schedule decisions.
                 cap = 65_536
             elif request.method == "PUT" and re.fullmatch(
                 r"/api/v1/discovery/profiles/[0-9a-f]{32}/schedule", request.url.path
@@ -221,6 +230,7 @@ def create_app(
             state.mac_speech = MacSpeech()
             state.qwen_turns = Turns()
             state.voice_input_lock = threading.Lock()
+            state.hub_tickets = {}
             state.composer_upload = threading.BoundedSemaphore(2)
             state.composer_files = Attachments()
             # Explicit, isolated development instances only. No client may enable dispatch.
@@ -316,6 +326,7 @@ def create_app(
     instance.include_router(skill_drafts_router)
     instance.include_router(skill_router)
     instance.include_router(model_choices_router)
+    instance.include_router(model_hub_router)
     instance.include_router(figure_text_router)
     instance.include_router(skill_receiving_router)
     instance.include_router(phone_scope_router)

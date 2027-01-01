@@ -4,7 +4,7 @@ import os
 import re
 import secrets
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from threading import RLock
 from urllib.parse import urlsplit
@@ -102,6 +102,14 @@ class PrivateSettings:
     max_tokens: int
     qwen_key: str = ""
     qwen_enabled: bool = False
+    # The public settings object is serialized for legacy clients. These additional
+    # credentials must stay on the private object, including during scoped dispatch.
+    hub_env: dict[str, str] = field(default_factory=dict, repr=False)
+
+    @property
+    def secrets(self) -> tuple[str, ...]:
+        keys = (v for k, v in self.hub_env.items() if k.endswith("_KEY"))
+        return (self.invite, self.api_key, self.qwen_key, *keys)
 
 
 class Config:
@@ -166,15 +174,22 @@ class Config:
                 endpoint = ""
 
             qwen_key = env.get("SHIZHI_QWEN_API_KEY", "")
+            hub = {
+                k: v
+                for k, v in env.items()
+                if k.startswith("SHIZHI_HUB_") or k == "SHIZHI_BILLING_GENERATION"
+            }
+            protected = tuple(v for k, v in hub.items() if k.endswith("_KEY"))
 
             def safe_model(value):
                 return (
                     value
-                    if ALLOWED_MODEL.fullmatch(value) and not secret_in(value, key, invite, qwen_key)
+                    if ALLOWED_MODEL.fullmatch(value)
+                    and not secret_in(value, key, invite, qwen_key, *protected)
                     else ""
                 )
 
-            if secret_in(endpoint, key, invite, qwen_key):
+            if secret_in(endpoint, key, invite, qwen_key, *protected):
                 endpoint = ""
             model = safe_model(model)
             dsh = env.get("SHIZHI_DEEPSEEK_MODEL") or DEFAULT_DSH_MODEL
@@ -221,6 +236,7 @@ class Config:
                 positive_int(env.get("SHIZHI_MAX_OUTPUT_TOKENS"), 1800, 256, 4096),
                 qwen_key,
                 bool(qwen_key and env.get("SHIZHI_QWEN_ENABLED") == "true"),
+                hub,
             )
 
     def set_qwen(self, revision: str, enabled: bool, key: str, clear: bool):
@@ -276,6 +292,22 @@ class Config:
                     MODEL_API_KEY=key,
                     MODEL_ENABLED=str(payload.enabled).lower(),
                 )
+            # Older clients can still replace, clear, or switch off the
+            # pre-registry connection. Invalidate only its exact mirror, in
+            # the same atomic file replacement. Other accounts are unrelated.
+            for entry_key, old_key in current.hub_env.items():
+                if not (current.api_key and entry_key.endswith("_KEY") and old_key == current.api_key):
+                    continue
+                prefix = entry_key.removesuffix("KEY")
+                if current.hub_env.get(prefix + "URL") != current.public.base_url:
+                    continue
+                if (changes["MODEL_API_KEY"], changes["MODEL_BASE_URL"]) != (
+                    old_key,
+                    current.public.base_url,
+                ):
+                    changes.update({k: "" for k in current.hub_env if k.startswith(prefix)})
+                elif changes["MODEL_ENABLED"] == "false":
+                    changes[prefix + "ENABLED"] = "false"
             changes["SHIZHI_API_GENERATION"] = secrets.token_hex(16)
             changes["SHIZHI_CONFIG_VERSION"] = secrets.token_hex(12)
             self._replace(changes)
@@ -290,9 +322,10 @@ def api_credentials(current: PrivateSettings, payload: SaveAPI) -> tuple[str, st
         key = current.api_key
     if not key:
         raise AppError("key_required", "首次设置或更换地址时请重新输入密钥。", 422)
+    if key in current.secrets[3:] and (key != current.api_key or url != current.public.base_url):
+        raise AppError("secret_in_metadata", "请使用当前接口自己的密钥。", 422)
     if key in (current.invite, current.qwen_key) or any(
-        secret_in(field, key, current.api_key, current.invite, current.qwen_key)
-        for field in (url, payload.model)
+        secret_in(field, key, *current.secrets) for field in (url, payload.model)
     ):
         raise AppError("secret_in_metadata", "密钥只能放在专用输入框。", 422)
     return url, key
@@ -303,6 +336,7 @@ def require_qwen_key(current: PrivateSettings, key: str):
         not re.fullmatch(r"[0-9A-Za-z._-]{8,512}", key)
         or current.invite in key
         or key == current.api_key
+        or key in current.secrets[3:]
         or key in current.public.base_url
         or key in current.public.model
     ):

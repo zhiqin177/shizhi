@@ -52,7 +52,7 @@ An installed app needs a readable history in a supported format. The Codex and G
 
 1. **Discover apps.** Choose where Shizhi can look for installed tools. Discovery reads app information. Select a source before Shizhi can read its history.
 2. **Import once.** The date step defaults to the last seven days. Choose 30 days, all available records or a custom range, then click 确认收录一次.
-3. **Set a schedule if you want one.** Each source has its own frequency under Settings → Sources. A one-time import leaves scheduling off for new sources.
+3. **Set a schedule if you want one.** In Settings → Sources, set a shared schedule for each type of content. Open 来源明细 to see how each app synced. A one-time import leaves scheduling off for new sources.
 
 Find questions in Today → Research Q&A (研究问答) or in the library. The main news tab is reserved for daily stories. Project tracking requires a separate selection.
 
@@ -84,9 +84,9 @@ Choose 允许扫描 on first launch, or open 设置 → 资料来源 → 添加�
 | --- | --- |
 | Find the original answer | [Library](docs/guide.md#连续阅读与查证) · Filter by keyword and check quotes against their sources. |
 | Follow a development project | [Projects](docs/guide.md#项目核对) · Verify the project folder and review progress, next steps and dates separately. |
-| Ask about a file or use a Skill | [Models and services](docs/guide.md#模型与服务) · Choose local search or configure a provider and voice input. |
+| Ask about a file or use a Skill | [Models and services](docs/guide.md#模型与服务) · Search locally or enter an OpenAI-compatible base URL and API key, then choose a model for each task. |
 | Read on another device | [Phone access](docs/guide.md#手机授权) · Pair a device, approve specific content and withdraw individual items. |
 
-**Your library stays on your Mac.** If you select a remote model, sending a question submits the question and listed materials to that service. Connection tests, cloud transcription and read-aloud may also incur charges. [Permissions and costs](docs/guide.md#权限页能改什么)
+**Your library stays on your Mac.** If you select a remote model, sending a question submits the question and listed materials to that service. Model checks, remote retrieval, reranking, transcription and read-aloud may incur charges. [Permissions and costs](docs/guide.md#权限页能改什么)
 
 [Development checks](docs/guide.md#开发验证) · [Changelog](CHANGELOG.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [MIT license](LICENSE)

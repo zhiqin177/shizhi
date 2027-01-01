@@ -1,23 +1,36 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
 import { read, settings } from "@/lib/operations";
-import { readSummary } from "@/lib/settings-models";
-import { shortModel } from "@/lib/settings-connection";
+import { readHub, taskFor, type ModelHub, type Purpose } from "@/lib/model-hub";
 import { readQwen } from "@/lib/qwen-voice";
 import { inputChange, readInput } from "@/lib/voice-input";
 import { speeds, readSpeed, saveSpeed } from "@/lib/readout-speed";
 import { useRead } from "../use-work";
 import { Group, Pending, Pop, Row } from "./controls";
-import { ApiDialog } from "./api-dialog";
 import { ConfigureModels } from "./input-model";
+import { titleFor } from "./model-labels";
+import { Modal } from "../dialog";
 import s from "./settings.module.css";
 import v from "./services.module.css";
 
 export type ConfigDialog = "api" | "model" | "qwen";
+
+function notifyModels() {
+  window.dispatchEvent(new Event(inputChange));
+  window.dispatchEvent(new Event("shizhi:models-updated"));
+  try {
+    const bus = new BroadcastChannel("shizhi.voice.permission.v1");
+    bus.postMessage("invalidate");
+    bus.close();
+  } catch {
+    // Capability and revision checks at dispatch remain authoritative.
+  }
+}
+
 export function useServices() {
   const cfg = useRead("settings:api", (s) => read("settings", settings, s));
-  const models = useRead("settings:models:summary", readSummary);
+  const models = useRead("settings:model-hub", readHub);
   const qwen = useRead("settings:qwen", readQwen);
   const input = useRead("settings:voice-input", readInput);
   const [show, open] = useState<ConfigDialog>();
@@ -28,44 +41,60 @@ export function useServices() {
     input.reload();
     window.dispatchEvent(new Event(inputChange));
   }
-  return { cfg, models, qwen, input, show, open, refresh };
+  function install(hub: ModelHub, changed: boolean) {
+    models.install(hub);
+    if (changed) {
+      cfg.reload();
+      qwen.reload();
+      input.reload();
+      notifyModels();
+    }
+  }
+  return { cfg, models, qwen, input, show, open, refresh, install };
 }
 export type Services = ReturnType<typeof useServices>;
 
+type Report = (message: string) => void;
+
 function VoiceRow({
-  services,
+  hub,
   report,
+  select,
 }: {
-  services: Services;
-  report: (value: string) => void;
+  hub?: ModelHub;
+  report: Report;
+  select: (task: Purpose) => void;
 }) {
   const [speed, change] = useState(readSpeed);
   const [opened, open] = useState(false);
-  const { qwen } = services;
   useEffect(() => {
     const synchronize = () => change(readSpeed());
     window.addEventListener("storage", synchronize);
     return () => window.removeEventListener("storage", synchronize);
   }, []);
+  const voice = hub && titleFor(hub, taskFor(hub, "voice_input"));
+  const audio = hub && titleFor(hub, taskFor(hub, "voice_output"));
   return (
     <Row
       icon="voice"
       title="语音输入与朗读"
       onClick={() => open(true)}
-      detail="转写方式在「模型配置」中选择。"
+      detail={
+        hub ? (
+          <span className={v.voiceSummary}>
+            <span title={voice}>输入&#x3000;{voice}</span>
+            <span title={audio}>朗读&#x3000;{audio}</span>
+          </span>
+        ) : (
+          "可分别选择转写与朗读模型。"
+        )
+      }
     >
       <Pop
         label="语音输入与朗读"
         expanded={opened}
         onExpanded={open}
-        value={
-          (qwen.data?.enabled && qwen.data.metered
-            ? "本机与千问"
-            : "本机语音") +
-          " · " +
-          speed +
-          "×"
-        }
+        value={"朗读速度　" + speed + "×"}
         wide
       >
         {(close) => (
@@ -89,22 +118,29 @@ function VoiceRow({
                 </button>
               ))}
             </div>
-            <p className={s.muted}>
-              下次朗读时生效。千问朗读只发送你确认的文字。
-            </p>
-            {qwen.error ? (
-              <Pending error={qwen.error} retry={qwen.reload} />
-            ) : null}
+            <small className={s.muted}>
+              下次朗读时生效。不会更换语音模型。
+            </small>
             <div className={s.footer}>
               <button
                 type="button"
                 className={s.link}
                 onClick={() => {
                   close();
-                  services.open("qwen");
+                  select("voice_input");
                 }}
               >
-                千问语音配置
+                语音输入
+              </button>
+              <button
+                type="button"
+                className={s.link}
+                onClick={() => {
+                  close();
+                  select("voice_output");
+                }}
+              >
+                语音朗读
               </button>
               <button type="button" className={s.btn} onClick={close}>
                 完成
@@ -123,62 +159,19 @@ export function ServiceGroup({
   more,
 }: {
   services: Services;
-  report: (value: string) => void;
+  report: Report;
   more: () => void;
 }) {
-  const { cfg, models, qwen, input, show, open } = services;
-  const c = cfg.data,
-    q = qwen.data,
-    p = input.data;
-  const saved = models.data?.items;
-  const text = saved?.find((item) => item.task === "text");
-  const review =
-    saved?.some((i) => i.review) || (p && p.preferred !== p.effective);
-  const deferred = saved?.some((i) => i.deferred);
-  const local =
-    saved?.every((i) => i.selected === "local") && p?.effective === "local";
-  const unset =
-    saved?.every((i) => i.selected === "off") && p?.preferred === "local";
-  const voiceName =
-    p?.effective === "api"
-      ? shortModel(p.model)
-      : p?.effective === "qwen"
-        ? "千问语音"
-        : "本机转写";
-  const label =
-    text?.selected === "api" && c?.enabled
-      ? shortModel(c.model)
-      : (text?.label ?? "无偏好");
-  const apiState =
-    c?.enabled || q?.enabled
-      ? "已启用"
-      : c?.has_key || q?.has_key
-        ? "已停用"
-        : c && q
-          ? "未配置"
-          : "";
-  const apiSummary =
-    c?.enabled && q?.enabled
-      ? "兼容 API 与千问语音已分别启用。"
-      : c?.base_url
-        ? [
-            URL.canParse(c.base_url)
-              ? new URL(c.base_url).hostname
-              : "已保存地址",
-            c.model,
-            q?.has_key ? (q.enabled ? "千问已启用" : "千问已停用") : "",
-          ]
-            .filter(Boolean)
-            .join(" · ")
-        : q?.has_key
-          ? q.enabled
-            ? "千问语音已启用。"
-            : "千问语音已停用。"
-          : "管理兼容接口的地址、模型名称和密钥。";
-  function done(message: string) {
+  const { models, show, open } = services;
+  const [first, jump] = useState<Purpose>();
+  const hub = models.data;
+  const count = hub?.services.filter((s) => s.enabled).length;
+  const question = hub && titleFor(hub, taskFor(hub, "chat"));
+  const fallback = hub?.tasks.some((t) => t.fallback);
+  function dismiss(message?: string) {
     open(undefined);
-    services.refresh();
-    report(message);
+    jump(undefined);
+    if (message) report(message);
   }
   return (
     <Group
@@ -194,19 +187,19 @@ export function ServiceGroup({
         icon="link"
         title="API 配置"
         detail={
-          cfg.error || qwen.error ? (
-            "未能核对全部配置，点击配置重试。"
-          ) : !c || !q ? (
-            "正在读取配置…"
-          ) : (
-            <span className={v.brief} title={apiSummary}>
-              {apiSummary}
-            </span>
-          )
+          models.error
+            ? "未能读取服务，请点配置重试。"
+            : "填写接口地址和 API Key，可添加多个 OpenAI 兼容接口。"
         }
         onClick={() => open("api")}
       >
-        <span className={s.secondary}>{apiState}</span>
+        <span className={s.secondary}>
+          {count === undefined
+            ? ""
+            : count
+              ? "已启用 " + count + " 个接口"
+              : "未启用"}
+        </span>
         <button
           type="button"
           className={s.btn}
@@ -222,36 +215,19 @@ export function ServiceGroup({
         title="模型配置"
         onClick={() => open("model")}
         detail={
-          models.error || input.error ? (
-            "未能核对全部偏好，点击选择重试。"
-          ) : !saved || !p ? (
-            "正在读取偏好…"
-          ) : review ? (
-            "原配置发生变化，请重新核对模型选择。"
-          ) : local ? (
-            "文本、图片、检索和证据排序均使用本机。"
-          ) : unset ? (
-            "按任务设置文本、图像、检索、证据重排和语音。"
-          ) : (
-            <span className={v.brief} title={label + " · " + voiceName}>
-              文本 · {label}
-              {"\u3000"}语音 · {voiceName}
+          models.error ? (
+            "未能读取偏好，请点选择重试。"
+          ) : question ? (
+            <span className={v.brief} title={question}>
+              对话问答&#x3000;{question}
             </span>
+          ) : (
+            "正在读取偏好…"
           )
         }
       >
         <span className={s.secondary}>
-          {!saved || !p
-            ? ""
-            : review
-              ? "待核对"
-              : deferred
-                ? "待检测"
-                : unset
-                  ? "无偏好"
-                  : local
-                    ? "本机处理"
-                    : "已保存"}
+          {fallback ? "偏好已调整" : "按用途选择"}
         </span>
         <button
           type="button"
@@ -263,21 +239,35 @@ export function ServiceGroup({
           选择…
         </button>
       </Row>
-      <VoiceRow services={services} report={report} />
-      {(show === "api" || show === "qwen") && (
-        <ApiDialog
-          initial={show}
-          close={() => open(undefined)}
-          done={(receipt) => done(receipt.message)}
-        />
-      )}
-      {show === "model" && (
-        <ConfigureModels
-          close={() => open(undefined)}
-          saved={done}
-          refresh={services.refresh}
-        />
-      )}
+      <VoiceRow
+        hub={hub}
+        report={report}
+        select={(task) => {
+          jump(task);
+          open("model");
+        }}
+      />
+      {show &&
+        (hub ? (
+          <ConfigureModels
+            hub={hub}
+            mode={show}
+            legacyVoice={!!services.qwen.data?.has_key}
+            initialTask={first}
+            navigate={open}
+            install={services.install}
+            close={dismiss}
+            reload={models.reload}
+          />
+        ) : (
+          <Modal
+            title={show === "model" ? "模型配置" : "API 配置"}
+            variant={v.modal + " " + (show === "model" ? v.models : v.api)}
+            onClose={() => dismiss()}
+          >
+            <Pending error={models.error} retry={models.reload} />
+          </Modal>
+        ))}
     </Group>
   );
 }

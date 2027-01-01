@@ -97,7 +97,15 @@ export function useInputVoice(
     refresh();
     window.addEventListener("focus", refresh);
     window.addEventListener(inputChange, changed);
+    let channel: BroadcastChannel | undefined;
+    try {
+      channel = new BroadcastChannel("shizhi.voice.permission.v1");
+      channel.onmessage = changed;
+    } catch {
+      // The route and microphone revision are checked again on every dispatch.
+    }
     return () => {
+      channel?.close();
       pending?.abort();
       window.removeEventListener("focus", refresh);
       window.removeEventListener(inputChange, changed);

@@ -118,6 +118,26 @@ def view(db, owner, state, cfg, task, vision, vectors=None):
         if stale and pick and pick.selectable and choice == "api":
             old = "\0".join((task, choice, pick.model, cfg.revision))
             stale = row.binding != sha256(old.encode()).hexdigest()
+    # Project the service-scoped selection onto the old contract. The old
+    # protocol may use the chosen text model, but never upload a library or
+    # image to a newly selected auxiliary service without per-use consent.
+    from app.services import hub_store, model_hub
+
+    if hub_store.service_id(choice):
+        route = model_hub.resolve(state, owner, task, state.config.read(), db=db)
+        choice = "local"
+        stale = False
+        if task == "text" and route and hub_store.is_service(route.service):
+            if route.config.public.revision != cfg.revision:
+                raise conflict()
+            choice = "api"
+            api = choices["api"]
+            api.selectable = True
+            api.model = route.model
+            api.label = hub_store.service_name(route.config, route.service)
+            api.reason = "按轻量生成偏好选择，每次使用仍需预览并确认"
+        elif task == "text":
+            stale = True
     recommended = (
         "chatgpt"
         if task == "text"
@@ -190,6 +210,15 @@ def save(db, owner, state, cfg, task, data, vision, vectors=None):
     row = db.get(ModelChoice, (owner, task))
     if not row:
         row = ModelChoice(owner_id=owner, task=task, version=1)
+    if (
+        row.choice is not None
+        and row.choice not in {o.key for o in prior.options}
+        and data.choice == "api"
+    ):
+        # A v1 client cannot rebind a v2 service to the legacy URL.
+        if prior.selected == "api" and not prior.needs_confirmation:
+            return prior
+        raise conflict()
     binding = stamp(task, target, cfg)
     if row.binding != binding:
         row.choice = data.choice

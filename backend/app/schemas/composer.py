@@ -9,7 +9,9 @@ from app.schemas.companion_model import CompanionInput
 from app.schemas.contracts import Model, Provider
 from app.schemas.library import Consent, Identifier, Version
 from app.schemas.library_ask import Answer, Question
+from app.schemas.model_hub import ModelID, Service
 from app.schemas.skill_drafts import Key
+from app.schemas.voice import Revision
 
 
 class ComposerModel(Model):
@@ -79,6 +81,16 @@ class ComposerReleased(Model):
     removed: Literal[True] = True
 
 
+class ComposerOrder(Model):
+    """An explicit destination for this attachment only. No implicit third party."""
+
+    task: Literal["retrieval", "rerank"]
+    service: Service
+    model: ModelID
+    target: str = Field(min_length=1, max_length=384)
+    revision: Revision
+
+
 class ComposerDraft(Model):
     revision: Digest
     provider: Provider
@@ -87,6 +99,7 @@ class ComposerDraft(Model):
     project: ComposerRef | None = None
     attachment: Identifier | None = None
     skill: ComposerSkillRef | None = None
+    order: ComposerOrder | None = None
 
 
 class ComposerPreview(Model):
@@ -106,6 +119,7 @@ class ComposerSend(Consent):
     binding: Digest
     accept_metered: StrictBool
     public_only: StrictBool
+    accept_order_metered: StrictBool = False
 
 
 class ComposerAnswer(Model):

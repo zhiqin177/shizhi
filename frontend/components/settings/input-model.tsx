@@ -2,419 +2,367 @@
 
 import { useState } from "react";
 import {
-  afterSetup,
-  loadBundle,
-  saveBundle,
-  taskDirty,
-  voiceDirty,
-  type Bundle,
-  type VoicePatch,
-} from "@/lib/settings-bundle";
-import { type ModelPatch, type Task, type Picked } from "@/lib/settings-models";
-import { shortModel, validModel, type Tab } from "@/lib/settings-connection";
-import { type VoiceInput, type VoiceEngine } from "@/lib/voice-input";
-import { type ModelPreference, modelGroups } from "@/lib/model-task-targets";
+  changes,
+  keepValid,
+  localDraft,
+  saveChoices,
+  selectable,
+  serviceFor,
+  serviceName,
+  newServiceId,
+  verifyChoice,
+  type ModelDraft,
+  type ModelHub,
+  type Purpose,
+  type Remote,
+  type Selection,
+  type ServiceId,
+} from "@/lib/model-hub";
 import { Modal } from "../dialog";
-import { useRead, useDirty, useAction } from "../use-work";
-import { ActionNotice } from "../read-ui";
+import { useAction, useDirty } from "../use-work";
+import { Icon } from "./controls";
 import { ApiDialog } from "./api-dialog";
-import { Row, Pending, Pop, Choices } from "./controls";
+import { TaskRows } from "./model-picker";
+import { taskCopy } from "./model-labels";
+import type { ConfigDialog } from "./services";
 import s from "./settings.module.css";
 import v from "./services.module.css";
 
-const description: Record<Task, string> = {
-  text: "整理资料时优先使用的模型或本机方式。",
-  vision: "遇到图片时优先使用的方式。",
-  retrieval: "只查找授权范围内的现行原文。",
-  rerank: "多问查证时分别比对出处。",
-};
-
-function TaskRow({
-  row,
-  draft,
-  choose,
-  disabled,
-  connect,
-}: {
-  row: ModelPreference;
-  draft?: Picked;
-  choose: (choice: Picked) => void;
-  disabled: boolean;
-  connect: () => void;
-}) {
-  const current = draft ?? row.selected;
-  const waiting = row.needs_confirmation && draft === undefined;
-  const options = modelGroups(row);
-  const choices = [...options.visible, ...options.unavailable].map((o) => {
-    const setup = row.task === "text" && o.key === "api" && !o.selectable;
-    return {
-      key: o.key,
-      label:
-        o.key === "api"
-          ? o.selectable
-            ? shortModel(o.model)
-            : "自选 API"
-          : o.label,
-      detail: setup
-        ? "去接入 ›"
-        : !o.selectable
-          ? o.reason
-          : o.key === "api"
-            ? "自选 API · " + o.model
-            : o.model && o.model !== o.label
-              ? o.model
-              : undefined,
-      disabled: !o.selectable && !setup,
-      setup,
-    };
-  });
-  const selected = choices.find((o) => o.key === current);
-  const label = row.title + "偏好";
-  return (
-    <Row
-      title={row.title}
-      detail={waiting ? "原选择已变更，请重新核对。" : description[row.task]}
-    >
-      <Pop
-        label={label}
-        value={
-          <span title={selected?.detail}>{selected?.label ?? "待核对"}</span>
-        }
-        disabled={disabled}
-      >
-        {(close) => (
-          <div className={v.menu}>
-            <Choices
-              label={label}
-              selected={current}
-              options={choices}
-              onSelect={(id) => {
-                close();
-                if (choices.find((c) => c.key === id)?.setup) connect();
-                else choose(id);
-              }}
-            />
-            {row.task === "text" && (
-              <div className={s.explain}>
-                只设置偏好，使用前核对账号及调用权限。
-              </div>
-            )}
-          </div>
-        )}
-      </Pop>
-    </Row>
-  );
-}
-
-function VoiceChoice({
-  input,
-  change,
-  value,
-  disabled,
-  connect,
-}: {
-  input: VoiceInput;
-  change: (choice: VoicePatch) => void;
-  value?: VoicePatch;
-  disabled: boolean;
-  connect: (tab: Tab) => void;
-}) {
-  const current = value?.engine ?? input.effective;
-  const target = value?.model ?? input.api_model;
-  const options = [
-    { key: "local", label: "本机转写", ready: true },
-    { key: "qwen", label: "千问语音", ready: input.qwen_ready },
-    {
-      key: "api",
-      label: input.api_ready
-        ? shortModel(target || input.api_model)
-        : "自选 API",
-      ready: input.api_ready,
-    },
-  ] as const;
-  const pending = input.preferred !== "local" && !input.verified && !value;
-  return (
-    <Row
-      title="语音输入"
-      detail={
-        pending
-          ? "原语音配置需重查，当前使用本机。"
-          : "将录音转成文字。模型不可用时在本机转写。"
-      }
-    >
-      <Pop
-        preferAbove
-        label="转写模型"
-        value={
-          <span title={current === "api" ? target : undefined}>
-            {options.find((o) => o.key === current)?.label}
-          </span>
-        }
-        disabled={disabled}
-      >
-        {(close) => (
-          <div className={v.menu}>
-            <div role="menu" aria-label="语音输入方式">
-              {options.map((o) => (
-                <button
-                  key={o.key}
-                  type="button"
-                  className={s.option}
-                  role="menuitemradio"
-                  aria-checked={current === o.key}
-                  onClick={() => {
-                    close();
-                    if (!o.ready) connect(o.key);
-                    else change({ engine: o.key, model: target });
-                  }}
-                >
-                  <span>{o.label}</span>
-                  {!o.ready ? (
-                    <small>去接入</small>
-                  ) : current === o.key ? (
-                    <span aria-hidden="true" className={s.check}>
-                      ✓
-                    </span>
-                  ) : null}
-                </button>
-              ))}
-            </div>
-            {input.api_ready && (
-              <AudioModel
-                target={target}
-                current={current}
-                confirm={(model) => {
-                  change({ engine: "api", model });
-                  close();
-                }}
-              />
-            )}
-            <div className={s.explain}>仅用于转写，不改变提问模型。</div>
-          </div>
-        )}
-      </Pop>
-    </Row>
-  );
-}
-
-function AudioModel({
-  target,
-  current,
-  confirm,
-}: {
-  target: string;
-  current: VoiceEngine;
-  confirm: (model: string) => void;
-}) {
-  const [model, edit] = useState(target);
-  return (
-    <details className={v.custom}>
-      <summary>指定其他音频模型</summary>
-      <div className={s.stack}>
-        <input
-          value={model}
-          onChange={(e) => edit(e.target.value)}
-          aria-label="音频模型标识"
-          autoComplete="off"
-          spellCheck={false}
-          maxLength={128}
-          placeholder="支持音频输入的模型标识"
-        />
-        <button
-          type="button"
-          className={s.btn}
-          disabled={
-            !validModel.test(model.trim()) ||
-            (current === "api" && model.trim() === target)
-          }
-          onClick={() => confirm(model.trim())}
-        >
-          选用此模型
-        </button>
-      </div>
-    </details>
-  );
-}
-
 type Props = {
-  close: () => void;
-  saved: (message: string) => void;
-  refresh: () => void;
+  hub: ModelHub;
+  initialTask?: Purpose;
+  legacyVoice?: boolean;
+  mode: ConfigDialog;
+  navigate: (next: ConfigDialog) => void;
+  install: (data: ModelHub, changed: boolean) => void;
+  close: (message?: string) => void;
+  reload: () => void;
 };
-function ModelForm({
-  initial,
-  close,
-  saved,
-  refresh,
-  retry,
-}: Props & { initial: Bundle; retry: () => void }) {
-  const [bundle, update] = useState(initial);
-  const { catalog, input } = bundle;
-  const [draft, choose] = useState<ModelPatch>({});
-  const [voice, setVoice] = useState<VoicePatch>();
-  const [connect, go] = useState<Tab>();
-  const [hint, notify] = useState("");
-  const action = useAction();
-  const voiceChanged = voiceDirty(input, voice);
-  const willCheck = voiceChanged && voice?.engine !== "local";
-  const needsBilling = willCheck && !input?.metered_allowed;
-  const dirty = voiceChanged || taskDirty(catalog, draft);
-  const canLeave = useDirty(dirty || action.busy);
-  const exit = () => {
-    if (!action.busy) close();
+
+function Verify({
+  hub,
+  target,
+  install,
+  reload,
+  back,
+  select,
+}: Pick<Props, "hub" | "install" | "reload"> & {
+  target: Remote;
+  back: () => void;
+  select: () => void;
+}) {
+  const operation = useAction();
+  useDirty(operation.busy);
+  const provider = serviceFor(hub, target.service);
+  const model = provider.models.find((m) => m.id === target.model);
+  const approved = selectable(hub, target);
+  const denied = model?.denied.includes(target.task);
+  const task = taskCopy[target.task];
+  const blocked = !hub.metered_allowed;
+  const dismiss = () => {
+    if (!operation.busy) back();
   };
-  const pending = catalog.items.some(
-    (r) => r.needs_confirmation && draft[r.task] === undefined,
-  );
-  function reset() {
-    notify("");
-    action.clear();
-  }
-  if (connect)
-    return (
-      <ApiDialog
-        initial={connect}
-        close={() => go(undefined)}
-        done={(receipt) => {
-          refresh();
-          go(undefined);
-          void action.submit(
-            async () =>
-              afterSetup(
-                bundle,
-                await loadBundle(new AbortController().signal),
-                receipt.revision,
-              ),
-            (next) => {
-              update(next);
-              // A new destination always needs an explicit choice, even with the same display name.
-              if (receipt.tabs.includes("api") && draft.text === "api")
-                choose({ ...draft, text: undefined });
-              if (receipt.tabs.some((tab) => tab === voice?.engine))
-                setVoice(undefined);
-              notify(receipt.message + " 请在相应任务中选择。");
-            },
-          );
-        }}
-      />
-    );
-  const message = needsBilling
-    ? "请先在「权限管理」允许按量调用。"
-    : willCheck
-      ? "将发送一段合成短句验证转写，可能计费。不使用麦克风。"
-      : hint ||
-        (pending
-          ? "待核对的任务不会自动改用其他服务。"
-          : "模型偏好与调用权限分开管理。");
+  const message =
+    operation.error?.message ??
+    (approved
+      ? "验证通过 · 可用于此任务"
+      : operation.busy
+        ? "正在核对模型返回…"
+        : denied
+          ? "此接口未开通该用途，已保留原选择。"
+          : "验证会发起一次请求，可能按量计费。");
   return (
-    <Modal title="模型配置" variant={v.modal + " " + v.models} onClose={exit}>
-      <p>按任务选择模型。只会使用你已启用的接口。</p>
-      <div className={s.card + " " + v.tasks}>
-        {catalog.items.map((row) => (
-          <TaskRow
-            key={row.task}
-            row={row}
-            draft={draft[row.task]}
-            disabled={action.disabled}
-            choose={(selected) => {
-              reset();
-              choose({ ...draft, [row.task]: selected });
-            }}
-            connect={() => go("api")}
-          />
-        ))}
-        {input ? (
-          <VoiceChoice
-            input={input}
-            value={voice}
-            change={(value) => {
-              reset();
-              setVoice(value);
-            }}
-            disabled={action.disabled}
-            connect={go}
-          />
-        ) : (
-          <Row title="语音输入" detail="请在本机正式版中设置。">
-            <span className={s.secondary}>不可用</span>
-          </Row>
-        )}
+    <Modal
+      title={"验证" + task.label}
+      variant={v.modal + " " + v.api + " " + v.verify}
+      onClose={dismiss}
+    >
+      <p>
+        {approved
+          ? "验证仅对当前服务、模型和用途生效。"
+          : model?.manual
+            ? "已手动添加此模型，仍需核对它是否支持当前任务。"
+            : "目录中有此模型，仍需验证能否用于当前任务。"}
+      </p>
+      <dl className={v.receipt}>
+        <div>
+          <dt>用途</dt>
+          <dd>{task.label}</dd>
+        </div>
+        <div>
+          <dt>模型</dt>
+          <dd>{target.model}</dd>
+        </div>
+        <div>
+          <dt>服务</dt>
+          <dd>
+            {serviceName(hub, target.service)}
+            <small>{provider.base_url}</small>
+          </dd>
+        </div>
+      </dl>
+      <div
+        className={v.notice}
+        data-error={!!operation.error || !!denied}
+        role={operation.error ? "alert" : "status"}
+      >
+        <Icon name={approved ? "shield" : "alert"} />
+        <span>
+          <strong>{message}</strong>
+          <small>
+            {blocked ? "请先到「权限管理」允许按量调用。" : task.sample}
+          </small>
+        </span>
       </div>
-      <div className={v.reset}>
-        <span role="status">{message}</span>
-        <button
-          type="button"
-          className={s.link}
-          disabled={
-            action.disabled ||
-            !catalog.items.every((row) =>
-              row.options.some((o) => o.key === "local" && o.selectable),
-            )
-          }
-          onClick={() => {
-            reset();
-            choose({
-              text: "local",
-              vision: "local",
-              retrieval: "local",
-              rerank: "local",
-            });
-            setVoice({ engine: "local", model: input?.api_model ?? "" });
-          }}
-        >
-          全部使用本机
-        </button>
-      </div>
-      <ActionNotice
-        error={action.error}
-        retry={
-          action.blocked
-            ? () => {
-                if (canLeave()) retry();
-              }
-            : undefined
-        }
-      />
       <div className={s.footer + " " + v.footer}>
+        <small>
+          {approved
+            ? "选用后，保存偏好才会生效。"
+            : operation.blocked
+              ? "未自动重试，请先核对结果。"
+              : "不使用私人资料，不开启麦克风。"}
+        </small>
         <button
           type="button"
           className={s.btn}
-          onClick={exit}
-          disabled={action.busy}
+          disabled={operation.busy}
+          onClick={dismiss}
         >
-          取消
+          返回
         </button>
-        <button
-          type="button"
-          className={s.primary}
-          disabled={action.disabled || !dirty || needsBilling}
-          onClick={() =>
-            void action.submit(
-              () =>
-                saveBundle(bundle, draft, voice, new AbortController().signal),
-              saved,
-            )
-          }
-        >
-          {action.busy ? "正在核对…" : willCheck ? "验证并保存" : "保存偏好"}
-        </button>
+        {approved ? (
+          <button type="button" className={s.primary} onClick={select}>
+            选用模型
+          </button>
+        ) : operation.blocked ? (
+          <button type="button" className={s.primary} onClick={reload}>
+            重新载入
+          </button>
+        ) : (
+          <button
+            type="button"
+            className={s.primary}
+            disabled={operation.disabled || blocked}
+            onClick={() =>
+              void operation.submit(
+                () => verifyChoice(hub, target),
+                (next) => {
+                  install(next, false);
+                  // Only adopt a positive receipt for the exact task requested.
+                  if (selectable(next, target)) select();
+                },
+              )
+            }
+          >
+            {operation.busy
+              ? "验证中…"
+              : denied || operation.error
+                ? "再次验证 · 可能计费"
+                : "验证并选用"}
+          </button>
+        )}
       </div>
     </Modal>
   );
 }
 
-export function ConfigureModels(props: Props) {
-  const result = useRead("settings:models:bundle", loadBundle);
-  return result.data ? (
-    <ModelForm {...props} initial={result.data} retry={result.reload} />
-  ) : (
-    <Modal
-      title="模型配置"
-      onClose={props.close}
-      variant={v.modal + " " + v.models}
-    >
-      <p>正在核对本机可用的处理方式。</p>
-      <Pending error={result.error} retry={result.reload} />
+export function ConfigureModels({
+  hub,
+  mode,
+  initialTask,
+  legacyVoice,
+  navigate,
+  install,
+  close,
+  reload,
+}: Props) {
+  const [draft, update] = useState<ModelDraft>({});
+  const [start, restore] = useState(initialTask);
+  const [pending, check] = useState<Remote>();
+  const [denied, setDenied] = useState<Remote>();
+  const [status, say] = useState("");
+  const [receipt, saved] = useState("");
+  const [returnTo, setReturn] = useState<Purpose | "model">();
+  const [initial, edit] = useState<ServiceId | "qwen" | undefined>(
+    mode === "qwen" ? "qwen" : undefined,
+  );
+  const operation = useAction();
+  const dirty = changes(hub, keepValid(hub, draft)).length > 0;
+  const canLeave = useDirty(dirty || operation.busy);
+  const refresh = () => {
+    if (canLeave()) reload();
+  };
+  const exit = () => {
+    if (!operation.busy) close(receipt);
+  };
+  function choose(item: Selection) {
+    operation.clear();
+    say("");
+    setDenied(undefined);
+    check(undefined);
+    restore(undefined);
+    update((latest) => ({ ...latest, [item.task]: item }));
+  }
+  function connect(task?: Purpose) {
+    setReturn(task ?? "model");
+    edit(!hub.services.length ? newServiceId() : undefined);
+    setDenied(undefined);
+    navigate("api");
+  }
+  function showModels() {
+    restore(returnTo && returnTo !== "model" ? returnTo : undefined);
+    setReturn(undefined);
+    edit(undefined);
+    navigate("model");
+  }
+  if (mode !== "model")
+    return (
+      <ApiDialog
+        hub={hub}
+        initial={initial}
+        legacyVoice={legacyVoice}
+        close={returnTo ? showModels : exit}
+        models={showModels}
+        install={(next, message) => {
+          // Saving a service does not submit a task draft or erase other services' choices.
+          const kept = keepValid(next, draft);
+          update(kept);
+          const dropped =
+            Object.keys(kept).length !== Object.keys(draft).length;
+          say(message + (dropped ? " 受影响的草稿需重新选择。" : ""));
+          saved(message);
+          install(next, true);
+        }}
+        reload={refresh}
+      />
+    );
+  if (pending)
+    return (
+      <Verify
+        hub={hub}
+        target={pending}
+        install={(next, changed) => {
+          update(keepValid(next, draft));
+          install(next, changed);
+        }}
+        reload={refresh}
+        back={() => {
+          check(undefined);
+          restore(undefined);
+        }}
+        select={() => choose(pending)}
+      />
+    );
+  const fallback = hub.tasks.some((t) => t.fallback && !draft[t.task]);
+  return (
+    <Modal title="模型配置" variant={v.modal + " " + v.models} onClose={exit}>
+      <div className={v.lead}>
+        <span>按用途选择模型。同名型号按你填写的接口名称区分。</span>
+        <button
+          type="button"
+          className={v.test}
+          disabled={operation.disabled}
+          onClick={() => connect()}
+        >
+          管理 API
+        </button>
+      </div>
+      <TaskRows
+        hub={hub}
+        draft={draft}
+        initial={start}
+        disabled={operation.disabled}
+        choose={choose}
+        connect={connect}
+        check={(item, unavailable) => {
+          operation.clear();
+          restore(undefined);
+          if (unavailable) {
+            setDenied(item);
+            say(
+              serviceName(hub, item.service) +
+                " 尚未开通 " +
+                item.model +
+                "，已保留原选择。",
+            );
+          } else {
+            setDenied(undefined);
+            check(item);
+          }
+        }}
+      />
+      <div className={v.reset}>
+        <span>读取到的型号须按用途验证，验证通过才能选用。</span>
+        <button
+          type="button"
+          className={s.link}
+          disabled={
+            operation.disabled ||
+            hub.tasks.some((t) => !t.local_options[0].selectable)
+          }
+          onClick={() => {
+            operation.clear();
+            update(localDraft(hub));
+            setDenied(undefined);
+            say("保存后，七项用途都将使用本机方式。");
+          }}
+        >
+          全部使用本机
+        </button>
+      </div>
+      <div className={s.footer + " " + v.footer}>
+        <small role={operation.error ? "alert" : "status"}>
+          {operation.error?.message ||
+            status ||
+            (fallback
+              ? "原服务不可用，受影响的用途已切回本机。"
+              : "更换模型不会改变授权范围。")}
+          {denied && (
+            <button
+              className={s.link}
+              type="button"
+              disabled={operation.disabled}
+              onClick={() => {
+                check(denied);
+                setDenied(undefined);
+                say("");
+              }}
+            >
+              重新验证
+            </button>
+          )}
+        </small>
+        <button
+          type="button"
+          className={s.btn}
+          disabled={operation.busy}
+          onClick={exit}
+        >
+          取消
+        </button>
+        {operation.blocked ? (
+          <button className={s.primary} type="button" onClick={refresh}>
+            重新载入
+          </button>
+        ) : (
+          <button
+            type="button"
+            className={s.primary}
+            disabled={operation.disabled || !dirty}
+            onClick={() =>
+              void operation.submit(
+                () => saveChoices(hub, draft),
+                (next) => {
+                  install(next, true);
+                  close("模型偏好已保存。");
+                },
+              )
+            }
+          >
+            {operation.busy ? "正在保存…" : "保存偏好"}
+          </button>
+        )}
+      </div>
     </Modal>
   );
 }

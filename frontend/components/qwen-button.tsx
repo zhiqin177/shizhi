@@ -12,11 +12,16 @@ import { stopReadout } from "@/lib/local-readout";
 import { readVoice, type VoiceGrant } from "@/lib/voice";
 import {
   readQwen,
+  readOutput,
+  sameOutput,
+  outputLabel,
+  type VoiceOutput,
   confirmQwen,
   previewQwen,
   cancelQwen,
   playPcm,
   qwenMessage,
+  qwenSetupHint,
   passages,
   type Qwen,
   type Offer,
@@ -31,8 +36,20 @@ type Props = {
   scope?: string;
   signal?: AbortSignal;
 } & (
-  | { text: string; accept?: never; hasText?: never }
-  | { text?: never; accept: (value: string) => void; hasText: boolean }
+  | {
+      text: string;
+      accept?: never;
+      hasText?: never;
+      output?: VoiceOutput;
+      title?: string;
+    }
+  | {
+      text?: never;
+      accept: (value: string) => void;
+      hasText: boolean;
+      output?: never;
+      title?: never;
+    }
 );
 export function QwenButton(props: Props) {
   const [open, set] = useState(false);
@@ -43,6 +60,11 @@ export function QwenButton(props: Props) {
         type="button"
         aria-haspopup="dialog"
         disabled={props.disabled}
+        title={
+          props.output
+            ? outputLabel(props.output) + " · " + props.output.model
+            : undefined
+        }
         onClick={() => {
           if (!props.signal?.aborted) {
             stopReadout();
@@ -50,7 +72,7 @@ export function QwenButton(props: Props) {
           }
         }}
       >
-        {props.accept ? "千问输入" : "千问朗读"}
+        {props.accept ? "千问输入" : (props.title ?? "千问朗读")}
       </button>
       {open && !props.disabled && (
         <VoiceDialog
@@ -77,6 +99,7 @@ function VoiceDialog({
   text,
   accept,
   hasText,
+  output,
   signal: outer,
   close,
 }: Props & { close: () => void }) {
@@ -89,7 +112,8 @@ function VoiceDialog({
   const [seconds, tick] = useState(0);
   const ctl = useRef<AbortController | null>(null);
   const stop = useRef<(() => void) | undefined>(undefined);
-  const config = useRef<Qwen | null>(null);
+  const config = useRef<Qwen | VoiceOutput | null>(null);
+  const provider = output ? outputLabel(output) : "千问";
   const microphone = useRef<VoiceGrant | null>(null);
   const pending = useRef<Offer | undefined>(undefined);
   const audio = useRef<Uint8Array | undefined>(undefined);
@@ -106,10 +130,10 @@ function VoiceDialog({
   const fail = useCallback(
     (e: unknown) => {
       dispose();
-      notify(typeof e === "string" ? e : qwenMessage(e));
+      notify(typeof e === "string" ? e : qwenMessage(e, output));
       show("error");
     },
-    [dispose],
+    [dispose, output],
   );
   const closeRef = useRef(close);
   useLayoutEffect(() => {
@@ -135,23 +159,18 @@ function VoiceDialog({
       checking = true;
       try {
         const [q, mic] = await Promise.all([
-          readQwen(signal),
+          output ? readOutput(signal) : readQwen(signal),
           input ? readVoice(signal) : null,
         ]);
         if (signal.aborted) return;
-        if (!q.enabled || !q.metered || !q.has_key || mic?.enabled === false) {
-          fail(
-            "请在「设置 → 权限管理」中" +
-              [
-                !q.enabled || !q.has_key ? "配置并启用千问语音" : "",
-                !q.metered ? "允许按量调用" : "",
-                mic?.enabled === false ? "允许电脑语音输入" : "",
-              ]
-                .filter(Boolean)
-                .join("、") +
-              "。",
-          );
-        } else if (input && !captureWaveAvailable())
+        const hint =
+          q.schema_version === "voice.output.v1"
+            ? !output || !sameOutput(output, q) || q.service === "local"
+              ? "朗读设置已改变，请重新打开。"
+              : ""
+            : qwenSetupHint(q, mic?.enabled === false);
+        if (hint) fail(hint);
+        else if (input && !captureWaveAvailable())
           fail("此浏览器无法录音。请改用文字输入。");
         else if (
           config.current &&
@@ -180,7 +199,7 @@ function VoiceDialog({
       config.current = null;
       dispose();
     };
-  }, [input, outer, dispose, fail]);
+  }, [input, output, outer, dispose, fail]);
   useEffect(() => {
     if (stage !== "recording") return;
     const started = performance.now();
@@ -246,6 +265,8 @@ function VoiceDialog({
     show("sending");
     try {
       const reply = await confirmQwen(offer, signal);
+      if (output && !sameOutput(output, await readOutput(signal)))
+        return fail("朗读设置已改变，请重新打开。");
       signal.throwIfAborted();
       pending.current = undefined;
       audio.current?.fill(0);
@@ -265,6 +286,9 @@ function VoiceDialog({
     if (!audio.current || !signal || signal.aborted) return;
     try {
       show("playing");
+      if (output && !sameOutput(output, await readOutput(signal)))
+        return fail("朗读设置已改变，请重新打开。");
+      signal.throwIfAborted();
       await playPcm(
         input ? audio.current.subarray(44) : audio.current,
         input ? 16000 : 24000,
@@ -284,11 +308,16 @@ function VoiceDialog({
   }
   return (
     <Modal
-      title={input ? "千问语音输入" : "千问朗读"}
+      title={input ? "千问语音输入" : output ? "语音朗读" : "千问朗读"}
       variant={s.dialog}
       onClose={close}
     >
-      <p>千问 Audio 3.1 Realtime Plus · 北京 · 按量计费</p>
+      <p>
+        {output
+          ? provider + " · " + output.model
+          : "千问 Audio 3.1 Realtime Plus · 北京"}{" "}
+        · 按量计费
+      </p>
       {stage === "error" ? (
         <p className={s.warning} role="alert">
           {message}
@@ -327,13 +356,13 @@ function VoiceDialog({
                 ? "将发送这段 " +
                   (offer.milliseconds / 1000).toFixed(1) +
                   " 秒录音给千问转写。"
-                : "将发送上面这段文字给千问朗读。"}
+                : "将发送上面这段文字给" + provider + "朗读。"}
               可能包含个人信息，请确认可以发送。费用按服务商实际用量计算，取消无法撤回已发送的内容。
             </p>
           )}
           {stage === "sending" && (
             <p role="status">
-              已提交本次请求，等待千问返回。取消后不会继续使用结果。
+              已提交本次请求，等待{provider}返回。取消后不会继续使用结果。
             </p>
           )}
           {stage === "playing" && <p role="status">正在播放，关闭即停止。</p>}
@@ -347,7 +376,7 @@ function VoiceDialog({
                 </p>
               </>
             ) : (
-              <p>已收到朗读音频，重复播放不会再调用千问。</p>
+              <p>已收到朗读音频，重复播放不会再调用服务。</p>
             ))}
         </>
       )}

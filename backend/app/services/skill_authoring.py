@@ -16,7 +16,7 @@ from app.repositories.owned import owned, snapshot, writing
 from app.schemas import skill_authoring as spec
 from app.schemas import skill_drafts as drafts
 from app.schemas.contracts import Category, Material, Provider, Usage
-from app.services import model_choices, skill_tasks
+from app.services import model_choices, model_hub, skill_tasks
 from app.services.agent import unique_keys
 from app.services.permissions import METERED, check_budget, sanitize
 from app.tools.accounts import guard_dispatch
@@ -134,7 +134,7 @@ def _fingerprint(plan, cfg, owner, session_tag):
 
 
 def preview(state, db, owner, token, data):
-    cfg = state.config.read()
+    cfg = model_hub.task_config(state, owner, "text", state.config.read(), db=db)
     tag = _session(db, owner, token, cfg)
     at = now_ms()
     plan = _route(state, db, owner, cfg, data, uid(), at)
@@ -166,7 +166,7 @@ def preview(state, db, owner, token, data):
 
 def _lookup(state, db, owner, token, key):
     row = owned(db, Authoring, owner, key)
-    cfg = state.config.read()
+    cfg = model_hub.task_config(state, owner, "text", state.config.read(), db=db)
     if row.session_tag != _session(db, owner, token, cfg) or not 0 <= now_ms() - row.created_at < TTL:
         raise conflict()
     return row, cfg

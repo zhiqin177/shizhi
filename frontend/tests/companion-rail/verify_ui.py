@@ -17,7 +17,7 @@ import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from check_assets import dimensions
+from check_assets import check_bundle, dimensions
 from playwright.sync_api import expect, sync_playwright
 
 HERE = Path(__file__).resolve().parent
@@ -82,11 +82,12 @@ def materials(user):
 
 
 def exercise(engine, bundle, store, evidence, *, capture):
-    from app.core.config import Paths
     from library_support import call
     from test_library_ask import QUESTION, A, B
     from test_reading_space import question as question_payload
     from test_research_replay import offline
+
+    from app.core.config import Paths
 
     root = store / engine.name
     root.mkdir()
@@ -482,7 +483,7 @@ def main():
         store = Path(path).resolve()
         bundle = store / "site"
         subprocess.run(["node", str(HERE / "build.mjs"), str(bundle)], check=True, cwd=FRONT)
-        assert len(list((bundle / "assets").glob("*.svg"))) == 24
+        check_bundle(bundle)
         for engine in [pw.chromium, pw.webkit]:
             if args.engine in (engine.name, "both"):
                 exercise(engine, bundle, store, dest, capture=not args.no_screenshots)

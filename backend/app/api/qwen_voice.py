@@ -9,7 +9,7 @@ from app.core.errors import conflict
 from app.repositories import sessions
 from app.schemas import qwen_voice as q
 from app.schemas.contracts import ErrorBody
-from app.services.qwen_voice import setting
+from app.services.qwen_voice import output_status, setting
 
 router = APIRouter(
     prefix="/api/v1",
@@ -24,6 +24,12 @@ def binding(request, owner):
     state = request.app.state
     cookie = request.cookies[browser_cookie(request)]
     return state, cookie, sessions.digest(cookie, state.config.read().invite)
+
+
+@router.get("/settings/voice/output")
+def read_output(request: Request, owner: Owner) -> q.VoiceOutput:
+    state, _, _ = binding(request, owner)
+    return output_status(state, owner)
 
 
 @router.get("/settings/voice/qwen")
@@ -42,7 +48,7 @@ def configure(request: Request, owner: Owner, data: q.QwenChange) -> q.QwenSetti
 @router.post("/reading/voice/qwen/preview")
 def preview(request: Request, owner: Owner, data: q.QwenPreview) -> q.QwenOffer:
     state, _, session = binding(request, owner)
-    return state.qwen_turns.preview(state.config, owner, session, data)
+    return state.qwen_turns.preview(state, owner, session, data)
 
 
 @router.post("/reading/voice/qwen/confirm")

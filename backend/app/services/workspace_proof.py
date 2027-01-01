@@ -124,7 +124,7 @@ def _supported(index, answer):
 def inspect(text, cfg=None):
     if not isinstance(text, str) or len(text) > 6500:
         raise ValueError("invalid_response")
-    args = (cfg.api_key, cfg.invite) if cfg else ()
+    args = cfg.secrets if cfg else ()
     values = Points.model_validate(
         json.loads(text.strip().lstrip("\ufeff"), object_pairs_hook=unique_keys)
     )

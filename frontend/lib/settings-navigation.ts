@@ -19,8 +19,8 @@ const keywords: Record<Destination, string> = {
   preferences: "阅读历史 资料缺失提醒 推荐 主题 到期 临期",
   skills: "技能 研究 自定义 指令 辅助编写",
   models: "账号 任务 语音输入 转写 千问 朗读 语速",
-  api: "接口 密钥 密码 地址 服务商 OpenAI",
-  model: "图片 文本 识字 图像 OCR 检索 证据重排 偏好 本机",
+  api: "接口 密钥 密码 地址 服务商 OpenAI 中转 API Key Base URL",
+  model: "对话 问答 轻量 生成 图片 文本 识字 图像 OCR 检索 证据重排 偏好 本机",
   permissions: "应用发现 扫描 按量调用 麦克风 费用 发送 伴读 写回项目进度 工具",
   devices: "手机 可见范围 摘要 配对 撤销 授权",
 };

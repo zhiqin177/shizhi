@@ -1,0 +1,66 @@
+.count > button[data-tone="plus"] {
+  font-size: 14px;
+  padding-inline: 8px;
+  color: var(--pine);
+  white-space: nowrap;
+}
+.summary {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.note {
+  color: var(--caption);
+  font-size: 13px;
+  line-height: 20px;
+  margin: 14px 0 0;
+}
+.overview {
+  display: grid;
+  gap: 5px;
+  padding: 9px 10px 13px;
+  border-bottom: 1px solid var(--rule);
+}
+.members li > div > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 750px) {
+  .summary {
+    white-space: normal;
+  }
+  .count > button[data-tone="plus"] {
+    font-size: 13px;
+    padding-inline: 3px;
+  }
+}
+
+.members {
+  list-style: none;
+  margin: 0;
+  padding: 0 10px;
+}
+
+.members li {
+  padding: 8px 0 11px;
+}
+
+.members li + li {
+  border-top: 1px solid var(--rule);
+}
+
+.members li > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-weight: 500;
+}
+
+.members button {
+  flex: none;
+  min-height: 26px;
+  padding: 2px 6px;
+  font-size: 13px;
+}

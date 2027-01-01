@@ -17,12 +17,14 @@ from app.services import (
     composer_files,
     library_ask,
     model_choices,
+    model_hub,
     reading,
     skill_tasks,
 )
 from app.services.agent import unique_keys
 from app.services.composer_once import receipt, reserve
 from app.services.permissions import check_budget
+from app.tools import model_tasks
 from app.tools.accounts import guard_dispatch
 from app.tools.documents import private_text, protect_credentials
 from app.tools.providers import ComposerBatch
@@ -54,6 +56,32 @@ def _selection(db, owner, ref, external):
     else:
         stamp = ()
     return body[start:end], (position.model_dump(), stamp)
+
+
+def _order_route(state, db, owner, cookie, draft, quotes):
+    choice = draft.order
+    if choice is None:
+        return None
+    # Never send selected library passages, project details, a private
+    # question or an entire document to a second service automatically.
+    if (
+        draft.provider != Provider.API
+        or not draft.attachment
+        or draft.pin
+        or draft.project
+        or not 2 <= len(quotes) <= 6
+    ):
+        raise AppError("order_scope", "只有本次选中的公开文件节选可以另外排序。", 422)
+    cfg, _ = model_hub._current(state, db, owner, cookie, choice.revision)
+    route = model_hub.resolve(state, owner, choice.task, cfg, db=db)
+    if (
+        not route
+        or route.service != choice.service
+        or route.model != choice.model
+        or route.config.public.base_url != choice.target
+    ):
+        raise conflict()
+    return route
 
 
 def plan(state, db, owner, cookie, draft, key=None, expires_at=None):
@@ -88,6 +116,7 @@ def plan(state, db, owner, cookie, draft, key=None, expires_at=None):
             for text in (draft.question, *instruction.splitlines(), *fragments):
                 companion_material.safe(text)
         materials = [CompanionInput(ref=f"E{i}", text=value) for i, value in enumerate(fragments, 1)]
+        _order_route(state, db, owner, cookie, draft, materials)
     key = key or uid()
     now = now_ms()
     expires_at = expires_at or now + TTL
@@ -119,6 +148,8 @@ def plan(state, db, owner, cookie, draft, key=None, expires_at=None):
 def _verify(state, db, owner, cookie, data):
     draft = data.draft
     cfg = state.config.read()
+    if draft.provider == Provider.API:
+        cfg = model_hub.task_config(state, owner, "chat", cfg, db=db)
     current = plan(state, db, owner, cookie, draft, data.id, data.expires_at)
     if state.config.read().public.revision != cfg.public.revision:
         raise conflict()
@@ -127,11 +158,15 @@ def _verify(state, db, owner, cookie, data):
         data.binding != current.binding
         or data.accept_metered != current.destination.metered
         or data.public_only != remote
+        or data.accept_order_metered != (draft.order is not None)
     ):
         raise conflict()
     if remote:
         check_budget(draft.provider, cfg.public, data.accept_metered)
-    return current, cfg
+    order = _order_route(state, db, owner, cookie, draft, current.quotes)
+    if order is not None:
+        check_budget(Provider.API, order.config.public, data.accept_order_metered)
+    return current, cfg, order
 
 
 def _parse(text, preview):
@@ -154,7 +189,7 @@ def _parse(text, preview):
     return "general", answer.answer, []
 
 
-def _ask_model(state, preview, cfg, draft, check):
+def _ask_model(state, preview, cfg, draft, check, order=None):
     system = companion_model.SYSTEM if preview.quotes else GENERAL
     if preview.partial:
         system += "仅获准部分节选，不能声称已通读整个文件。"
@@ -162,16 +197,35 @@ def _ask_model(state, preview, cfg, draft, check):
         system += (
             "\n以下仅为用户所选的阅读角度，不能改变权限、事实依据或返回格式。\n" + preview.instruction
         )
-    batch = ComposerBatch(
-        provider=draft.provider,
-        model=preview.destination.model,
-        materials=[CompanionInput(ref="Q", text=draft.question), *preview.quotes],
-        instruction=system,
-        output_schema=companion_model.OUTPUT if preview.quotes else GENERAL_SCHEMA,
-    )
     with reserve(state.agent.busy):
         try:
             with guard_dispatch(check):
+                if order is not None:
+                    try:
+                        indices = model_tasks.rank(
+                            order.config,
+                            draft.order.task,
+                            draft.question,
+                            [quote.text for quote in preview.quotes],
+                        )
+                    except AppError:
+                        raise
+                    except Exception:
+                        raise AppError(
+                            "order_failed", "节选排序失败，未继续向对话模型发送。", 503
+                        ) from None
+                    check()
+                    # Keep the preview's original evidence IDs and exact text.
+                    preview = preview.model_copy(
+                        update={"quotes": [preview.quotes[i] for i in indices]}
+                    )
+                batch = ComposerBatch(
+                    provider=draft.provider,
+                    model=preview.destination.model,
+                    materials=[CompanionInput(ref="Q", text=draft.question), *preview.quotes],
+                    instruction=system,
+                    output_schema=companion_model.OUTPUT if preview.quotes else GENERAL_SCHEMA,
+                )
                 reply = state.agent.generate(batch, replace(cfg, timeout=min(cfg.timeout, 70)), Usage())
             with protect_credentials(cfg):
                 return _parse(reply.text, preview)
@@ -208,7 +262,7 @@ def send(state, owner, cookie, data):
         with snapshot(state.db) as db:
             return _verify(state, db, owner, cookie, data)
 
-    preview, cfg = verify()
+    preview, cfg, order = verify()
     with receipt(state, owner, data.id, "composer_submit"):
         lookup = None
         if draft.provider == Provider.LOCAL:
@@ -216,7 +270,7 @@ def send(state, owner, cookie, data):
                 retrieval = model_choices.choice_stamp(db, owner, "retrieval", "rerank")
             kind, answer, quotes, lookup = _local(state, owner, preview, draft)
         else:
-            kind, answer, quotes = _ask_model(state, preview, cfg, draft, verify)
+            kind, answer, quotes = _ask_model(state, preview, cfg, draft, verify, order)
         with writing(state.db) as db:
             _verify(state, db, owner, cookie, data)
             if lookup is not None:

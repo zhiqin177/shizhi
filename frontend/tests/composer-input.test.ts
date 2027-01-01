@@ -12,10 +12,14 @@ import {
   type VoiceInput,
   qwenInput,
 } from "@/lib/voice-input";
+import type { ModelHub } from "@/lib/model-hub";
 import { recentErrors } from "@/lib/client";
 import {
   attachFile,
   canMention,
+  canOrder,
+  currentOrder,
+  orderPermit,
   prepare,
   readInputs,
   readSources,
@@ -514,5 +518,193 @@ describe("audio and text are independent", () => {
       transcribeInput(config, mic, wav, signal),
     ).rejects.toMatchObject({ code: "stale" });
     expect(calls).toHaveLength(3);
+  });
+});
+
+describe("per-question public attachment ordering", () => {
+  const sid = ("s_" + "d".repeat(32)) as `s_${string}`;
+  const tasks = ["retrieval", "rerank"] as const;
+  const rankHub: ModelHub = {
+    schema_version: "model.hub.v1",
+    revision: id,
+    config_revision: id,
+    metered_allowed: true,
+    services: [
+      {
+        id: sid,
+        name: "示例排序",
+        base_url: "https://sort.example.com/openai/v1",
+        has_key: true,
+        enabled: true,
+        models: [
+          {
+            id: "fiction-rank",
+            manual: false,
+            extra: [],
+            tasks: [...tasks],
+            verified: [...tasks],
+            denied: [],
+          },
+        ],
+      },
+    ],
+    tasks: tasks.map((task) => ({
+      task,
+      model: "fiction-rank",
+      service: sid,
+      fallback: false,
+      local_options: [{ id: "local", label: "本机", selectable: true }],
+    })),
+  };
+  const plan = {
+    ...offer,
+    quotes: [...offer.quotes, { ref: "E2", text: "下周一再核对。" }],
+  };
+  const bound = { ...plan, binding: "b".repeat(64) };
+  const permit = orderPermit(rankHub, "rerank", draft, plan);
+  it.each(tasks)(
+    "only sends %s after checking an exact second local preview",
+    async (task) => {
+      const allowed = orderPermit(rankHub, task, draft, plan);
+      expect(currentOrder(allowed, draft, plan)).toBe(true);
+      const calls = replies(bound, answer);
+      await expect(
+        sendDraft(draft, model, plan, signal, allowed),
+      ).resolves.toEqual(answer);
+      expect(calls.map((c) => c.endpoint)).toEqual([
+        prefix + root + "/preview",
+        prefix + root + "/send",
+      ]);
+      const ordered = {
+        ...draft,
+        order: {
+          task,
+          model: "fiction-rank",
+          service: sid,
+          target: rankHub.services[0].base_url,
+          revision: id,
+        },
+      };
+      expect(calls[0].body).toEqual(ordered);
+      expect(calls[1].body).toEqual({
+        draft: ordered,
+        id,
+        binding: bound.binding,
+        expires_at: bound.expires_at,
+        confirm: true,
+        accept_metered: true,
+        accept_order_metered: true,
+        public_only: true,
+      });
+      expect(JSON.stringify(calls[1].body)).not.toContain(plan.quotes[0].text);
+    },
+  );
+  it("keeps the default single call and denies an injected order", async () => {
+    const calls = replies(answer);
+    await sendDraft(draft, model, plan, signal);
+    expect(calls[0].body).not.toHaveProperty("accept_order_metered");
+    expect(calls[0].body.draft).toEqual(draft);
+    const injected = { ...draft, order: permit.route };
+    await expect(submit(injected, plan, signal)).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(calls).toHaveLength(1);
+  });
+  it("requires separate approval, a verified route, a key and a valid amount of evidence", () => {
+    const calls = replies();
+    for (const count of [0, 1, 2, 6, 7]) {
+      expect(
+        canOrder(draft, {
+          ...offer,
+          quotes: Array(count).fill(offer.quotes[0]),
+        }),
+      ).toBe(count >= 2 && count <= 6);
+    }
+    for (const disable of [
+      (h: ModelHub) => {
+        h.metered_allowed = false;
+      },
+      (h: ModelHub) => {
+        h.services[0].enabled = false;
+      },
+      (h: ModelHub) => {
+        h.services[0].has_key = false;
+      },
+      (h: ModelHub) => {
+        h.tasks[1].fallback = true;
+      },
+      (h: ModelHub) => {
+        h.services[0].models[0].verified = ["retrieval"];
+      },
+      (h: ModelHub) => {
+        h.services[0].models[0].denied = ["rerank"];
+      },
+    ]) {
+      const hub = structuredClone(rankHub);
+      disable(hub);
+      expect(() => orderPermit(hub, "rerank", draft, plan)).toThrow();
+    }
+    expect(calls).toEqual([]);
+  });
+  it.each<Partial<Draft>>([
+    { question: "改了问题？" },
+    { attachment: "2".repeat(32) },
+    { attachment: undefined },
+    { revision: "2".repeat(64) },
+    { provider: "local" },
+    { pin: { id, version: 1 } },
+    { project: { id, version: 1 } },
+  ])("cannot carry permission to a different request %#", async (patch) => {
+    const calls = replies();
+    await expect(
+      sendDraft({ ...draft, ...patch }, model, plan, signal, permit),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(calls).toEqual([]);
+  });
+  it.each([
+    { quotes: plan.quotes.slice(0, 1) },
+    {
+      quotes: plan.quotes.map((q, i) => ({
+        ...q,
+        text: plan.quotes[1 - i].text,
+      })),
+    },
+    { quotes: [...plan.quotes, { ref: "E3", text: "额外节选" }] },
+    { partial: false },
+    { instruction: "其他指令" },
+    { destination: { ...model, target: "https://other.example.com/v1" } },
+  ])(
+    "stops at the local preview if the destination or material is different %#",
+    async (patch) => {
+      const calls = replies({ ...bound, ...patch }, answer);
+      await expect(
+        sendDraft(draft, model, plan, signal, permit),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(calls.map((c) => c.endpoint)).toEqual([
+        prefix + root + "/preview",
+      ]);
+    },
+  );
+  it("does not send on a stale binding or automatically retry an invalidated route", async () => {
+    const calls = replies(
+      Response.json(
+        { error: { code: "stale_preview", message: "已更新" } },
+        { status: 409 },
+      ),
+    );
+    await expect(
+      sendDraft(
+        draft,
+        model,
+        { ...plan, binding: "0".repeat(64) },
+        signal,
+        permit,
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(calls).toEqual([]);
+    await expect(
+      sendDraft(draft, model, plan, signal, permit),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(calls.map((c) => c.endpoint)).toEqual([prefix + root + "/preview"]);
   });
 });

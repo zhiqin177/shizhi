@@ -5,13 +5,24 @@ import { stamp, iso } from "@/lib/calendar";
 import { useReadingOption } from "@/lib/history-visibility";
 import { readChecks, timeOfDay } from "@/lib/project-daily";
 import { samePlan, planText } from "@/lib/source-plan";
-import type { AccessReview, Plan } from "@/lib/tool-access";
+import {
+  category,
+  currentPlan,
+  grouped,
+  needsReview,
+  previewGroup,
+  record,
+  sameTiming,
+  saveGroup,
+  selectionKey,
+  titles,
+  type ScheduleChange,
+  type Timing,
+} from "@/lib/settings-schedules-group";
 import {
   presets,
   projectTarget,
   scheduleTargets,
-  previewSchedule,
-  commitSchedule,
   dailyPlan,
   planLabel,
   type Target,
@@ -21,21 +32,13 @@ import { useRead, useAction } from "../use-work";
 import { ActionNotice } from "../read-ui";
 import { Choices, Group, Icon, Pending, Pop, Row } from "./controls";
 import s from "./settings.module.css";
+import css from "./sources.module.css";
 
-function sourceTitle(row: Target) {
-  if ("root" in row) return "在研项目";
-  const kind = row.entry.kind;
-  if (kind === "reports") return "报告文件";
-  if (kind === "progress_file" || kind === "progress_drop")
-    return "项目进度文件";
-  return row.kind === "news" ? "每日资讯" : "研究问答";
-}
-
-function describe(row: Target, remind: boolean) {
+function describe(row: Target, remind: boolean, name = true) {
   if ("root" in row) {
     const r = row.root;
     return [
-      r.name,
+      name && r.name,
       r.pending_count
         ? r.pending_count + " 个新项目待确认"
         : "发现新项目时由你确认",
@@ -50,34 +53,182 @@ function describe(row: Target, remind: boolean) {
   const stats = job?.stats;
   const status = job?.state;
   const report =
-    status === "failed" || status === "interrupted"
-      ? "收录未完成"
-      : status === "partial"
-        ? "部分收录"
-        : last && stats
-          ? "新增 " + stats.added + " 条"
-          : !last
-            ? "尚未收录"
-            : "已收录";
+    status === "running" || status === "queued"
+      ? "正在同步"
+      : status === "paused"
+        ? "上次收录已暂停"
+        : status === "failed" || status === "interrupted"
+          ? "收录未完成"
+          : status === "partial"
+            ? "部分收录"
+            : last && stats
+              ? "新增 " + stats.added + " 条"
+              : !last
+                ? "尚未收录"
+                : "已收录";
   const gap =
     remind && stats?.missing
       ? (row.kind === "news" ? "缺段 " : "待补回答 ") + stats.missing + " 条"
       : "";
   return [
-    row.name,
-    last ? stamp(last, iso(Date.now())) + " " + report : report,
+    name && row.name,
+    last && !["queued", "running"].includes(status ?? "")
+      ? stamp(last, iso(Date.now())) + " " + report
+      : report,
     gap,
   ]
     .filter(Boolean)
     .join(" · ");
 }
 
-function revision(target: Target) {
-  return "root" in target ? target.root.version : target.entry.version;
+function shortStatus(rows: Target[], remind: boolean) {
+  let last = 0,
+    partial = 0,
+    failed = 0,
+    paused = 0,
+    missing = 0,
+    added = 0,
+    finished = 0,
+    gaps = 0,
+    pending = 0;
+  for (const row of rows) {
+    if ("root" in row) {
+      last = Math.max(last, row.root.checked_at);
+      pending += row.root.pending_count;
+      if (row.root.issue) failed++;
+      continue;
+    }
+    if (row.blocked && row.blocked !== "正在同步") {
+      paused++;
+      continue;
+    }
+    const job = row.entry.recent;
+    last = Math.max(last, job?.finished_at ?? row.entry.last_success ?? 0);
+    if (job?.state === "partial") partial++;
+    if (job?.state === "failed" || job?.state === "interrupted") failed++;
+    if (job && (job.state === "done" || job.state === "partial")) {
+      added += job.stats.added;
+      finished++;
+    }
+    if (remind && job?.stats.missing) {
+      missing += job.stats.missing;
+      gaps++;
+    }
+  }
+  return [
+    last &&
+      ("root" in rows[0] ? "最近检查 " : "最近同步 ") +
+        stamp(last, iso(Date.now())),
+    failed && failed + " 个检查未完成",
+    partial > gaps && "部分收录 " + partial + " 个",
+    paused && paused + " 个未参与",
+    pending && pending + " 个新项目待确认",
+    missing &&
+      (rows[0].kind === "news"
+        ? "缺段 " + missing + " 条"
+        : gaps + " 个来源待补回答 " + missing + " 条"),
+    !missing && !failed && !partial && finished && "新增 " + added + " 条",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+type MemberProps = {
+  rows: Target[];
+  manage: (row: Target) => void;
+};
+
+function countLabel(rows: Target[]) {
+  return rows.length + ("root" in rows[0] ? " 个工作区" : " 个来源");
+}
+function MemberList({
+  rows,
+  manage,
+  remind,
+  disabled,
+  edit,
+}: MemberProps & { remind: boolean; disabled: boolean; edit?: () => void }) {
+  const title = titles[category(rows[0])];
+  return (
+    <span className={css.count}>
+      <Pop
+        label={title + " · 来源明细"}
+        value="来源明细"
+        tone="plus"
+        wide
+        disabled={disabled}
+      >
+        {(close) => (
+          <>
+            <div className={css.overview}>
+              <strong>
+                {title} · {countLabel(rows)}
+              </strong>
+              <small className={s.muted}>
+                当前计划&#x3000;{currentPlan(rows).label}
+              </small>
+            </div>
+            <ul className={css.members}>
+              {rows.map((row) => (
+                <li key={record(row).id}>
+                  <div>
+                    <span>{row.name}</span>
+                    <button
+                      className={s.link}
+                      type="button"
+                      aria-label={"管理 " + row.name}
+                      onClick={() => {
+                        close();
+                        manage(row);
+                      }}
+                    >
+                      管理
+                    </button>
+                  </div>
+                  <small className={s.muted}>
+                    {row.blocked ||
+                      (row.plan
+                        ? planText(row.plan)
+                        : currentPlan([row]).label)}
+                    {" · "}
+                    {describe(row, remind, false)}
+                  </small>
+                </li>
+              ))}
+            </ul>
+            <div className={s.stay}>
+              {edit && (
+                <button
+                  className={s.link}
+                  type="button"
+                  onClick={() => {
+                    close();
+                    edit();
+                  }}
+                >
+                  修改同步频率
+                </button>
+              )}
+              <button className={s.btn} type="button" onClick={close}>
+                关闭
+              </button>
+            </div>
+          </>
+        )}
+      </Pop>
+    </span>
+  );
+}
+
+function reversible(active: Target[]) {
+  return active.every((t) =>
+    t.plan ? t.plan.mode !== "fixed" || t.plan.times.length <= 8 : "root" in t,
+  );
 }
 
 function PlanMenu({
-  row,
+  rows,
+  active,
   undo,
   close,
   manage,
@@ -85,58 +236,87 @@ function PlanMenu({
   action,
   retry,
 }: {
-  row: Target;
-  undo?: Plan;
+  rows: Target[];
+  active: Target[];
+  undo?: Timing[];
   close: () => void;
   manage: () => void;
-  commit: (plan: Plan, review: AccessReview | null) => void;
+  commit: (changes: ScheduleChange[]) => void;
   action: ReturnType<typeof useAction>;
   retry: () => void;
 }) {
+  const row = active[0];
   const options = presets(row.kind);
-  const index = options.findIndex((p) => samePlan(row.plan, p));
+  const current = currentPlan(active);
+  const index = options.findIndex((p) => samePlan(current.plan, p));
   const [pick, select] = useState(index);
   const [time, edit] = useState(
-    row.plan?.mode === "fixed" ? row.plan.times[0] : "09:00",
+    current.plan?.mode === "fixed" ? current.plan.times[0] : "09:00",
   );
-  const [review, show] = useState<AccessReview | null>(null);
-  const current =
-    pick === -2 ? dailyPlan([time]) : pick === -3 ? undo : options[pick];
+  const [review, show] = useState<ScheduleChange[] | null>(null);
+  const plan = pick === -2 ? dailyPlan([time]) : options[pick];
+  const changes =
+    pick === -3 && undo
+      ? active.map((row, i) => ({ row, plan: undo[i] }))
+      : plan
+        ? active.map((row) => ({ row, plan }))
+        : [];
   const invalid =
-    !current ||
-    samePlan(row.plan, current) ||
+    !changes.some(({ row, plan }) => !sameTiming(row.plan, plan)) ||
     (pick === -2 && !timeOfDay.safeParse(time).success);
-  const display = sourceTitle(row);
-  const approved = "entry" in row && !!row.tool;
+  const display = titles[category(row)];
+  const approved =
+    changes.some(needsReview) ||
+    (changes.length > 1 && category(row) === "questions");
+  const single = rows.length === 1;
   function save() {
     if (invalid || action.disabled) return;
-    if (!approved || review) {
-      commit(current, review);
-      return;
-    }
-    void action.submit(() => previewSchedule(row, current), show);
+    if (review || !approved) commit(review ?? changes);
+    else void action.submit(() => previewGroup(changes), show);
   }
   return (
     <>
       <div className={s.stack}>
         <strong>
-          {display} · {row.name}
+          {display} ·{" "}
+          {single
+            ? row.name
+            : active.length + ("root" in row ? " 个工作区" : " 个来源")}
         </strong>
+        {rows.length !== active.length && (
+          <small className={s.muted}>
+            仅调整已启用的来源，其余 {rows.length - active.length} 个保持原状。
+          </small>
+        )}
         {index < 0 && (
           <small className={s.muted}>
-            现有计划 ·{" "}
-            {row.plan
-              ? planText(row.plan)
-              : "root" in row
-                ? "每 30 分钟检查"
-                : "原有自动计划"}
+            {current.plan === undefined
+              ? "当前频率不一，选定后统一。"
+              : "现有计划 · " +
+                (current.plan ? planText(current.plan) : current.label)}
           </small>
         )}
         {review ? (
           <>
-            <p>{review.details.impact}</p>
-            <p>{planText(review.details.schedule)}</p>
-            <p className={s.muted}>{review.details.scope}</p>
+            <strong>核对本次范围 · {countLabel(active)}</strong>
+            <small className={s.muted}>
+              只变更同步频率，不扩大读取范围。有来源失效时，整组都不更改。
+            </small>
+            {review.map(({ row, plan, review: check }) =>
+              check ? (
+                <div key={record(row).id}>
+                  <b>
+                    {row.name} · {planText(check.details.schedule)}
+                  </b>
+                  <p>{check.details.impact}</p>
+                  <p className={s.muted}>{check.details.scope}</p>
+                </div>
+              ) : (
+                <p key={record(row).id}>
+                  {row.name} · {plan ? planLabel(plan) : "每 30 分钟"}
+                </p>
+              ),
+            )}
           </>
         ) : (
           <fieldset disabled={action.disabled} className={s.bare}>
@@ -166,23 +346,38 @@ function PlanMenu({
               />
             </label>
             {undo && (
-              <button
-                className={s.link}
-                type="button"
-                aria-pressed={pick === -3}
-                onClick={() => select(-3)}
-              >
-                撤销上次修改 · {planLabel(undo)}
-                {pick === -3 ? " ✓" : ""}
-              </button>
+              <>
+                <button
+                  className={s.link}
+                  type="button"
+                  aria-pressed={pick === -3}
+                  onClick={() => select(-3)}
+                >
+                  撤销上次修改 ·{" "}
+                  {single && undo[0] ? planLabel(undo[0]) : "恢复各自计划"}
+                  {pick === -3 ? " ✓" : ""}
+                </button>
+                {pick === -3 &&
+                  !single &&
+                  active.map((r, i) => (
+                    <small key={record(r).id} className={s.muted}>
+                      {r.name} · {undo[i] ? planText(undo[i]) : "每 30 分钟"}
+                    </small>
+                  ))}
+              </>
             )}
           </fieldset>
         )}
         <ActionNotice error={action.error} retry={retry} />
+        {!reversible(active) && (
+          <small className={s.muted}>
+            含旧版或复杂计划，应用后无法一键恢复原频率。
+          </small>
+        )}
         <small className={s.muted}>
           上海时间，拾知运行时检查。
           {row.kind === "projects"
-            ? "只检查这个工作区，不会自动加入新项目。"
+            ? "仅检查已选工作区，不会自动加入新项目。"
             : "手动同步会停止定时检查，不会撤销读取授权。"}
         </small>
       </div>
@@ -214,8 +409,8 @@ function PlanMenu({
             : review
               ? "确认计划"
               : approved
-                ? "核对计划"
-                : "应用"}
+                ? "核对范围"
+                : "保存计划"}
         </button>
       </div>
     </>
@@ -223,53 +418,68 @@ function PlanMenu({
 }
 
 function SourceRow({
-  row,
+  rows,
   report,
   install,
   manage,
   retry,
-}: {
-  row: Target;
+}: MemberProps & {
   report: (m: string) => void;
-  install: (next: Target) => void;
-  manage: () => void;
+  install: (next: Target[]) => void;
   retry: () => void;
 }) {
   const [open, set] = useState(false);
-  const [undo, remember] = useState<{ plan: Plan; version: number }>();
+  const [undo, remember] = useState<{ plans: Timing[]; key: string }>();
   const action = useAction();
-  const reminder = useReadingOption("reminders");
-  const label = sourceTitle(row);
-  const chosen = row.plan
-    ? planLabel(row.plan)
-    : "root" in row
-      ? "每 30 分钟"
-      : "原有计划";
-  const value = row.blocked || chosen;
+  const reminder = useReadingOption("reminders") === "on";
+  const row = rows[0];
+  const label = titles[category(row)];
+  const single = rows.length === 1;
+  const active = rows.filter((r) => !r.blocked);
+  const busy = rows.some((r) => r.blocked === "正在同步");
+  const current = currentPlan(rows);
   function change(next: boolean) {
     if (action.busy) return;
     if (!action.blocked) action.clear();
     set(next);
   }
-  function commit(plan: Plan, review: AccessReview | null) {
+  function commit(changes: ScheduleChange[]) {
     void action.submit(
-      () => commitSchedule(row, plan, review),
+      () => saveGroup(changes, single),
       (saved) => {
+        const restorable = reversible(active);
         remember(
-          row.plan && (row.plan.mode !== "fixed" || row.plan.times.length <= 8)
-            ? { plan: row.plan, version: revision(saved) }
+          restorable
+            ? { plans: active.map((r) => r.plan), key: selectionKey(saved) }
             : undefined,
         );
         set(false);
         install(saved);
-        report(row.name + " · 已保存为" + planLabel(plan));
+        const result = currentPlan(saved);
+        const who = single
+          ? row.name
+          : label +
+            " · " +
+            saved.length +
+            ("root" in row ? " 个工作区" : " 个来源");
+        report(
+          who +
+            (result.plan === undefined
+              ? " · 已恢复各自计划"
+              : " · 已保存为" + result.label),
+        );
       },
     );
   }
   const access = () => {
     set(false);
-    manage();
+    manage(active[0] ?? row);
   };
+  const locked = busy || !active.length;
+  const key = selectionKey(active);
+  const summary = [countLabel(rows), shortStatus(rows, reminder)]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <Row
       icon={
@@ -280,25 +490,42 @@ function SourceRow({
             : "layers"
       }
       title={label}
-      detail={describe(row, reminder === "on")}
-      onClick={row.blocked ? access : () => change(true)}
+      detail={
+        <span className={css.summary} title={summary}>
+          {summary}
+        </span>
+      }
+      onClick={locked ? (busy ? retry : access) : () => change(true)}
     >
-      {row.blocked ? (
-        <button className={s.link} type="button" onClick={access}>
-          {row.blocked} <Icon name="right" />
+      <MemberList
+        rows={rows}
+        manage={manage}
+        remind={reminder}
+        disabled={action.busy}
+        edit={locked ? undefined : () => change(true)}
+      />
+      {locked ? (
+        <button
+          className={s.link}
+          type="button"
+          onClick={busy ? retry : access}
+        >
+          {busy ? "正在同步 · 刷新" : current.label} <Icon name="right" />
         </button>
       ) : (
         <Pop
-          label={label + "同步计划 · " + row.name}
-          value={value}
+          label={label + "同步计划" + (single ? " · " + row.name : "")}
+          value={current.label}
           wide
           expanded={open}
           onExpanded={change}
         >
           {(close) => (
             <PlanMenu
-              row={row}
-              undo={undo?.version === revision(row) ? undo.plan : undefined}
+              key={key}
+              rows={rows}
+              active={active}
+              undo={undo?.key === key ? undo.plans : undefined}
               close={close}
               action={action}
               manage={access}
@@ -330,24 +557,20 @@ export function SourceGroup({ manage, access, add, manual, report }: Props) {
     checks.reload();
   };
   const organize = () => start({ kind: roots?.length ? "manage" : "add" });
-  const ordered = entries
-    ?.slice()
-    .sort((a, b) => Number(a.kind === "news") - Number(b.kind === "news"));
+  const ordered = entries && grouped(entries);
   return (
     <Group
       id="sources"
       title="资料来源"
+      note={
+        !!(ordered?.length || roots?.length) && (
+          <p className={css.note}>
+            同类来源可统一同步频率。已暂停的来源不会重新开启。
+          </p>
+        )
+      }
       tools={
-        <Pop
-          tone="plus"
-          label="添加来源"
-          value={
-            <>
-              <Icon name="plus" />
-              添加来源
-            </>
-          }
-        >
+        <Pop tone="plus" label="添加来源" value="添加来源">
           {(close) => (
             <>
               {[
@@ -388,25 +611,25 @@ export function SourceGroup({ manage, access, add, manual, report }: Props) {
           </button>
         </Row>
       ) : (
-        ordered.map(
-          (row) =>
-            "entry" in row && (
-              <SourceRow
-                key={row.entry.id}
-                row={row}
-                report={report}
-                retry={retry}
-                manage={row.tool || row.entry.profile_access ? access : manage}
-                install={(next) =>
-                  list.update((values) =>
-                    values.map((r) =>
-                      "entry" in r && r.entry.id === row.entry.id ? next : r,
-                    ),
-                  )
-                }
-              />
-            ),
-        )
+        ordered.map((rows) => (
+          <SourceRow
+            key={category(rows[0])}
+            rows={rows}
+            report={report}
+            retry={retry}
+            manage={(row) =>
+              "entry" in row && (row.tool || row.entry.profile_access)
+                ? access()
+                : manage()
+            }
+            install={(next) => {
+              const updated = new Map(next.map((r) => [record(r).id, r]));
+              list.update((values) =>
+                values.map((r) => updated.get(record(r).id) ?? r),
+              );
+            }}
+          />
+        ))
       )}
       {!roots ? (
         <Pending error={checks.error} retry={checks.reload} />
@@ -421,24 +644,22 @@ export function SourceGroup({ manage, access, add, manual, report }: Props) {
           </button>
         </Row>
       ) : (
-        roots.map((root) => (
-          <SourceRow
-            key={root.id}
-            row={projectTarget(root)}
-            manage={organize}
-            retry={retry}
-            report={report}
-            install={(saved) => {
-              if ("root" in saved)
-                checks.update((values) => ({
-                  ...values,
-                  roots: values.roots.map((r) =>
-                    r.id === root.id ? saved.root : r,
-                  ),
-                }));
-            }}
-          />
-        ))
+        <SourceRow
+          rows={roots.map(projectTarget)}
+          manage={organize}
+          retry={retry}
+          report={report}
+          install={(next) => {
+            const updated = new Map(next.map((r) => [record(r).id, r]));
+            checks.update((values) => ({
+              ...values,
+              roots: values.roots.map((r) => {
+                const saved = updated.get(r.id);
+                return saved && "root" in saved ? saved.root : r;
+              }),
+            }));
+          }}
+        />
       )}
       {setup && (
         <ProjectSetup

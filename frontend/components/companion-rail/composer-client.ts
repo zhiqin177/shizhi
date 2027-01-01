@@ -1,5 +1,14 @@
 import { z } from "zod";
 import { call, ReadError } from "@/lib/client";
+import {
+  selectable,
+  serviceFor,
+  serviceName,
+  taskFor,
+  validCustomUrl,
+  type ModelHub,
+  type ServiceId,
+} from "@/lib/model-hub";
 import { lookupSchema, validQuestion } from "./contracts";
 
 const id = z.string().regex(/^[a-f0-9]{32}$/);
@@ -113,6 +122,75 @@ export type Draft = {
   skill?: Pick<InputSkill, "skill" | "version" | "draft_id" | "draft_version">;
 };
 
+/** A saved preference only names a candidate. No extra call until this
+ * attachment's preview, question, service, task and price have been reviewed. */
+export type OrderTask = "retrieval" | "rerank";
+export type OrderPermit = {
+  route: {
+    task: OrderTask;
+    service: ServiceId;
+    model: string;
+    target: string;
+    revision: string;
+  };
+  title: string;
+  source: string;
+  binding: string;
+};
+
+export function canOrder(draft?: Draft, plan?: InputPreview) {
+  return !!(
+    draft?.provider === "api" &&
+    draft.attachment &&
+    !draft.project &&
+    !draft.pin &&
+    plan?.destination.provider === "api" &&
+    plan.destination.ready &&
+    plan.destination.metered &&
+    plan.quotes.length >= 2 &&
+    plan.quotes.length <= 6
+  );
+}
+export function orderPermit(
+  hub: ModelHub,
+  task: OrderTask,
+  draft: Draft,
+  plan: InputPreview,
+): OrderPermit {
+  check((task === "retrieval" || task === "rerank") && canOrder(draft, plan));
+  const selection = taskFor(hub, task);
+  check(
+    !selection.fallback &&
+      selection.service !== "local" &&
+      selectable(hub, selection),
+  );
+  const account = serviceFor(hub, selection.service);
+  check(account.has_key && validCustomUrl(account.base_url));
+  return {
+    route: {
+      task,
+      service: account.id,
+      model: selection.model,
+      target: account.base_url,
+      revision: hub.revision,
+    },
+    title: serviceName(hub, account.id),
+    source: JSON.stringify(draft),
+    binding: plan.binding,
+  };
+}
+export function currentOrder(
+  permit: OrderPermit,
+  draft?: Draft,
+  plan?: InputPreview,
+) {
+  return (
+    canOrder(draft, plan) &&
+    permit.source === JSON.stringify(draft) &&
+    permit.binding === plan?.binding
+  );
+}
+
 // Recognise mentions after Chinese text and punctuation, not inside an email.
 export function canMention(before: string) {
   return !/[a-zA-Z0-9._%+@＠-]$/u.test(before);
@@ -196,7 +274,28 @@ export async function sendDraft(
   choice: InputModel,
   prepared: InputPreview | undefined,
   signal: AbortSignal,
+  permit?: OrderPermit,
 ) {
+  if (permit) {
+    check(prepared && currentOrder(permit, draft, prepared));
+    verifyScope(draft, choice, prepared);
+    const ordered = { ...draft, order: permit.route };
+    // The server binds both destinations. A second local preview must have
+    // exactly the same visible excerpts as the one the reader opted into.
+    const selected = await prepare(ordered, choice, signal);
+    signal.throwIfAborted();
+    check(
+      selected.partial === prepared.partial &&
+        selected.instruction === prepared.instruction &&
+        selected.quotes.length === prepared.quotes.length &&
+        selected.quotes.every(
+          (q, i) =>
+            q.ref === prepared.quotes[i].ref &&
+            q.text === prepared.quotes[i].text,
+        ),
+    );
+    return dispatch(ordered, selected, signal, true);
+  }
   const selection = prepared ?? (await prepare(draft, choice, signal));
   signal.throwIfAborted();
   verifyScope(draft, choice, selection);
@@ -210,7 +309,17 @@ export async function submit(
   plan: InputPreview,
   signal: AbortSignal,
 ) {
+  return dispatch(draft, plan, signal, false);
+}
+async function dispatch(
+  draft: Draft,
+  plan: InputPreview,
+  signal: AbortSignal,
+  ordered: boolean,
+) {
   const { id, binding, expires_at, destination } = plan;
+  const hasOrder = "order" in draft;
+  check(ordered === hasOrder && (!ordered || canOrder(draft, plan)));
   check(
     draft.provider === destination.provider &&
       destination.ready &&
@@ -222,6 +331,7 @@ export async function submit(
     expires_at,
     draft,
     accept_metered: destination.metered,
+    ...(ordered ? { accept_order_metered: true } : {}),
     public_only: draft.provider !== "local",
     confirm: true,
   });

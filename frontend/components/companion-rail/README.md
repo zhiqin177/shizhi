@@ -18,7 +18,11 @@
 | POST `reading/companion/input/preview` 或 `send` 子路径 | 后端核对范围，按当次确认提交 |
 | GET / PUT `settings/voice/input` | 查看和设置转写方式 |
 | POST `reading/voice/input` | 转写当次录音 |
-| POST `settings/api/check` | 由设置界面查询模型或验证连接 |
+| GET `settings/model-hub` | 获取接口、用途、验证状态和当前偏好 |
+| POST `settings/model-hub/catalog` 或 `verify` | 读取模型目录或按指定用途验证 |
+| PUT `settings/model-hub/service` 或 `choices` | 保存接口或按用途保存选择 |
+| POST `reading/pins/vision/preview` 或 `confirm` | 核对本次公开图片并按确认的范围读取 |
+| POST `settings/api/check` | 保留原接口的兼容验证 |
 
 ## 宿主接入约定
 

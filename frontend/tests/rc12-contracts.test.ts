@@ -3,7 +3,7 @@ import { describe, it, expect } from "vitest";
 import { allowed, gateway } from "@/lib/gateway";
 import { bodyLimit, deadline } from "@/lib/management";
 import { permitted } from "@/lib/skill-delivery";
-import { passages } from "@/lib/qwen-voice";
+import { passages, qwenSetupHint } from "@/lib/qwen-voice";
 
 const id = "a".repeat(32);
 const root = "/api/v1/desk/";
@@ -114,5 +114,39 @@ describe("desktop consent paths", () => {
     expect(permitted({ skill: "open-technology", version: 2 }, box)).toBe(
       false,
     );
+  });
+});
+
+describe("千问的密钥、计费与录音分别指向对应设置", () => {
+  const ready = { enabled: true, has_key: true, metered: true };
+
+  it("无密钥的朗读需配置接口，不能提示授权麦克风", () => {
+    const text = qwenSetupHint(
+      { enabled: false, has_key: false, metered: false },
+      false,
+    );
+    expect(text).toContain("模型与服务 → API 配置 → 添加接口");
+    expect(text).toContain("百炼北京地域的兼容地址和密钥");
+    expect(text).toContain("模型配置");
+    expect(text).not.toContain("管理原千问语音");
+    expect(text).toContain("权限管理");
+    expect(text).toContain("按量调用");
+    expect(text).not.toContain("麦克风");
+  });
+
+  it("停用时承认已保存的密钥，不要求用户重填", () => {
+    const text = qwenSetupHint({ ...ready, enabled: false }, false);
+    expect(text).toContain("密钥已保存");
+    expect(text).toContain("模型与服务 → API 配置 → 管理原千问语音");
+    expect(text).toContain("启用此接口");
+    expect(text).not.toMatch(/填写|按量调用|麦克风/);
+  });
+
+  it("单独缺录音授权时不引导重配 API，已获准的朗读没有提示", () => {
+    const text = qwenSetupHint(ready, true);
+    expect(text).toContain("权限管理");
+    expect(text).toContain("麦克风");
+    expect(text).not.toMatch(/按量调用|API/);
+    expect(qwenSetupHint(ready, false)).toBe("");
   });
 });

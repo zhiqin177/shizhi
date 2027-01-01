@@ -9,13 +9,14 @@ from hashlib import sha256
 from app.core.config import ALLOWED_MODEL
 from app.core.errors import AppError, conflict
 from app.models.library import now_ms, uid
+from app.models.model_choices import ModelChoice
 from app.repositories import sessions
 from app.repositories.audit import log
 from app.repositories.owned import snapshot, writing
 from app.schemas import companion_model as spec
 from app.schemas.contracts import Provider, Usage
 from app.services import companion_material as material
-from app.services import model_choices
+from app.services import hub_store, model_choices, model_hub
 from app.services.agent import unique_keys
 from app.services.organizer import NUMBERS
 from app.services.permissions import METERED, check_budget
@@ -84,6 +85,24 @@ def _session(db, owner, token, cfg):
 def _route(state, db, owner, cfg):
     if state.demonstration:
         raise AppError("demo_only", "演示环境不能发送材料。", 403)
+    chat = model_hub.resolve(state, owner, "chat", state.config.read(), db=db)
+    if chat:
+        provider_id = chat.model if chat.service == "local" else "api"
+        if provider_id not in {"chatgpt", "deepseek", "api"}:
+            raise AppError("model_not_ready", "对话问答当前使用本机检索，请先选择可用的对话模型。", 409)
+        if chat.config != cfg:
+            raise conflict()
+        option = next(
+            o for o in model_choices.options(state, cfg.public, "text", False) if o.key == provider_id
+        )
+        return checked_route(state, cfg, Provider(provider_id), option), db.get(
+            ModelChoice, (owner, "chat")
+        ).version
+    # Existing installations may have a single v1 text preference. A newly
+    # configured lightweight generator is never a grant to use it for chat.
+    prior = db.get(ModelChoice, (owner, "text"))
+    if prior and hub_store.service_id(prior.choice):
+        raise AppError("model_not_ready", "请先单独选择对话问答模型。", 409)
     choice = model_choices.resolve(db, owner, state, cfg.public, "text")
     if choice.selected not in ("chatgpt", "deepseek", "api"):
         raise AppError("model_not_ready", "请先在模型与服务中选择文本模型。", 409)
@@ -162,7 +181,7 @@ def _slots(state):
 
 
 def preview(state, db, owner, token, data, stamp):
-    cfg = state.config.read()
+    cfg = model_hub.task_config(state, owner, "chat", state.config.read(), db=db)
     slot = Slot(owner, _session(db, owner, token, cfg), data.source, stamp, now_ms())
     slots = _slots(state)
     for key, old in list(slots.items()):
@@ -179,7 +198,7 @@ def preview(state, db, owner, token, data, stamp):
 
 def _lookup(state, db, owner, token, data):
     slot = _slots(state).get(data.id)
-    cfg = state.config.read()
+    cfg = model_hub.task_config(state, owner, "chat", state.config.read(), db=db)
     if (
         not slot
         or slot.owner != owner

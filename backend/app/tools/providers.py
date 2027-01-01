@@ -120,17 +120,27 @@ async def api_address(base: str) -> tuple[str, str, str]:
     return f"https://{ip}{port}{parsed.path}/chat/completions", parsed.netloc, host
 
 
+BUILTIN_ENDPOINTS = frozenset(
+    (
+        "https://aihubmix.com/v1",
+        "https://ark.cn-beijing.volces.com/api/v3",
+        "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    )
+)
+
+
 async def composer_address(base: str) -> tuple[str, str, str]:
-    """The named AIHubMix connector has one immutable TLS authority and path.
+    """Each named connector has one immutable TLS authority and path.
 
     Generic endpoints always require globally routable DNS. Some macOS network
     extensions resolve even the official service to a synthetic benchmark IP.
     Accept only that single, unmixed mapping for this fixed provider. Pin the
     address and retain verified TLS with the provider's exact SNI and Host.
     """
-    if base != "https://aihubmix.com/v1":
+    if base not in BUILTIN_ENDPOINTS:
         return await api_address(base)
-    host = "aihubmix.com"
+    parsed = urlsplit(base)
+    host = parsed.hostname
     rows = await asyncio.get_running_loop().getaddrinfo(host, 443, type=socket.SOCK_STREAM)
     addresses = [row[4][0] for row in rows]
     virtual = len(set(addresses)) == 1 and ipaddress.ip_address(addresses[0]) in ipaddress.ip_network(
@@ -139,7 +149,23 @@ async def composer_address(base: str) -> tuple[str, str, str]:
     if not addresses or (not virtual and not all(public_ip(ip) for ip in addresses)):
         raise ProviderError("unsafe_address")
     ip = next((value for value in addresses if ":" not in value), f"[{addresses[0]}]")
-    return f"https://{ip}/v1/chat/completions", host, host
+    return f"https://{ip}{parsed.path}/chat/completions", host, host
+
+
+async def classify_ark_error(response):
+    # An ordinary 404 can mean a wrong URL. Only an explicit provider code is
+    # evidence that this account lacks access. Never forward the error body.
+    raw = bytearray()
+    async for chunk in response.aiter_bytes():
+        if len(raw) + len(chunk) > 8192:
+            return
+        raw.extend(chunk)
+    try:
+        code = json.loads(raw)["error"]["code"]
+    except (ValueError, TypeError, KeyError):
+        return
+    if code == "ModelNotOpen":
+        raise ProviderError("model_denied")
 
 
 async def compatible(
@@ -199,9 +225,7 @@ async def transcribe_audio(model: str, wav: str, cfg: PrivateSettings, stats: Us
 async def _completion(data, cfg, stats, *, attempts: int, composer: bool) -> Reply:
     async with asyncio.timeout(cfg.timeout):
         address = (
-            composer_address
-            if composer or cfg.public.base_url == "https://aihubmix.com/v1"
-            else api_address
+            composer_address if composer or cfg.public.base_url in BUILTIN_ENDPOINTS else api_address
         )
         endpoint, authority, hostname = await address(cfg.public.base_url)
         headers = {
@@ -227,6 +251,11 @@ async def _completion(data, cfg, stats, *, attempts: int, composer: bool) -> Rep
                         extensions={"sni_hostname": hostname},
                     ) as response:
                         if response.status_code != 200:
+                            if (
+                                response.status_code == 404
+                                and cfg.public.base_url == "https://ark.cn-beijing.volces.com/api/v3"
+                            ):
+                                await classify_ark_error(response)
                             raise ProviderError(
                                 {401: "auth", 403: "auth", 402: "limit", 429: "limit"}.get(
                                     response.status_code, "upstream"

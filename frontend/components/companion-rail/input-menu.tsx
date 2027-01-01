@@ -10,7 +10,7 @@ import { QuotesIcon } from "@phosphor-icons/react/dist/csr/Quotes";
 import { SparkleIcon } from "@phosphor-icons/react/dist/csr/Sparkle";
 import { StackIcon } from "@phosphor-icons/react/dist/csr/Stack";
 import { XIcon } from "@phosphor-icons/react/dist/csr/X";
-import { CaretRight, FileText } from "../icons";
+import { FileText } from "../icons";
 import { DeskLink } from "../desk-navigation";
 import { route } from "@/lib/reading-navigation";
 import { explain } from "@/lib/client";
@@ -21,9 +21,12 @@ import {
   type InputOptions,
   type InputItem,
 } from "./composer-client";
+import { AttachmentOrder, type AttachmentReview } from "./attachment-order";
+import { FigureVision } from "./figure-vision";
 import s from "./input.module.css";
 
-export type Menu = "add" | "models" | "skills" | "pins" | "projects";
+export type Menu =
+  "add" | "models" | "skills" | "pins" | "projects" | "vision" | "order";
 const art = {
   "model-evaluation": StackIcon,
   "ai-products": GlobeIcon,
@@ -33,10 +36,12 @@ const art = {
   "open-technology": SparkleIcon,
 };
 const titles = {
-  add: "添加内容",
+  add: "添加到本次提问",
   skills: "调用 Skill",
   models: "选择模型",
   pins: "引用原文",
+  vision: "读一张公开图片",
+  order: "文件节选与排序",
   projects: "选择在研项目",
 };
 
@@ -202,6 +207,7 @@ type MenuProps = {
   selectModel: (choice: InputModel) => void;
   refresh: () => void;
   id: string;
+  attachment?: AttachmentReview;
 };
 export function InputMenu({
   active,
@@ -215,6 +221,7 @@ export function InputMenu({
   selectSkill,
   selectModel,
   refresh,
+  attachment,
   id,
 }: MenuProps) {
   const ref = useRef<HTMLDivElement>(null);
@@ -222,7 +229,7 @@ export function InputMenu({
   useEffect(() => {
     const box = ref.current;
     const focus =
-      box?.querySelector<HTMLInputElement>("input") ??
+      box?.querySelector<HTMLInputElement>("input:not([hidden])") ??
       box?.querySelector<HTMLButtonElement>(
         "button:not([disabled]):not([data-close])",
       );
@@ -233,23 +240,35 @@ export function InputMenu({
     body = (
       <>
         <button type="button" onClick={upload}>
-          <FileText size={18} aria-hidden />
+          <i className={s.addFile} aria-hidden />
           <span>添加文件</span>
-          <CaretRight aria-hidden size={13} />
+          <i className={s.nextOption} aria-hidden />
         </button>
         <button type="button" onClick={() => open("pins")}>
-          <QuotesIcon aria-hidden weight="fill" size={18} />
+          <i className={s.addQuote} aria-hidden />
           <span>引用原文</span>
-          <CaretRight aria-hidden size={13} />
+          <i className={s.nextOption} aria-hidden />
         </button>
         <button type="button" onClick={() => open("skills")}>
-          <SparkleIcon aria-hidden weight="fill" size={18} />
+          <i className={s.addSkill} aria-hidden />
           <span>调用 Skill</span>
-          <AtIcon size={14} aria-hidden />
+          <i className={s.nextOption} aria-hidden />
+        </button>
+        <button type="button" onClick={() => open("vision")}>
+          <i className={s.addImage} aria-hidden />
+          <span>读公开图片</span>
+          <i className={s.nextOption} aria-hidden />
         </button>
       </>
     );
-  } else if (active === "pins" || active === "projects")
+  } else if (active === "order")
+    body = attachment ? (
+      <AttachmentOrder {...attachment} />
+    ) : (
+      <p>附件已移除。</p>
+    );
+  else if (active === "vision") body = <FigureVision />;
+  else if (active === "pins" || active === "projects")
     body = <Sources key={active} type={active} setItem={choose} />;
   else if (!data)
     body = (
@@ -300,7 +319,7 @@ export function InputMenu({
             </button>
           );
         })}
-        <DeskLink href={route("models")}>模型与服务</DeskLink>
+        <DeskLink href={route("models")}>配置对话和语音模型</DeskLink>
       </>
     );
   return (
@@ -313,6 +332,7 @@ export function InputMenu({
       aria-label={titles[active]}
       data-menu={active}
       onKeyDown={(e) => {
+        if ((e.target as HTMLElement).tagName === "SELECT") return;
         if (e.key === "Escape") {
           e.preventDefault();
           e.stopPropagation();
@@ -322,7 +342,7 @@ export function InputMenu({
         if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
         const all = Array.from(
           e.currentTarget.querySelectorAll<HTMLElement>(
-            "button:not([disabled]),a,input",
+            "button:not([disabled]),a,input:not([hidden])",
           ),
         );
         if (!all.length) return;
@@ -333,26 +353,19 @@ export function InputMenu({
         ]?.focus();
       }}
     >
-      {active !== "add" && (
-        <header>
-          <strong>{titles[active]}</strong>
-          <small>
-            {active === "skills" && data
-              ? data.skills.length + " 项"
-              : active === "models"
-                ? "本次提问"
-                : ""}
-          </small>
-          <button
-            data-close
-            type="button"
-            aria-label="关闭菜单"
-            onClick={close}
-          >
-            <XIcon size={16} weight="bold" aria-hidden />
-          </button>
-        </header>
-      )}
+      <header>
+        <strong>{titles[active]}</strong>
+        <small>
+          {active === "skills" && data
+            ? data.skills.length + " 项"
+            : active === "models"
+              ? "本次提问"
+              : ""}
+        </small>
+        <button data-close type="button" aria-label="关闭菜单" onClick={close}>
+          <i className={s.closeMenu} aria-hidden />
+        </button>
+      </header>
       {body}
     </div>
   );

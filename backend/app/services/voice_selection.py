@@ -78,6 +78,8 @@ def validate(state, owner, cfg, data, caps):
 
 
 def save(state, owner, cookie, data, caps, pref):
+    from app.services import model_hub
+
     config = state.config
     with writing(state.db) as db, config.lock:
         cfg = config.read()
@@ -85,6 +87,7 @@ def save(state, owner, cookie, data, caps, pref):
             raise conflict()
         if (
             cfg.public.revision != data.config_revision
+            or model_hub.resolve(state, owner, "voice_input", cfg, db=db) is not None
             or _load(db, config, owner).revision != data.revision
         ):
             raise conflict()

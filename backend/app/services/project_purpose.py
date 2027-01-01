@@ -18,7 +18,7 @@ from app.repositories.audit import log
 from app.repositories.owned import owned, snapshot, writing
 from app.schemas import project_purpose as spec
 from app.schemas.contracts import Category, Material, Provider, Usage
-from app.services import model_choices, projects
+from app.services import model_choices, model_hub, projects
 from app.services.agent import unique_keys
 from app.services.organizer import NUMBERS, PRIVATE
 from app.services.permissions import HIDDEN, METERED, UNSAFE, check_budget
@@ -162,7 +162,7 @@ def _plan(state, db, owner, cfg, data, row):
 
 
 def preview(state, db, owner, token, data):
-    cfg = state.config.read()
+    cfg = model_hub.task_config(state, owner, "text", state.config.read(), db=db)
     tag = _session(state, db, owner, token, cfg)
     at = now_ms()
     row = Authoring(id=uid(), owner_id=owner, created_at=at, status="preview", session_tag=tag)
@@ -187,7 +187,7 @@ def preview(state, db, owner, token, data):
 
 def _lookup(state, db, owner, token, key):
     row = owned(db, Authoring, owner, key)
-    cfg = state.config.read()
+    cfg = model_hub.task_config(state, owner, "text", state.config.read(), db=db)
     if row.session_tag != _session(state, db, owner, token, cfg):
         raise conflict()
     if not 0 <= now_ms() - row.created_at < TTL:

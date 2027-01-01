@@ -1,6 +1,14 @@
 # 版本记录 · Changelog
 
-## main · 2027-01-01
+## main · 2027-01-01 · 设置 1.7
+
+- 通过地址和 API Key 接入 OpenAI 兼容服务。支持多个账号、读取目录和手动补录。
+- 七项用途分别验证和保存。伴读可以读取确认过的公开图片，为本次问题排列公开节选，分开选择转写和朗读模型。
+- 研究问答、每日资讯和在研项目按类型设置同步频率，保留逐来源状态和已有授权。详见[操作指南](docs/guide.md#模型与服务)。
+
+Configure OpenAI-compatible endpoints and choose models independently for seven tasks. The reading assistant supports public images and optional excerpt ranking. Sync schedules are grouped by content type. Paused sources stay paused.
+
+## 2027-01-01 · 首次收录与项目识别
 
 - 收录本机 Agent 研究问答时，可独立选择近 7 天、近 30 天、全部或自定义日期。支持按来源补收，保留原有同步安排。
 - 在研项目可从已授权的应用识别。同名线索并排核对，位置明确且核验通过时可直接加入。工作区支持按日检查，新项目仍由本人确认。

@@ -135,11 +135,13 @@ export function Group({
   id,
   title,
   tools,
+  note,
   children,
 }: {
   id: string;
   title: string;
   tools?: ReactNode;
+  note?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -154,6 +156,7 @@ export function Group({
         <div className={s.actions}>{tools}</div>
       </header>
       <div className={s.card}>{children}</div>
+      {note}
     </section>
   );
 }

@@ -1,0 +1,21 @@
+.target,
+.answer {
+  overflow-wrap: anywhere;
+}
+.target strong,
+.answer strong {
+  display: block;
+  color: var(--heading);
+  font-weight: 550;
+}
+.preview {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 126px;
+  object-fit: contain;
+  border-radius: 6px;
+}
+.answer {
+  white-space: pre-wrap;
+}

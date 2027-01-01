@@ -10,7 +10,7 @@ from app.core.errors import AppError, conflict
 from app.schemas import voice_input as spec
 from app.schemas.contracts import Usage
 from app.schemas.qwen_voice import QwenSetting
-from app.services import voice, voice_selection
+from app.services import voice, voice_hub, voice_selection
 from app.services.composer_once import check_session, receipt, reserve
 from app.tools import providers, qwen_voice, voice_sample
 from app.tools.accounts import guard_dispatch
@@ -41,34 +41,58 @@ def _ready(cfg, provider, model):
     )
 
 
+def _selected(cfg, route):
+    bound = route.config
+    ready = voice_hub.ready(route.service, route.model, "voice_input", bound)
+    dedicated = voice_hub.realtime(route.service, route.model, bound)
+    key = ("qwen" if dedicated else "api") if ready else "local"
+    return spec.VoiceInput(
+        revision=route.revision,
+        config_revision=cfg.public.revision,
+        preferred=key,
+        effective=key,
+        model=route.model if ready else "",
+        api_model=route.model if key == "api" else "",
+        api_target=bound.public.base_url if key == "api" else "",
+        api_ready=key == "api",
+        qwen_ready=key == "qwen",
+        metered_allowed=cfg.public.metered_allowed,
+        verified=ready,
+    )
+
+
 def status(state, owner):
-    config = state.config
-    with config.lock:
-        cfg = config.read()
-        pref = voice_selection.read(state, owner)
-        c = cfg.public
-        with protect_credentials(cfg):
-            checked = pref.verified_revision in (c.revision, _stamp(c, pref.preferred)) and _ready(
-                cfg, pref.preferred, pref.model
-            )
-            model = (
-                pref.model
-                if checked and pref.preferred == "api" and not private_text(pref.model)
-                else c.model
-            )
-            return spec.VoiceInput(
-                revision=pref.revision,
-                config_revision=c.revision,
-                preferred=pref.preferred,
-                effective=pref.preferred if checked else "local",
-                model=pref.model if checked else "",
-                api_model=model,
-                api_target=c.base_url if c.enabled else "",
-                api_ready=bool(c.enabled and c.has_key and c.base_url),
-                qwen_ready=bool(cfg.qwen_enabled and cfg.qwen_key),
-                metered_allowed=c.metered_allowed,
-                verified=checked,
-            )
+    with state.config.lock:
+        cfg = state.config.read()
+        route = voice_hub.selection(state, owner, "voice_input", cfg)
+        return _selected(cfg, route) if route else _legacy(state, owner, cfg)
+
+
+def _legacy(state, owner, cfg):
+    pref = voice_selection.read(state, owner)
+    c = cfg.public
+    with protect_credentials(cfg):
+        checked = pref.verified_revision in (c.revision, _stamp(c, pref.preferred)) and _ready(
+            cfg, pref.preferred, pref.model
+        )
+        model = (
+            pref.model
+            if checked and pref.preferred == "api" and not private_text(pref.model)
+            else c.model
+        )
+        return spec.VoiceInput(
+            revision=pref.revision,
+            config_revision=c.revision,
+            preferred=pref.preferred,
+            effective=pref.preferred if checked else "local",
+            model=pref.model if checked else "",
+            api_model=model,
+            api_target=c.base_url if c.enabled else "",
+            api_ready=bool(c.enabled and c.has_key and c.base_url),
+            qwen_ready=bool(cfg.qwen_enabled and cfg.qwen_key),
+            metered_allowed=c.metered_allowed,
+            verified=checked,
+        )
 
 
 def _recognize(engine, model, cfg, wav, check):
@@ -121,7 +145,8 @@ def change(state, owner, cookie, data):
         with config.lock:
             cfg = config.read()
             if (
-                voice_selection.read(state, owner).revision != data.revision
+                voice_hub.selection(state, owner, "voice_input", cfg) is not None
+                or voice_selection.read(state, owner).revision != data.revision
                 or cfg.public.revision != data.config_revision
             ):
                 raise conflict()
@@ -158,8 +183,9 @@ def dictate(state, owner, cookie, data):
     def check():
         with config.lock:
             voice.require(config, owner, data.revision)
-            current = status(state, owner)
             cfg = config.read()
+            route = voice_hub.selection(state, owner, "voice_input", cfg)
+            current = _selected(cfg, route) if route else _legacy(state, owner, cfg)
             if (current.revision, current.config_revision, current.effective, current.model) != (
                 data.selection,
                 data.config_revision,
@@ -168,14 +194,24 @@ def dictate(state, owner, cookie, data):
             ):
                 raise conflict()
         check_session(state, owner, cookie, cfg)
-        return cfg
+        return cfg, route
 
-    cfg = check()
+    cfg, route = check()
     pcm = voice.checked_pcm(data.wav)
     fallback = False
     with reserve(state.voice_input_lock), receipt(state, owner, data.request_id, "voice_input_dictate"):
         try:
-            text = _recognize(data.engine, data.model, cfg, data.wav, check)
+            if route is None:
+                text = _recognize(data.engine, data.model, cfg, data.wav, check)
+            else:
+                try:
+                    text = voice_hub.recognize(
+                        route.service, route.model, route.config, data.wav, check
+                    )
+                except providers.ProviderError:
+                    raise AppError(
+                        "voice_model_unavailable", "语音接口没有返回可用的转写。", 503
+                    ) from None
         except AppError as exc:
             # Never convert a withdrawal, invalid recording, unsafe output or stale
             # destination into permission to continue. Retry only on this Mac.

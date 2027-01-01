@@ -77,7 +77,17 @@ export function managementAllowed(
 export function bodyLimit(name: string, method: string) {
   if (
     method === "POST" &&
-    (name === "discovery/connect" || name === "collection/preview")
+    ["reading/pins/vision/preview", "reading/pins/vision/confirm"].includes(
+      name,
+    )
+  )
+    return 3 * 1024 * 1024;
+  if (method === "PUT" && name === "settings/model-hub/service") return 16_384;
+  if (
+    method === "POST" &&
+    (name === "discovery/connect" ||
+      name === "collection/preview" ||
+      name === "settings/source-schedules")
   )
     return 65_536;
   if (
@@ -126,6 +136,12 @@ export function deadline(name: string, method = "GET") {
     return 125_000;
   if (name === "reading/voice/qwen/confirm") return 55_000;
   if (name === "reading/voice/input") return 120_000;
+  if (name === "reading/pins/vision/confirm") return 90_000;
+  if (name === "settings/model-hub/verify") return 100_000;
+  if (name === "settings/model-hub/catalog") return 24_000;
+  if (name === "settings/model-hub" || name === "settings/model-hub/choices")
+    return 45_000;
+  if (name === "settings/model-hub/service") return 24_000;
   if (name === "settings/api/check") return 72_000;
   if (name === "settings/voice/input" && method === "PUT") return 95_000;
   if (name === "reading/companion/input/send") return 96_000;

@@ -4,6 +4,7 @@ from pydantic import Field, SecretStr, StrictBool
 
 from app.schemas.contracts import Model
 from app.schemas.library import Consent
+from app.schemas.model_hub import ModelID, Service
 from app.schemas.voice import Revision
 
 Kind = Literal["transcribe", "speak"]
@@ -25,8 +26,18 @@ class QwenChange(Consent):
     clear: StrictBool = False
 
 
+class VoiceOutput(Model):
+    schema_version: Literal["voice.output.v1"] = "voice.output.v1"
+    service: Service | Literal["local"]
+    model: ModelID
+    target: str = Field(max_length=384)
+    legacy: StrictBool
+    revision: Revision
+
+
 class QwenPreview(Model):
     revision: Revision
+    output: VoiceOutput | None = None
     kind: Kind
     microphone: Revision | None = None
     text: str = Field(default="", max_length=360, repr=False)

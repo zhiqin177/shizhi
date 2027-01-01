@@ -4,6 +4,7 @@ import { historyEnabled, useHistoryEnabled } from "@/lib/history-visibility";
 import { useAction, useRead, useDirty } from "../use-work";
 import { ReadState } from "../work";
 import { ArticleReader } from "../desktop-reader/article";
+import { LocalReadout } from "../desktop-readout";
 import { ActionNotice, sourceLabel } from "../read-ui";
 import { ReportMarkdown } from "../report-markdown";
 import { ReadError } from "@/lib/client";
@@ -32,6 +33,7 @@ export type ReadingTarget = api.Target & {
   fromFeed?: boolean;
 };
 type Controls = {
+  desktop?: boolean;
   target: ReadingTarget;
   back: () => void;
   turn: (t: ReadingTarget) => void;
@@ -425,6 +427,7 @@ function Quote({
 
 function Paper({
   d,
+  desktop,
   target,
   turn,
   back,
@@ -673,6 +676,16 @@ function Paper({
           </h1>
           <Source item={d.item} open={locateSource} />
           <div className="paper-tools">
+            {hasBody &&
+              (daily || ["original", "manual"].includes(d.body_kind)) && (
+                <LocalReadout
+                  desktop={desktop}
+                  title="朗读原文"
+                  className="paper-readout"
+                  scope={d.item.key + ":" + d.item.version}
+                  text={daily ? (original?.text ?? "") : d.body}
+                />
+              )}
             {canQuote && (
               <button onClick={capture}>
                 <i className="sz-art sz-clip" aria-hidden />

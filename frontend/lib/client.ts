@@ -133,6 +133,13 @@ const problems: Record<string, string> = {
   skill_local: "个人研究及项目只可在本机使用。",
   skill_question_changed: "此 Skill 需要使用保存的研究问题。",
   skill_scope: "项目与进度只查所选项目，请先移除其他材料。",
+  order_scope:
+    "仅限 API 对话和本次公开附件的 2 至 6 条节选，未附加原文或项目。",
+  order_failed: "节选排序失败，没有继续发送给对话模型。未自动重试。",
+  service_limit: "已达到接口数量上限，请先移除不再使用的接口。",
+  unsafe_config: "本机接口配置暂不可用，请重新核对。",
+  vision_local: "尚未选用图像模型，原图留在本机。",
+  vision_failed: "无法核对图像模型返回的结果，未自动重试。",
   attachment_expired: "附件已过期，请移除后重新选择。",
   file_busy: "临时附件过多，请先移除不用的文件。",
   voice_device:

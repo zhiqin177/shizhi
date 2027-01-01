@@ -49,8 +49,22 @@ const dictated = z.strictObject({
 export type VoiceInput = z.infer<typeof prefs>;
 export type VoiceEngine = z.infer<typeof engine>;
 export const readInput = (signal: AbortSignal) => call(path, prefs, signal);
-export const routeName = (p: VoiceInput) =>
-  p.effective === "qwen" ? "千问" : p.effective === "api" ? p.model : "本机";
+export function routeName(p: VoiceInput) {
+  if (p.effective === "qwen") return "千问";
+  if (p.effective === "local") return "本机";
+  const services: Record<string, string> = {
+    "https://aihubmix.com/v1": "AIHubMix",
+    "https://dashscope.aliyuncs.com/compatible-mode/v1": "百炼",
+    "https://ark.cn-beijing.volces.com/api/v3": "方舟",
+  };
+  const name = services[p.api_target];
+  return name ? name + " · " + p.model : p.model;
+}
+export function routeTitle(p: VoiceInput) {
+  if (p.effective === "local") return "本机";
+  if (p.effective === "qwen") return "阿里云百炼 · 北京 · " + p.model;
+  return p.api_target + " · " + p.model;
+}
 const key = () => crypto.randomUUID().replaceAll("-", "");
 
 export async function setInput(
@@ -108,6 +122,9 @@ export function sameInput(a: VoiceInput, b: VoiceInput) {
     a.revision === b.revision &&
     a.config_revision === b.config_revision &&
     a.effective === b.effective &&
+    a.api_target === b.api_target &&
+    a.verified === b.verified &&
+    a.metered_allowed === b.metered_allowed &&
     a.model === b.model
   );
 }

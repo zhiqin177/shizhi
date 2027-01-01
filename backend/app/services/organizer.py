@@ -138,7 +138,7 @@ def checked_source(db, owner, pick, position, cfg, *, daily=False):
         not text
         or len(text) > 400
         or private_text(text)
-        or secret_in(text, cfg.invite, cfg.api_key)
+        or secret_in(text, *cfg.secrets)
         or INJECTION.search(text)
         or quality.noise(title)
         or quality.noise(text)
@@ -174,7 +174,7 @@ def parse_notes(raw, materials, cfg):
             or private_text(body)
             or PRIVATE.search(body)
             or INJECTION.search(body)
-            or secret_in(body, cfg.api_key, cfg.invite)
+            or secret_in(body, *cfg.secrets)
             or any("\n" in f or "\r" in f for f in fields)
             or set(NUMBERS.findall(body)) - set(NUMBERS.findall(m.text))
             or (m.category == "research" and note.lens not in ("research", "lead", "noise"))
@@ -622,7 +622,7 @@ class InformationOrganizer:
                 usage = Usage.model_validate(reply.usage.model_dump())
                 notes = parse_notes(reply.text, materials, cfg)
                 usage.structure = "valid"
-                if usage.request_id and secret_in(usage.request_id, cfg.api_key, cfg.invite):
+                if usage.request_id and secret_in(usage.request_id, *cfg.secrets):
                     usage.request_id = None
             except AppError as exc:
                 code = "login_required" if exc.code == "login_required" else "source_changed"
