@@ -265,7 +265,7 @@ def test_unanswered_keeps_source_version_and_same_status_without_a_scope(user, s
         assert source["source"] == "orca" and source["relation"] != "supports"
 
 
-@pytest.mark.parametrize(("old", "writer"), [(True, 5), (False, 6), (False, 7), (False, 8)])
+@pytest.mark.parametrize(("old", "writer"), [(True, 5), (False, 6), (False, 7), (False, 8), (False, 9)])
 def test_resume_uses_the_saved_parser_without_replaying_any_committed_turn(
     paths, tmp_path, monkeypatch, old, writer
 ):
@@ -302,7 +302,7 @@ def test_resume_uses_the_saved_parser_without_replaying_any_committed_turn(
 
     with offline(paths) as user:
         with monkeypatch.context() as patch:
-            if writer in (6, 7):
+            if writer in (6, 7, 8):
                 patch.setattr(scheduler, "RESEARCH_CURSOR_VERSION", writer)
             patch.setattr(scheduler, "RESEARCH_PAGE", 1)
             patch.setattr(library, "put_research", interrupt)

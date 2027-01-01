@@ -127,7 +127,7 @@ def test_read_filter_precedes_calendar_and_navigation_and_preserves_originals(us
     assert stored == [call(user, "library/" + uid) for uid in ids]
 
 
-@pytest.mark.parametrize("writer", [6, 7, 8])
+@pytest.mark.parametrize("writer", [6, 7, 8, 9])
 def test_resume_still_counts_a_hidden_step(paths, tmp_path, monkeypatch, writer):
     rows = [
         user_message(STATUS, "step"),
@@ -151,7 +151,7 @@ def test_resume_still_counts_a_hidden_step(paths, tmp_path, monkeypatch, writer)
         with monkeypatch.context() as patch:
             # Create an actual v6 or current checkpoint. Resume below with the
             # unpatched scheduler, not the writer used for this first batch.
-            if writer in (6, 7):
+            if writer in (6, 7, 8):
                 patch.setattr(scheduler, "RESEARCH_CURSOR_VERSION", writer)
             patch.setattr(scheduler, "RESEARCH_PAGE", 1)
             patch.setattr(library, "put_research", stop_after_first)

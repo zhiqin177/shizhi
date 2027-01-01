@@ -114,7 +114,7 @@ def test_markers_are_not_answers_or_competing_alternatives(user, token):
     assert not user.calls and not user.accounts.calls
 
 
-@pytest.mark.parametrize("writer", [6, 7, 8])
+@pytest.mark.parametrize("writer", [6, 7, 8, 9])
 def test_import_selection_keeps_paging_and_exact_turns_on_restart(paths, tmp_path, monkeypatch, writer):
     rows = [
         user_message(QUESTION, "q"),
@@ -140,7 +140,7 @@ def test_import_selection_keeps_paging_and_exact_turns_on_restart(paths, tmp_pat
         with monkeypatch.context() as patch:
             # Create an actual v6 or current checkpoint. Resume below with the
             # unpatched scheduler, not the writer used for this first batch.
-            if writer in (6, 7):
+            if writer in (6, 7, 8):
                 patch.setattr(scheduler, "RESEARCH_CURSOR_VERSION", writer)
             patch.setattr(scheduler, "RESEARCH_PAGE", 1)
             patch.setattr(library, "put_research", fail_second)

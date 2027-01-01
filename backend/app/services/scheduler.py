@@ -50,8 +50,9 @@ RESEARCH_PAGE = 2000
 # v6 skips coordination and agent mail. v7 recognizes technical questions
 # beginning with an operation and substantive answers after receipts.
 # v8 distinguishes approval dialogs from questions and competing answers.
-# Retry unfinished v5–v7 offsets with the parser that originally counted them.
-RESEARCH_CURSOR_VERSION = 8
+# v9 excludes approval assessment envelopes before resolving turns.
+# Retry unfinished v5–v8 offsets with the parser that originally counted them.
+RESEARCH_CURSOR_VERSION = 9
 
 
 def restore_slot(task, source):
@@ -202,7 +203,7 @@ class Collector:
         parser_version = RESEARCH_CURSOR_VERSION
         if (
             isinstance(cursor, dict)
-            and cursor.get("qa") in (5, 6, 7, RESEARCH_CURSOR_VERSION)
+            and cursor.get("qa") in (5, 6, 7, 8, RESEARCH_CURSOR_VERSION)
             and cursor.get("signature") == sig
             and cursor.get("grant") == source.version
         ):
@@ -234,6 +235,7 @@ class Collector:
                 legacy_cursor=parser_version == 5,
                 previous_intent=parser_version < 7,
                 legacy_approvals=parser_version < 8,
+                legacy_assessments=parser_version < 9,
                 cursor_rows=True,
             )
             self.stats.filtered += filtered

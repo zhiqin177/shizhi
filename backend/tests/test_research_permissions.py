@@ -178,10 +178,10 @@ def test_do_not_bridge_an_unkeyed_user_decision_or_lose_the_real_question():
     assert question_only(P + "\n" + Q) == Q
 
 
-def fixture_file(path, app):
+def fixture_file(path, app, *, prompt=P, reply="批准执行。"):
     if app == "qwen":
         with closing(sqlite3.connect(path)) as db, db:
-            for i, (role, text) in enumerate((("user", P), ("assistant", "批准执行。")), 10):
+            for i, (role, text) in enumerate((("user", prompt), ("assistant", reply)), 10):
                 db.execute(
                     "insert into messages values(?,?,?,?,?,?,?,?)",
                     (
@@ -204,16 +204,16 @@ def fixture_file(path, app):
     if app == "codex":
         rows += [
             {"type": "turn_context", "payload": {"turn_id": "approval"}},
-            codex_row("user", P),
-            codex_row("assistant", "批准执行。"),
+            codex_row("user", prompt),
+            codex_row("assistant", reply),
         ]
     elif app == "gemini":
         rows[0]["messages"].extend(
-            [{"type": "user", "content": P}, {"type": "gemini", "content": "批准执行。"}]
+            [{"type": "user", "content": prompt}, {"type": "gemini", "content": reply}]
         )
     else:
-        u = {"role": "user", "id": "ctrl", "content": P}
-        a = {"role": "assistant", "id": "result", "content": "批准执行。"}
+        u = {"role": "user", "id": "ctrl", "content": prompt}
+        a = {"role": "assistant", "id": "result", "content": reply}
         if app == "claude":
             rows += [
                 {"type": "user", "uuid": "ctrl", "message": u},

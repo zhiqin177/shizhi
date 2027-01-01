@@ -13,58 +13,53 @@ _EVENT = re.compile(
 )
 
 
-def approval_event(*rows) -> bool:
+_TYPE_FIELDS = ("type", "kind", "subtype", "event_type", "eventType", "message_type", "messageType")
+
+
+def _event_objects(rows):
+    """Inspect only message records and their visible text blocks. Never walk tool payloads."""
     for row in rows:
         if isinstance(row, list):
-            # Text blocks can have their own discriminator. Ignore tool blocks
-            # that were already excluded from the public text.
-            if any(
-                approval_event(b)
-                for b in row[:512]
-                if isinstance(b, dict)
-                and b.get("type") in ("text", "input_text", "output_text", "plain_text")
+            yield from _event_objects(
+                block
+                for block in row[:512]
+                if isinstance(block, dict)
+                and block.get("type") in ("text", "input_text", "output_text", "plain_text")
+            )
+        elif isinstance(row, dict):
+            yield row
+            if isinstance(row.get("metadata"), dict):
+                yield row["metadata"]
+
+
+def approval_event(*rows) -> bool:
+    for obj in _event_objects(rows):
+        if obj.get("sandbox_permissions") == "require_escalated" and isinstance(
+            obj.get("justification"), str
+        ):
+            return True
+        for key in _TYPE_FIELDS:
+            value = obj.get(key)
+            if (
+                isinstance(value, str)
+                and len(value) < 80
+                and _EVENT.fullmatch(re.sub(r"[-_./ ]", "", value.casefold()))
             ):
                 return True
-            continue
-        if not isinstance(row, dict):
-            continue
-        for obj in (row, row.get("metadata")):
-            if not isinstance(obj, dict):
-                continue
-            if obj.get("sandbox_permissions") == "require_escalated" and isinstance(
-                obj.get("justification"), str
-            ):
-                return True
+        if any(
+            obj.get(key) is True
             for key in (
-                "type",
-                "kind",
-                "subtype",
-                "event_type",
-                "eventType",
-                "message_type",
-                "messageType",
-            ):
-                value = obj.get(key)
-                if (
-                    isinstance(value, str)
-                    and len(value) < 80
-                    and _EVENT.fullmatch(re.sub(r"[-_./ ]", "", value.casefold()))
-                ):
-                    return True
-            if any(
-                obj.get(key) is True
-                for key in (
-                    "isApprovalRequest",
-                    "isPermissionRequest",
-                    "is_approval_request",
-                    "is_permission_request",
-                    "isApprovalResponse",
-                    "isPermissionResponse",
-                    "is_approval_response",
-                    "is_permission_response",
-                )
-            ):
-                return True
+                "isApprovalRequest",
+                "isPermissionRequest",
+                "is_approval_request",
+                "is_permission_request",
+                "isApprovalResponse",
+                "isPermissionResponse",
+                "is_approval_response",
+                "is_permission_response",
+            )
+        ):
+            return True
     return False
 
 
@@ -130,7 +125,88 @@ _SCOPE = re.compile(
 )
 
 
+# An approval reviewer can be recorded as an ordinary user/assistant pair. Its
+# prompt can quote unrelated human questions, tool output and proposed actions.
+# Detect the envelope BEFORE splitting sentences or shortening a display title.
+_REVIEW_HEADER = re.compile(
+    r"^the following is the codex agent history added since your last approval assessment(?:[.:]|$)"
+)
+_REVIEW_KIND = re.compile(r"(?:approvalassessment|guardianreview|guardianassessment|approvalreview)")
+_VERDICT = re.compile(r'"outcome"\s*:\s*"(?:allow|deny)"')
+_RISK = re.compile(r'"risk_level"\s*:\s*"(?:low|medium|high|critical)"')
+_AUTH = re.compile(r'"user_authorization"\s*:\s*"(?:unknown|none|low|medium|high)"')
+
+
+def _decision(obj) -> bool:
+    if not isinstance(obj, dict) or obj.get("outcome") not in ("allow", "deny"):
+        return False
+    # A terse decision can be just {"outcome":"allow"}. In a larger object,
+    # require the review schema rather than words in an ordinary data record.
+    return len(obj) == 1 or (
+        obj.get("risk_level") in ("low", "medium", "high", "critical")
+        and obj.get("user_authorization") in ("unknown", "none", "low", "medium", "high")
+    )
+
+
+def assessment_event(*rows) -> bool:
+    """Only explicit record types or decision fields, never a generic agent label."""
+    for data in _event_objects(rows):
+        if _decision(data):
+            return True
+        for key in _TYPE_FIELDS:
+            value = data.get(key)
+            if (
+                isinstance(value, str)
+                and len(value) <= 64
+                and _REVIEW_KIND.fullmatch(re.sub(r"[-_./ ]", "", value.casefold()))
+            ):
+                return True
+    return False
+
+
+def assessment_turn(value: str) -> bool:
+    if not isinstance(value, str) or not value:
+        return False
+    head = value[:WINDOW].lstrip("\ufeff \t\r\n")
+    if not head or head[0] not in "tT{<[`~#*>":
+        return False
+    text = " ".join(head.casefold().split()).lstrip("#*> ")
+    if _REVIEW_HEADER.match(text):
+        return True
+
+    # Older copies may have only the beginning and end of a trace. Do not
+    # classify an isolated execution log or an explanation quoting one field.
+    if text.startswith(("the following is the codex agent history", "{", "[", "<guardian_")):
+        trace = '"chunk_id"' in text and ('"exit_code"' in text or '"wall_time_seconds"' in text)
+        context = "guardian_context_omission>" in text
+        action = '"justification"' in text and "use read-only tool checks" in text
+        if (trace and (context or action)) or (context and action):
+            return True
+
+    for fence in ("```", "~~~"):
+        if text.startswith(fence):
+            if len(value) <= WINDOW and not text.endswith(fence):
+                return False
+            text = text.removeprefix(fence).removeprefix("json").strip().removesuffix(fence).strip()
+            break
+    if not text.startswith("{") or '"outcome"' not in text:
+        return False
+    if len(value) <= WINDOW:
+        try:
+            return _decision(json.loads(text))
+        except (ValueError, RecursionError):
+            if not text.endswith(("…", "...")):
+                return False
+    # A long rationale can extend beyond the bounded SQLite head. Require
+    # all three explicit fields before suppressing a partial decision.
+    return bool(_VERDICT.search(text) and _RISK.search(text) and _AUTH.search(text))
+
+
 def permission_turn(value: str) -> bool:
+    return assessment_turn(value) or dialog_turn(value)
+
+
+def dialog_turn(value: str) -> bool:
     """Pure classifier shared by research import and legacy reading views."""
     if not isinstance(value, str) or not value:
         return False

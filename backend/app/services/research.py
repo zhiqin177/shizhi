@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 from app.services import quality, research_content
-from app.services.research_permissions import permission_turn
+from app.services.research_permissions import assessment_turn, dialog_turn, permission_turn
 from app.tools.documents import private_text
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
@@ -199,7 +199,7 @@ def _filtered_question(
             or (quality.administrative(clean) and not technical)
             or (not legacy_cursor and quality.coordination(clean))
             or CONTACT.fullmatch(clean)
-            or (filter_approvals and permission_turn(clean))
+            or (filter_approvals and dialog_turn(clean))
         ):
             continue
         request = REQUEST.match(clean)
@@ -264,6 +264,7 @@ class Message:
     # A dialog can be serialized with a human or assistant role. Keep the
     # physical row for adjacency and old checkpoint ordering.
     approval: bool = False
+    assessment: bool = False
 
     @property
     def message_ref(self):
@@ -306,14 +307,24 @@ def short_receipt(text: str) -> bool:
     return len(text) < 120 and bool(ACK.search(text) or CHAT.fullmatch(text))
 
 
-def usable_answer(item, *, cursor=False, previous_intent=False, filter_approvals=True):
+def usable_answer(
+    item, *, cursor=False, previous_intent=False, filter_approvals=True, filter_assessments=True
+):
     """Old cursor grouping must run before discarding newly recognized control replies."""
     if not item.complete or not item.text.strip():
         return "", "incomplete"
     text = item.text.strip()
     if private_text(text) or INJECTION.search(text) or len(text) > 120000:
         return "", "unsafe_answer"
-    if filter_approvals and not cursor and (item.approval or permission_turn(text)):
+    if (
+        filter_approvals
+        and not cursor
+        and (
+            item.approval
+            or dialog_turn(text)
+            or (filter_assessments and (item.assessment or assessment_turn(text)))
+        )
+    ):
         return "", "incomplete"
     if cursor or previous_intent:
         if quality.noise(text) or (len(text) < 120 and (ACK.search(text) or CHAT.fullmatch(text))):
@@ -363,7 +374,7 @@ def _message_replays(copies):
 
 
 def select_records(records):
-    """Apply selection after replay resolution, preserving v5–v7 resume offsets."""
+    """Apply selection after replay resolution, preserving v5–v8 resume offsets."""
     selected = []
     for row in records:
         if (
@@ -390,17 +401,24 @@ def pair(
     cursor_rows=False,
     previous_intent=False,
     legacy_approvals=False,
+    legacy_assessments=False,
 ):
     """Exact request joins first. Legacy Orca permits one unambiguous adjacent answer."""
     previous_intent = legacy_cursor or previous_intent
     legacy_approvals = previous_intent or legacy_approvals
+    legacy_assessments = legacy_approvals or legacy_assessments
     by_thread = defaultdict(list)
     seen = set()
     for m in messages:
         if m.role not in ("user", "assistant") or not m.thread:
             continue
-        if not m.approval and (m.role == "user" or legacy_approvals) and permission_turn(m.text):
+        # Preserve historical parser positions on resume. A v8 job already
+        # removed real dialogs but counted the review envelopes as ordinary turns.
+        if not m.approval and (m.role == "user" or legacy_approvals) and dialog_turn(m.text):
             m = replace(m, approval=True)
+        if m.role == "user" or legacy_assessments:
+            if m.assessment or assessment_turn(m.text):
+                m = replace(m, assessment=True, approval=m.approval or not legacy_assessments)
         # Without a request, every user is a boundary, even an exact replay.
         # Its adjacent answer must not slide back onto another question.
         if not m.request or m.anonymous:
@@ -536,6 +554,7 @@ def pair(
                     cursor=legacy_cursor or (replay and previous_intent),
                     previous_intent=previous_intent,
                     filter_approvals=not legacy_approvals,
+                    filter_assessments=not legacy_assessments,
                 )
                 if (
                     text
@@ -545,7 +564,7 @@ def pair(
                     text, reason = "", "incomplete"
                 if text:
                     answers.append((text, candidate.at))
-                    approval_reply |= candidate.approval
+                    approval_reply |= candidate.approval or candidate.assessment
                 else:
                     missing = reason
             body, answer_at = "", 0
@@ -591,7 +610,7 @@ def pair(
                 explicit_request=None if m.anonymous or not (m.request or m.ref) else bool(m.request),
                 ambiguous_refs=(m.ref,) if m.request and m.ref and m.ref != m.request else (),
                 question_at=m.at,
-                approval_prompt=m.approval,
+                approval_prompt=m.approval or m.assessment,
                 approval_reply=approval_reply,
             )
             if replay:
