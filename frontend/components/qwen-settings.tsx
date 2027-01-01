@@ -6,7 +6,9 @@ import v from "./qwen.module.css";
 
 export function QwenSettings({
   changed,
+  pending,
 }: {
+  pending?: (saving: boolean) => void;
   changed: (message: string) => void;
 }) {
   const [config, set] = useState<Qwen>();
@@ -38,6 +40,7 @@ export function QwenSettings({
       return;
     }
     busy(true);
+    pending?.(true);
     fail("");
     show("");
     key.current.value = "";
@@ -57,7 +60,10 @@ export function QwenSettings({
         if (!signal.aborted) fail(qwenMessage(e));
       })
       .finally(() => {
-        if (!signal.aborted) busy(false);
+        if (!signal.aborted) {
+          busy(false);
+          pending?.(false);
+        }
       });
   }
   return (
@@ -80,6 +86,7 @@ export function QwenSettings({
             <input
               type="password"
               ref={key}
+              disabled={saving}
               autoComplete="new-password"
               spellCheck={false}
               maxLength={512}

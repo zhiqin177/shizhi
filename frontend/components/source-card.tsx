@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { AppIcon } from "./app-icon";
+import { IntakeDialog, useIntakeStep } from "./intake-window";
 import { ReadError } from "@/lib/client";
 import {
   type Source,
@@ -32,6 +33,13 @@ import { scope } from "./source-form";
 import { SourceSchedule } from "./source-schedule";
 import { issues } from "@/lib/source-issues";
 import { planText } from "@/lib/source-plan";
+import { canBackfill, syncSource } from "@/lib/first-use";
+import {
+  receiptText,
+  receiptNotes,
+  sameWindow,
+  type IntakeChoice,
+} from "@/lib/intake-window";
 
 const summary = {
   queued: "等待同步",
@@ -65,6 +73,12 @@ export function RunDetails({ job }: { job: Run }) {
           {times(job.finished_at ?? job.started_at ?? job.created_at)}
         </span>
       </div>
+      {job.window && (
+        <p className="quiet">收录时间 · {receiptText(job.window)}</p>
+      )}
+      {job.window && !pending(job.state) && receiptNotes(job.window) && (
+        <p>{receiptNotes(job.window)}</p>
+      )}
       {!pending(job.state) && (
         <div className="work-meta">
           {(Object.keys(statistics) as (keyof typeof statistics)[]).map((k) => (
@@ -128,6 +142,7 @@ export function SourceCard({
   const [editingPlan, editPlan] = useState(false);
   const [notice, notify] = useState("");
   const op = useAction();
+  const dates = useIntakeStep<string>();
   const { demo } = useWorkspace();
   const { recent: job, kind, enabled, automatic } = item;
   const daily = isDaily(kind);
@@ -149,12 +164,22 @@ export function SourceCard({
     working ? job.id : null,
     async (signal) => {
       const update = await byId("sync-runs", job!.id, run, signal);
-      if (update.source_id !== item.id) throw new ReadError("stale");
+      if (
+        update.source_id !== item.id ||
+        update.created_at !== job!.created_at ||
+        !sameWindow(job!.window, update.window)
+      )
+        throw new ReadError("stale");
       if (pending(update.state)) return { ...item, recent: update };
       const current = (await read("sources", sources, signal)).find(
         (v) => v.id === item.id,
       );
       if (!current) throw new ReadError("not_found", 404);
+      if (
+        current.recent?.id === update.id &&
+        !sameWindow(current.recent.window, update.window)
+      )
+        throw new ReadError("stale");
       return current;
     },
     (updated) => {
@@ -237,24 +262,19 @@ export function SourceCard({
       },
     );
   }
-  function sync() {
+  const scopeKey = item.id + ":" + item.version;
+  const dated = !demo && !uncertain && canBackfill(item);
+  function sync(range?: IntakeChoice) {
+    if (range && (!dated || dates.step?.target !== scopeKey)) return;
     notify("");
     void op.submit(
-      async () => {
-        const result = await write(
-          "sources/" + item.id + "/sync",
-          run,
-          "POST",
-          decision(item),
-        );
-        if (result.source_id !== item.id) throw new ReadError("stale");
-        return result;
-      },
+      () => syncSource(item, range),
       (result) => {
+        if (range) dates.finish();
         const next = {
           ...item,
           recent: result,
-          last_attempt: result.created_at,
+          last_attempt: range ? item.last_attempt : result.created_at,
         };
         set(next);
         onChange?.(next);
@@ -388,34 +408,62 @@ export function SourceCard({
           )}
         </p>
       )}
-      {profile !== "revoked" && (item.schedule || (!independent && !demo)) && (
-        <div className="work-line quiet">
-          {item.schedule && <span>收件计划 · {planText(item.schedule)}</span>}
-          {item.next_collection_at != null && (
-            <span>下次收件 · {stamp(item.next_collection_at)}</span>
-          )}
-          {canPlan && (
-            <button
-              type="button"
-              className="text-link"
-              aria-haspopup="dialog"
-              aria-describedby={"source-title-" + item.id}
-              disabled={op.disabled}
-              onClick={() => {
-                notify("");
-                op.clear();
-                editPlan(true);
-              }}
-            >
-              调整收件计划
-            </button>
-          )}
-          {!independent && !demo && (!enabled || working) && (
-            <span>
-              {enabled ? "同步结束后可调整计划。" : "恢复读取后可调整计划。"}
-            </span>
-          )}
-        </div>
+      {profile !== "revoked" &&
+        (item.schedule || (!independent && !demo) || dated) && (
+          <div className="work-line quiet">
+            {item.schedule && <span>收件计划 · {planText(item.schedule)}</span>}
+            {item.next_collection_at != null && (
+              <span>下次收件 · {stamp(item.next_collection_at)}</span>
+            )}
+            {dated && (
+              <button
+                type="button"
+                className="text-link"
+                aria-haspopup="dialog"
+                aria-describedby={"source-title-" + item.id}
+                disabled={op.disabled}
+                onClick={() => {
+                  op.clear();
+                  notify("");
+                  dates.begin(scopeKey);
+                }}
+              >
+                按日期补收
+              </button>
+            )}
+            {canPlan && (
+              <button
+                type="button"
+                className="text-link"
+                aria-haspopup="dialog"
+                aria-describedby={"source-title-" + item.id}
+                disabled={op.disabled}
+                onClick={() => {
+                  notify("");
+                  op.clear();
+                  editPlan(true);
+                }}
+              >
+                调整收件计划
+              </button>
+            )}
+            {!independent && !demo && (!enabled || working) && (
+              <span>
+                {enabled ? "同步结束后可调整计划。" : "恢复读取后可调整计划。"}
+              </span>
+            )}
+          </div>
+        )}
+      {dates.step && dated && dates.step.target === scopeKey && (
+        <IntakeDialog
+          step={dates.step}
+          action={op}
+          existing={
+            item.location && (daily || kind.startsWith("ai_")) ? short : title
+          }
+          recheck={() => window.location.reload()}
+          confirm={sync}
+        />
       )}
       {editingPlan && canPlan && (
         <SourceSchedule
@@ -499,7 +547,7 @@ export function SourceCard({
           <button
             className="outline-action"
             disabled={!enabled || working || op.disabled}
-            onClick={sync}
+            onClick={() => sync()}
           >
             <ArrowsClockwise className={working ? "spin" : ""} size={17} />
             {working ? "同步中…" : "立即同步"}
@@ -543,7 +591,7 @@ export function SourceCard({
         )}
       </div>
       <PollNotice poll={poll} />
-      {!editingPlan && <ActionError error={op.error} />}
+      {!editingPlan && !dates.step && <ActionError error={op.error} />}
     </article>
   );
 }

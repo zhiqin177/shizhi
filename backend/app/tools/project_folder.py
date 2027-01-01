@@ -60,6 +60,13 @@ class Observation:
     shape: str | None = None
 
 
+@dataclass(frozen=True, repr=False)
+class Container:
+    """A selected position with possible child projects. No child inspection yet."""
+
+    identity: str
+
+
 @dataclass(frozen=True)
 class Found:
     name: str
@@ -150,6 +157,18 @@ def _candidate(name, *, allow_workspace=False):
         and normalized(name) not in NON_PRODUCTS
         and normalized(name) not in BROAD
     )
+
+
+def valid_project_name(name: str) -> bool:
+    return bool(_candidate(name))
+
+
+def project_hint_path(value: str, data: Path) -> Path | None:
+    """Lexical filter only. Neither resolve nor inspect an application's declared path."""
+    path, _ = _scope(value, data, workspace=False)
+    if path == Path.home() or not valid_project_name(path.name):
+        return None
+    return path
 
 
 def _is_tree(name, product):
@@ -524,13 +543,39 @@ def _member_parts(location):
     return parts
 
 
-def _inspect(value, data, expected, location, *, budget=None):
+def _inspect(value, data, expected, location, *, budget=None, suggest_contents=False):
     budget = budget or _Budget(_enabled, time.monotonic() + MAX_SECONDS, MAX_ENTRIES)
-    with _root(value, data, expected, budget, workspace=expected is not None) as (fd, path, blocked, _):
+    with _root(value, data, expected, budget, workspace=expected is not None) as (
+        fd,
+        path,
+        blocked,
+        identity,
+    ):
 
         def inspect(current, base, parts):
             if not parts:
-                return _observe(current, base, blocked, budget, _list(current, base, blocked, budget))
+                listing = _list(current, base, blocked, budget)
+                proof = _observe(current, base, blocked, budget, listing)
+                if proof or not suggest_contents or current != fd:
+                    return proof
+                if listing.linked_tree:
+                    # Linked checkouts expose only a real, local projects/ collection.
+                    try:
+                        info = os.stat("projects", dir_fd=fd, follow_symlinks=False)
+                    except FileNotFoundError:
+                        return None
+                    if (
+                        stat.S_ISDIR(info.st_mode)
+                        and _owned(info, os.fstat(fd).st_dev)
+                        and _fold(base / "projects") not in blocked
+                    ):
+                        return Container(identity)
+                elif any(
+                    name.casefold() == "projects" or _candidate(name, allow_workspace=True)
+                    for name in listing.children
+                ):
+                    return Container(identity)
+                return None
             if _git_pointer(current) and not (current == fd and len(parts) == 2):
                 raise _invalid()
             name = parts[0]
@@ -560,6 +605,40 @@ def inspect_member(value: str, data: Path, expected: str, location: str) -> Obse
 
 def inspect_selected(value: str, data: Path) -> Observation:
     return _inspect(value, data, None, ".")
+
+
+def inspect_offers(locations, data, before_member):
+    """Inspect only confirmed application roots (not their parent or its projects).
+
+    Keep the same per-project and whole-batch budgets as manual workspace checks.
+    Isolate ordinary folder failures. Authentication or grant failures cancel the batch.
+    """
+    if not 1 <= len(locations) <= MAX_PROJECTS:
+        raise _invalid()
+    deadline = time.monotonic() + MAX_SCAN_SECONDS
+    remaining = MAX_SCAN_ENTRIES
+    results = {}
+    for value, expected in locations.items():
+        before_member(value)
+        start = min(remaining, MAX_ENTRIES)
+        budget = _Budget(_enabled, min(deadline, time.monotonic() + MAX_SECONDS), start)
+        try:
+            if project_hint_path(value, data) is None:
+                raise _invalid()
+            results[value] = _inspect(
+                value, data, expected, ".", budget=budget, suggest_contents=expected is None
+            )
+        except AppError as exc:
+            if exc.code not in (
+                "invalid_path",
+                "project_no_source",
+                "project_root_changed",
+                "project_scan_limit",
+            ):
+                raise
+            results[value] = exc.code
+        remaining -= start - budget.remaining
+    return results
 
 
 def inspect_members(value, data, expected, locations, active, before_member):

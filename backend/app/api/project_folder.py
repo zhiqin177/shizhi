@@ -20,6 +20,12 @@ def recheck_owner(request, db, owner):
     return config
 
 
+def selection_session(request: Request, owner: str):
+    with request.app.state.db() as db:
+        config = recheck_owner(request, db, owner)
+    return sessions.digest(request.cookies[browser_cookie(request)], config.invite)
+
+
 def choose(request: Request, owner: str, key=None, version=None) -> project_folder.Observation:
     state = request.app.state
     if request.query_params:

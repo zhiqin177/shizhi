@@ -12,7 +12,8 @@ import { useDeskQuery } from "../desk-navigation";
 import { Workspace, ReadState } from "../work";
 import { Intake } from "../today";
 import { FirstUse } from "../first-use";
-import { ProjectDiscoveryDialog } from "../project-discovery";
+import { ProjectSetup, type ProjectStart } from "../project-start";
+import { route } from "@/lib/reading-navigation";
 import { parseView } from "@/lib/today";
 import { RecordView } from "../entry";
 import { byId, entry } from "@/lib/operations";
@@ -186,7 +187,7 @@ function Reader({ start }: { start: string | null }) {
         (!start || start === "today")
       ),
   );
-  const [projectSetup, setProjectSetup] = useState(false);
+  const [projectSetup, setProjectSetup] = useState<ProjectStart>();
   const [overlay, show] = useState<Overlay>();
   const [day, setDay] = useState("");
   const [record, showRecord] = useState<{
@@ -258,6 +259,8 @@ function Reader({ start }: { start: string | null }) {
     window.scrollTo({ top: 0, behavior: "instant" });
   }
   function go(next: Location) {
+    setIntro(false);
+    setProjectSetup(undefined);
     if (location.project && next.view === "projects") {
       show(undefined);
       leaveProject();
@@ -345,6 +348,8 @@ function Reader({ start }: { start: string | null }) {
         return;
       }
       if (window.location.pathname !== "/today") return;
+      setIntro(false);
+      setProjectSetup(undefined);
       setLocation(readingLocation(start));
       show(undefined);
       toggle(false);
@@ -493,6 +498,7 @@ function Reader({ start }: { start: string | null }) {
           reset={reset}
           revision={revision}
           historyVersion={historyVersion}
+          startProject={setProjectSetup}
           enterProject={enterProject}
           leaveProject={leaveProject}
           search={() => show("search")}
@@ -581,7 +587,8 @@ function Reader({ start }: { start: string | null }) {
       {intro &&
         discovery &&
         !demo &&
-        location.view === "today" &&
+        (location.view === "today" ||
+          (location.view === "projects" && !location.project)) &&
         !target &&
         !record &&
         !overlay &&
@@ -603,10 +610,11 @@ function Reader({ start }: { start: string | null }) {
                   : initialView(destination),
               );
             }}
-            projects={() => {
-              setIntro(false);
+            projects={(start, id) => {
+              reset();
               go(initialView("projects"));
-              setProjectSetup(true);
+              if (start !== "list") setProjectSetup({ kind: start });
+              if (id) enterProject(id);
             }}
           />
         )}
@@ -614,10 +622,19 @@ function Reader({ start }: { start: string | null }) {
         location.view === "projects" &&
         !location.project &&
         !demo && (
-          <ProjectDiscoveryDialog
-            pendingOnly={false}
-            close={(_, id) => {
-              setProjectSetup(false);
+          <ProjectSetup
+            start={projectSetup}
+            connect={() => {
+              setProjectSetup(undefined);
+              if (discovery) setIntro(true);
+              else window.location.assign(route("sources"));
+            }}
+            cancel={() => {
+              setProjectSetup(undefined);
+              reset();
+            }}
+            complete={(id) => {
+              setProjectSetup(undefined);
               reset();
               if (id) enterProject(id);
             }}

@@ -1,6 +1,7 @@
 """Explicit, reversible reading choices can reorder but never expand collection."""
 
 from datetime import date, timedelta
+from types import SimpleNamespace
 
 import pytest
 from library_support import call, consent, project
@@ -161,9 +162,14 @@ def test_days_only_alter_badges_never_dates_or_unconfirmed_projects(t):
     assert [(p["due"], p["version"]) for p in call(t, "projects")["projects"]] == snapshot
 
 
-def test_published_alerts_are_as_of_cutoff(t):
+def test_published_alerts_are_as_of_cutoff(t, monkeypatch):
+    # The scheduler below is frozen at 2026-12-31. ProjectEvent's ORM default
+    # otherwise uses wall time, placing this fixture after its own publication.
+    # Patch this model's reference only, never the process or its timeouts.
+    monkeypatch.setattr("app.models.library.time", SimpleNamespace(time_ns=lambda: t.now * 1_000_000))
     project(t, "字幕", due="2027-01-09")
     project(t, "不跟进", follow=False, due="2027-01-02")
+    assert call(t, "briefs")["actions"][0]["confirmed_at"] == t.now
     assert not call(t, "briefs")["actions"][0]["near"]
     save(t, days=10)
     assert len(call(t, "briefs")["actions"]) == 1 and call(t, "briefs")["actions"][0]["near"]

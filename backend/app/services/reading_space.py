@@ -16,7 +16,14 @@ from app.services import companion, library, provenance, reading, skill_drafts, 
 from app.services.sources import PROFILE_PREFIX, display_label
 from app.tools.documents import private_text
 
-PAPERS = {"white": "#FFFFFF", "ivory": "#FAF8F2", "sage": "#E1EBDC", "gray": "#E9EBEF"}
+PAPERS = {
+    "white": "#FFFFFF",
+    "ivory": "#FAF8F2",
+    "sage": "#E1EBDC",
+    "gray": "#E9EBEF",
+    "mist": "#EAF2F8",
+    "night": "#363B42",
+}
 
 
 def state(db, owner):
@@ -28,7 +35,7 @@ def state(db, owner):
 
 def preview(p):
     color = PAPERS.get(p.paper, p.custom_color).upper()
-    if p.theme == "dark":
+    if p.theme == "dark" and p.paper != "night":
         color = "#1C2025"
 
     def channel(i):

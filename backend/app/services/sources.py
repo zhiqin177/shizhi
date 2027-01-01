@@ -69,6 +69,7 @@ def pick(kind):
 
 def run_view(row):
     return RunView(
+        window=row.intake_window,
         id=row.id,
         source_id=row.source_id,
         state=row.state,
@@ -221,6 +222,7 @@ def stop_runs(db, row):
         db, SyncRun, row.owner_id, SyncRun.source_id == row.id, SyncRun.state.in_(ACTIVE)
     ):
         task.state = "paused"
+        task.intake_cursor = None
         task.finished_at = now_ms()
         task.reason = "paused"
 

@@ -100,10 +100,12 @@ function JobRow({ initial }: { initial: Task }) {
     </div>
   );
 }
-export function ModelTasks() {
+export function ModelTasks({ embedded = false }: { embedded?: boolean } = {}) {
+  const [localTab, setLocalTab] = useState<Tab>("accounts");
   const params = useSearchParams();
-  const tab =
-    params.get("tab") === "accounts"
+  const tab = embedded
+    ? localTab
+    : params.get("tab") === "accounts"
       ? "accounts"
       : params.get("tab") === "history"
         ? "history"
@@ -145,11 +147,8 @@ export function ModelTasks() {
     if (locked) return;
     notify("");
     if (!op.blocked) op.clear();
-    history.replaceState(
-      null,
-      "",
-      "/models?tab=" + value,
-    );
+    if (embedded) return setLocalTab(value);
+    history.replaceState(null, "", "/models?tab=" + value);
   }
   function open(id: string) {
     go(true);

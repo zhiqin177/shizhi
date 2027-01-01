@@ -1,0 +1,139 @@
+.body {
+  padding: 0 21px;
+}
+.controls,
+.bottom,
+.size {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.controls,
+.bottom {
+  min-height: 70px;
+  padding: 10px 0;
+}
+.controls strong {
+  font-size: 16px;
+  font-weight: 500;
+}
+.size {
+  background: var(--control);
+  border-radius: 8px;
+  gap: 0;
+  flex-wrap: nowrap;
+}
+.size > button:not([data-tone]) {
+  display: grid;
+  place-items: center;
+  width: 33px;
+  min-height: 35px;
+  --glyph: 16px;
+}
+.size > button:hover {
+  color: var(--deep);
+  background: var(--tile);
+  border-radius: 8px;
+}
+.controls > button:last-child {
+  margin-left: auto;
+}
+.sample.sample {
+  background: var(--page);
+  border-block: 1px solid var(--rule);
+  display: flex;
+  height: 112px;
+  overflow: auto;
+  align-items: safe center;
+  text-wrap: pretty;
+  padding: 12px 2px;
+  color: var(--ink);
+  font: var(--weight, 400) var(--size)/var(--leading) var(--face);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sample p {
+  margin: 0;
+}
+.sample[data-paper="white"] {
+  background: white;
+}
+.sample:not([data-paper="white"]) {
+  padding-inline: 12px;
+}
+.bottom {
+  min-height: 59px;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.bottom > span {
+  margin-left: auto;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--caption);
+}
+.trial {
+  padding: 7px 9px;
+  width: 100%;
+}
+.trial article {
+  padding: 10px;
+  overflow-wrap: anywhere;
+}
+.trial article h3 {
+  font: 600 19px/1.5 var(--face);
+  color: var(--ink);
+}
+.trial :global(.reading-actions) {
+  position: sticky;
+  bottom: -7px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 9px;
+  background: var(--window);
+}
+.trial :global(.reading-actions) button {
+  flex-shrink: 0;
+}
+@media (max-width: 780px) {
+  .body {
+    padding-inline: 12px;
+  }
+  .controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+  }
+  .controls > :last-child {
+    grid-row: 1;
+    grid-column: 2;
+    justify-self: end;
+  }
+  .controls > button:not(:last-child) {
+    width: 100%;
+  }
+  .size {
+    justify-content: space-between;
+  }
+  .bottom > span {
+    width: 100%;
+    order: -1;
+  }
+  .bottom > button:first-child {
+    margin-right: auto;
+  }
+  .bottom button {
+    padding-inline: 8px;
+  }
+  .controls strong {
+    width: 100%;
+  }
+  .controls > button:last-child {
+    padding-inline: 4px;
+  }
+  .sample.sample {
+    height: 164px;
+  }
+}

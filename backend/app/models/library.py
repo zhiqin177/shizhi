@@ -88,6 +88,8 @@ class SyncRun(Owned, Base):
     source_id: Mapped[str] = mapped_column(ForeignKey("sources.id"))
     source_version: Mapped[int]
     scheduled_for: Mapped[int | None] = mapped_column(BigInteger)
+    intake_window: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
+    intake_cursor: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True), deferred=True)
     state: Mapped[str] = mapped_column(String(20), default="queued")
     started_at: Mapped[int | None] = mapped_column(BigInteger)
     finished_at: Mapped[int | None] = mapped_column(BigInteger)

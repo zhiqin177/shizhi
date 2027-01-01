@@ -91,21 +91,15 @@ dialog.card::backdrop {
   cursor: pointer;
 }
 .card .places {
-  margin: 15px 0 11px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px 8px;
-  flex-wrap: wrap;
-  padding: 4px 10px;
-  background: var(--soft);
-  border-radius: 9px;
+  margin: 12px 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 .card .places label {
-  min-height: 36px;
-  font-size: 13px;
+  min-height: 43px;
+  font-size: 14px;
   font-weight: 500;
-  gap: 6px;
+  gap: 10px;
 }
 .card .places input {
   width: 20px;
@@ -221,20 +215,86 @@ dialog.card::backdrop {
   height: 24px;
   object-fit: contain;
 }
-.card .option > svg:last-child {
-  color: var(--muted);
+.card.manual :global(.modal-bar) h2::before {
+  background-image: url("./intake-art/manual.svg");
+}
+.card.fileTitle :global(.modal-bar) h2::before {
+  background-image: url("./intake-art/document.svg");
+}
+.card.folderTitle :global(.modal-bar) h2::before {
+  width: 21px;
+  height: 21px;
+  background-image: url("./intake-art/folder-title.svg");
+}
+.card:is(.manual, .fileTitle) :global(.modal-bar) h2::before {
+  width: 24px;
+  height: 24px;
+}
+.card
+  :is(.layers, .document, .folder, .tree, .exportFile, .nextTime, .nextFile) {
   flex: none;
+  display: inline-block;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+.layers {
+  width: 18px;
+  height: 18px;
+  background-image: url("./intake-art/layers.svg");
+}
+.document,
+.exportFile {
+  width: 24px;
+  height: 24px;
+  background-image: url("./intake-art/document.svg");
+}
+.exportFile {
+  background-image: url("./intake-art/export.svg");
+}
+.folder {
+  width: 20px;
+  height: 20px;
+  background-image: url("./daily-reading/settings/folder.svg");
+}
+.tree {
+  width: 21px;
+  height: 21px;
+  background-image: url("./intake-art/tree.svg");
+}
+.nextTime {
+  width: 14px;
+  height: 14px;
+  justify-self: center;
+  background-image: url("./companion-rail/art/right.svg");
+}
+.nextFile {
+  width: 16px;
+  height: 16px;
+  background-image: url("./intake-art/right.svg");
+}
+.card :global(.modal-body) .scopeNotice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--pine);
+  font-size: 13px;
+}
+.scopeNotice::before {
+  content: "";
+  width: 24px;
+  height: 24px;
+  flex: none;
+  background: url("./intake-art/scope.svg") center no-repeat;
 }
 .card .options button {
   border-top: 1px solid var(--rule);
   border-radius: 0;
   padding: 10px 0;
 }
-.card .options button > svg:first-child {
-  box-sizing: content-box;
-  padding: 7px;
-  background: var(--soft);
-  color: var(--pine);
+.card .options button > i:first-child {
+  width: 38px;
+  height: 38px;
+  background-color: var(--soft);
   border-radius: 9px;
 }
 .card .exports {
@@ -321,14 +381,19 @@ dialog.card::backdrop {
 }
 .file {
   display: grid;
-  gap: 4px;
-  border: 1px solid var(--rule);
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 3px 8px;
+  background: var(--soft);
+  align-items: center;
   padding: 12px;
   border-radius: 8px;
   margin-block: 12px;
   word-break: break-word;
 }
-.file bdi {
+.file > i {
+  grid-row: span 2;
+}
+.file > bdi {
   font-size: 13px;
   color: var(--muted);
   overflow-wrap: anywhere;
@@ -364,11 +429,6 @@ dialog.card::backdrop {
   margin: 6px 0 1px 24px;
 }
 @media (max-width: 475px) {
-  .card .places {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0;
-  }
   .card .actions {
     gap: 6px;
     padding: 10px 13px;
@@ -415,5 +475,345 @@ dialog.card::backdrop {
   }
   .card .actions {
     margin-inline: -16px;
+  }
+}
+
+/* First run and existing sources share the same independent time step. */
+dialog.card.intake {
+  max-width: 478px;
+  background: var(--surface, var(--paper));
+  overflow-wrap: anywhere;
+}
+.intake .actions {
+  background: var(--surface, var(--paper));
+}
+.intake :global(.modal-bar) button {
+  color: var(--caption, var(--muted));
+}
+.intake :global(.modal-body) .hint {
+  color: var(--caption, var(--muted));
+  margin: 14px 0;
+  font-size: 13px;
+}
+.timeFields {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.choices {
+  display: grid;
+  margin: 0 -7px;
+  gap: 4px;
+}
+.card .choices button {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr) 20px;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  color: var(--ink);
+  text-align: left;
+  border-radius: 9px;
+  min-height: 52px;
+}
+.card .choices strong {
+  font-weight: 550;
+  font-size: 15px;
+}
+.choices button span {
+  color: var(--muted);
+  font-weight: 400;
+}
+.choices i {
+  border-radius: 50%;
+  background: var(--button-bg) url("./intake-art/selected.svg") center no-repeat;
+  width: 20px;
+  height: 20px;
+  color: white;
+}
+.card .timeFields button:enabled:hover {
+  background: var(--soft, var(--pale));
+}
+.card .choices button[aria-pressed="true"],
+.card .month button[aria-pressed="true"] {
+  background: var(--leaf);
+}
+.card .timeFields :is(button, select):focus-visible {
+  outline: 2px solid var(--pine);
+  outline-offset: 1px;
+}
+.endpoints {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  color: var(--caption, var(--muted));
+  gap: 12px;
+  margin: 7px 2px 18px;
+}
+.card .endpoints button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 12px;
+  font-weight: 400;
+  text-align: left;
+  border-radius: 9px;
+  color: inherit;
+  border: 1px solid var(--rule);
+  font-size: 13px;
+  min-height: 44px;
+}
+.card .endpoints button:disabled {
+  opacity: 1;
+}
+.endpoints strong {
+  color: var(--ink);
+  font-weight: 550;
+}
+.card .endpoints button[aria-pressed="true"] {
+  border-color: var(--pine);
+}
+.month {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline: 2px;
+}
+.card .month label {
+  position: relative;
+  margin-right: auto;
+  font-size: 16px;
+  font-weight: 650;
+}
+.card .month select {
+  padding: 3px 19px 3px 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  appearance: none;
+}
+.month label svg {
+  position: absolute;
+  right: 2px;
+  pointer-events: none;
+}
+.card .month button {
+  display: grid;
+  place-items: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 4px;
+  font-weight: 500;
+  border-radius: 8px;
+}
+.card .month button[aria-pressed] {
+  min-width: 65px;
+}
+.calendar {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  align-items: center;
+  text-align: center;
+  row-gap: 3px;
+  padding: 6px 2px 0;
+  color: var(--caption, var(--muted));
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+.calendar > span {
+  line-height: 26px;
+}
+.card .calendar button {
+  min-height: 34px;
+  font-weight: 450;
+  color: var(--ink);
+  border-radius: 8px;
+  position: relative;
+}
+.card .calendar button[aria-current] {
+  color: var(--pine);
+  font-weight: 700;
+}
+.card .calendar button[aria-current]::after {
+  content: "";
+  position: absolute;
+  left: calc(50% - 7px);
+  width: 14px;
+  bottom: 2px;
+  border-bottom: 2px solid currentColor;
+}
+.card .calendar button[data-between="true"] {
+  background: var(--leaf);
+  border-radius: 0;
+}
+.card .calendar button[aria-pressed="true"] {
+  color: white;
+  background: var(--button-bg);
+}
+.intake :global(.modal-body) .calendar + .hint {
+  margin: 8px 2px;
+}
+.summary {
+  margin: 8px 0 12px;
+}
+.summary div {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  justify-content: space-between;
+  padding: 7px 0;
+}
+.summary dt {
+  flex: none;
+  font-weight: 550;
+}
+.summary dd {
+  margin: 0;
+  color: var(--pine);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 460px) {
+  .card .choices button {
+    grid-template-columns: 60px minmax(0, 1fr) 20px;
+    gap: 6px;
+    font-size: 13px;
+  }
+  .card .choices strong {
+    font-size: 14px;
+  }
+  .endpoints {
+    gap: 4px;
+  }
+  .card .endpoints button {
+    padding: 5px;
+    gap: 4px;
+  }
+  .card .month button[aria-pressed] {
+    min-width: 45px;
+  }
+  .card .month label {
+    font-size: 14px;
+  }
+  .month {
+    gap: 1px;
+  }
+  .card .endpoints strong {
+    font-size: 12px;
+  }
+}
+
+/* Selection and project follow-up share the same compact first-run shell. */
+@media (forced-colors: none) {
+  .card input[type="checkbox"] {
+    appearance: none;
+    width: 20px;
+    height: 20px;
+    background-color: var(--surface);
+    border: 1px solid var(--caption);
+  }
+  .card input[type="checkbox"]:is(:checked, :indeterminate) {
+    background: #20604e url("./project-start/art/check.svg") center / 15px 15px
+      no-repeat;
+    border-color: #20604e;
+  }
+  .card input[type="checkbox"]:indeterminate {
+    background-image: linear-gradient(white, white);
+    background-size: 11px 2px;
+  }
+  .card input[type="checkbox"]:disabled {
+    cursor: default;
+    opacity: 0.55;
+  }
+}
+.card label.appAll,
+.card label.appLine {
+  background: transparent;
+  padding: 7px 0;
+  margin: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--rule);
+  min-height: 50px;
+}
+.card label.appAll {
+  min-height: 40px;
+  color: var(--pine);
+}
+.card .appLine .role {
+  text-align: right;
+  margin-left: auto;
+  max-width: 45%;
+}
+.card .withProjects {
+  padding: 12px 0 4px;
+}
+.card .withProjects label {
+  font-weight: 550;
+  min-height: 30px;
+  font-size: 15px;
+}
+.card .withProjects small {
+  display: block;
+  color: var(--caption);
+  margin-top: 5px;
+  font-size: 13px;
+  line-height: 1.65;
+}
+.card .workspaceLink,
+.card .otherImport {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 14px;
+  min-height: 40px;
+  padding: 0 3px;
+}
+.card .manualLink {
+  display: inline-flex;
+  padding: 2px 0;
+  font-size: 13px;
+}
+.card .otherImport {
+  font-size: 13px;
+  min-height: 31px;
+  padding: 4px 0;
+  color: var(--muted);
+}
+.card .workspaceLink:hover,
+.card .otherImport:hover {
+  text-decoration: underline;
+}
+.card .entryExtras {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-height: 42px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+.card .entryExtras span {
+  margin-right: auto;
+  color: var(--caption);
+}
+.card .entryExtras button {
+  padding: 6px 0;
+}
+@media (max-width: 395px) {
+  .card .workspaceLink {
+    font-size: 13px;
+    gap: 2px;
+    padding-inline: 0;
+  }
+  .card label.appLine {
+    gap: 7px;
+    font-size: 14px;
+  }
+  .card .appLine .role {
+    font-size: 12px;
   }
 }

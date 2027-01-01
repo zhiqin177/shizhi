@@ -32,9 +32,13 @@ export function AccountInfo({
     <div className="account-result">
       <div className="work-line">
         <strong>{providers[provider]}</strong>
-        <span className={"work-badge" + (verified ? "" : " warm")}>{states[state]}</span>
+        <span className={"work-badge" + (verified ? "" : " warm")}>
+          {states[state]}
+        </span>
         {account.plan && (
-          <span className="quiet">{account.plan === "prepaid" ? "预付余额" : account.plan}</span>
+          <span className="quiet">
+            {account.plan === "prepaid" ? "预付余额" : account.plan}
+          </span>
         )}
       </div>
       <p>{account.detail}</p>
@@ -55,8 +59,16 @@ export function AccountInfo({
           <div>
             {interval(w.minutes)}窗口 · 已用 {w.used_percent}%
           </div>
-          <progress value={w.used_percent} max={100} aria-label={interval(w.minutes) + "用量"} />
-          <small>{w.resets_at ? stamp(w.resets_at * 1000) + " 重置" : "重置时间未提供"}</small>
+          <progress
+            value={w.used_percent}
+            max={100}
+            aria-label={interval(w.minutes) + "用量"}
+          />
+          <small>
+            {w.resets_at
+              ? stamp(w.resets_at * 1000) + " 重置"
+              : "重置时间未提供"}
+          </small>
         </div>
       ))}
       {wallets.map((w, i) => (
@@ -64,13 +76,24 @@ export function AccountInfo({
           {w.kind === "bonus" ? "赠送" : "充值"}余额 · {w.currency} {w.balance}
         </div>
       ))}
-      <div className="work-proof">核对于 {stamp(Date.parse(account.checked_at))}</div>
+      <div className="work-proof">
+        核对于 {stamp(Date.parse(account.checked_at))}
+      </div>
     </div>
   );
 }
 
-type SettingsProps = { cfg: Settings; done: (data: Settings, message: string) => void };
-export function ApiEdit({ cfg, done, close }: SettingsProps & { close: () => void }) {
+type SettingsProps = {
+  cfg: Settings;
+  done: (data: Settings, message: string) => void;
+};
+export function ApiEdit({
+  cfg,
+  done,
+  close,
+  embeddedStyle,
+}: SettingsProps & { close: () => void; embeddedStyle?: string }) {
+  const [removing, reviewClear] = useState(false);
   const [url, address] = useState(cfg.base_url);
   const [model, name] = useState(cfg.model);
   const [provided, set] = useState(false);
@@ -79,9 +102,15 @@ export function ApiEdit({ cfg, done, close }: SettingsProps & { close: () => voi
   const op = useAction();
   const different = url.trim() !== cfg.base_url;
   const required = different || !cfg.has_key;
-  const badAddress = !!url && (!url.startsWith("https://") || /[\s@?#%\\]/.test(url));
-  const badName = !!model && !/^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,127}$/.test(model);
-  const dirty = different || model.trim() !== cfg.model || provided || enabled !== cfg.enabled;
+  const badAddress =
+    !!url && (!url.startsWith("https://") || /[\s@?#%\\]/.test(url));
+  const badName =
+    !!model && !/^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,127}$/.test(model);
+  const dirty =
+    different ||
+    model.trim() !== cfg.model ||
+    provided ||
+    enabled !== cfg.enabled;
   const discard = useDirty(dirty && !op.busy);
   function resetKey() {
     if (key.current) key.current.value = "";
@@ -94,7 +123,15 @@ export function ApiEdit({ cfg, done, close }: SettingsProps & { close: () => voi
     }
   }
   function save() {
-    if (badAddress || badName || !dirty || op.disabled || !key.current) return;
+    if (
+      removing ||
+      badAddress ||
+      badName ||
+      !dirty ||
+      op.disabled ||
+      !key.current
+    )
+      return;
     const entered = key.current.value;
     resetKey();
     void op.submit(
@@ -116,7 +153,14 @@ export function ApiEdit({ cfg, done, close }: SettingsProps & { close: () => voi
     );
   }
   return (
-    <Modal title="配置自选 API" onClose={cancel} variant="work-dialog">
+    <Modal
+      title={embeddedStyle ? "API 配置" : "配置自选 API"}
+      onClose={cancel}
+      variant={"work-dialog " + (embeddedStyle ?? "")}
+    >
+      {embeddedStyle && (
+        <p>配置 OpenAI 兼容接口。保存不会测试连接或产生费用。</p>
+      )}
       <form
         autoComplete="off"
         className="work-stack"
@@ -186,7 +230,10 @@ export function ApiEdit({ cfg, done, close }: SettingsProps & { close: () => voi
             placeholder={required ? "输入新的密钥" : "已有密钥，留空沿用"}
             onChange={(e) => set(!!e.target.value)}
           />
-          <small>5 至 1024 个字符，仅保存在本机服务。提交后清空输入框，不会从服务取回密钥。</small>
+          <small>
+            5 至 1024
+            个字符，仅保存在本机服务。提交后清空输入框，不会从服务取回密钥。
+          </small>
         </label>
         <label className="work-check">
           <input
@@ -204,8 +251,58 @@ export function ApiEdit({ cfg, done, close }: SettingsProps & { close: () => voi
           </span>
         </label>
         <ActionError error={op.error} />
+        {embeddedStyle && removing && (
+          <div role="alert">
+            <p>
+              清除保存在本机的接口地址、模型和密钥？待发送的预览将失效，此操作不可撤销。
+            </p>
+            <div className="work-actions end">
+              <button
+                type="button"
+                disabled={op.busy}
+                onClick={() => reviewClear(false)}
+              >
+                保留配置
+              </button>
+              <button
+                type="button"
+                className="danger-link"
+                disabled={op.disabled}
+                onClick={() =>
+                  void op.submit(
+                    () =>
+                      write("settings/api", settings, "DELETE", {
+                        revision: cfg.revision,
+                        confirm: true,
+                      }),
+                    (s) => done(s, "已清空接口配置和密钥。"),
+                  )
+                }
+              >
+                确认清空
+              </button>
+            </div>
+          </div>
+        )}
         <div className="work-actions end">
-          <button type="button" className="outline-action" disabled={op.busy} onClick={cancel}>
+          {embeddedStyle &&
+            !removing &&
+            (cfg.has_key || cfg.base_url || cfg.model) && (
+              <button
+                className="text-link danger-link"
+                type="button"
+                disabled={dirty || op.disabled}
+                onClick={() => reviewClear(true)}
+              >
+                清空配置
+              </button>
+            )}
+          <button
+            type="button"
+            className="outline-action"
+            disabled={op.busy}
+            onClick={cancel}
+          >
             取消
           </button>
           <button
@@ -213,6 +310,7 @@ export function ApiEdit({ cfg, done, close }: SettingsProps & { close: () => voi
             type="submit"
             disabled={
               op.disabled ||
+              removing ||
               badAddress ||
               badName ||
               !dirty ||
@@ -237,6 +335,40 @@ export function ApiEdit({ cfg, done, close }: SettingsProps & { close: () => voi
 
 type SettingDialog = SettingsProps & { close: () => void };
 
+export function MeteredCopy({ cfg }: { cfg: Settings }) {
+  const enabling = !cfg.metered_allowed;
+  return (
+    <>
+      {enabling ? (
+        <>
+          <p>
+            这项授权适用于本机的 DeepSeek 按量余额和自选
+            API。服务商可能按用量收费，包括连接测试和 Skill 助写。
+          </p>
+          {cfg.enabled ? (
+            <p>
+              当前自选 API · {cfg.base_url} · {cfg.model}
+            </p>
+          ) : (
+            <p>自选 API 尚未启用。这项授权不会替你开启接口。</p>
+          )}
+          <p>
+            本次只保存设置，不发送资料、不扣费、不充值。每次调用仍需核对目标、材料和费用并单独确认。
+          </p>
+        </>
+      ) : (
+        <p>
+          此后不能发送新的按量请求。已发出的请求无法撤回，服务商仍可能计费。不会清除接口配置或取消订阅。
+        </p>
+      )}
+      <p>
+        更改后，待发送预览会失效。如果文本偏好选了自选
+        API，请在「模型与服务」重新确认。
+      </p>
+    </>
+  );
+}
+
 export function MeteredConfirm({ cfg, done, close }: SettingDialog) {
   const op = useAction();
   const enabling = !cfg.metered_allowed;
@@ -259,29 +391,7 @@ export function MeteredConfirm({ cfg, done, close }: SettingDialog) {
         )
       }
     >
-      {enabling ? (
-        <>
-          <p>
-            这项授权适用于本机的 DeepSeek 按量余额和自选 API。服务商可能按用量收费，包括连接测试和
-            Skill 助写。
-          </p>
-          {cfg.enabled ? (
-            <p>
-              当前自选 API · {cfg.base_url} · {cfg.model}
-            </p>
-          ) : (
-            <p>自选 API 尚未启用。这项授权不会替你开启接口。</p>
-          )}
-          <p>
-            本次只保存设置，不发送资料、不扣费、不充值。每次调用仍需核对目标、材料和费用并单独确认。
-          </p>
-        </>
-      ) : (
-        <p>
-          此后不能发送新的按量请求。已发出的请求无法撤回，服务商仍可能计费。不会清除接口配置或取消订阅。
-        </p>
-      )}
-      <p>更改后，待发送预览会失效。如果文本偏好选了自选 API，请在「模型与服务」重新确认。</p>
+      <MeteredCopy cfg={cfg} />
     </Confirm>
   );
 }
@@ -300,7 +410,9 @@ function StoredApiConfirm({ cfg, done, close }: SettingDialog) {
           (next) =>
             done(
               next,
-              next.enabled ? "接口已启用，尚未发起请求。" : "接口已停用，原配置和密钥已保留。",
+              next.enabled
+                ? "接口已启用，尚未发起请求。"
+                : "接口已停用，原配置和密钥已保留。",
             ),
         )
       }
@@ -314,7 +426,8 @@ function StoredApiConfirm({ cfg, done, close }: SettingDialog) {
           : "将沿用本机保存的密钥，不会连接服务、发送材料或产生费用。"}
       </p>
       <p>
-        按量授权保持不变。待发送预览会失效。如果文本偏好选了自选 API，请在「模型与服务」重新确认。
+        按量授权保持不变。待发送预览会失效。如果文本偏好选了自选
+        API，请在「模型与服务」重新确认。
       </p>
     </Confirm>
   );
@@ -325,7 +438,8 @@ export function ApiSettings({ cfg, done }: SettingsProps) {
   type Action = "edit" | "clear" | "toggle" | "metered";
   const [review, setReview] = useState<{ action: Action; revision: string }>();
   // A refreshed snapshot must not silently change what an open dialog confirms.
-  const dialog = !demo && review?.revision === cfg.revision ? review.action : undefined;
+  const dialog =
+    !demo && review?.revision === cfg.revision ? review.action : undefined;
   function show(action?: Action) {
     setReview(action ? { action, revision: cfg.revision } : undefined);
   }
@@ -369,28 +483,50 @@ export function ApiSettings({ cfg, done }: SettingsProps) {
       </dl>
       {!demo && (
         <div className="work-actions">
-          <button type="button" className="outline-action" onClick={() => show("edit")}>
+          <button
+            type="button"
+            className="outline-action"
+            onClick={() => show("edit")}
+          >
             <NotePencil size={17} />
             {cfg.has_key ? "编辑接口" : "配置接口"}
           </button>
           {canToggleApi(cfg) && (
-            <button type="button" className="outline-action" onClick={() => show("toggle")}>
+            <button
+              type="button"
+              className="outline-action"
+              onClick={() => show("toggle")}
+            >
               {cfg.enabled ? "停用接口" : "启用接口"}
             </button>
           )}
-          <button type="button" className="outline-action" onClick={() => show("metered")}>
+          <button
+            type="button"
+            className="outline-action"
+            onClick={() => show("metered")}
+          >
             {cfg.metered_allowed ? "撤销按量授权" : "设置按量调用"}
           </button>
           {(cfg.has_key || cfg.base_url || cfg.model) && (
-            <button type="button" className="text-link danger-link" onClick={() => show("clear")}>
+            <button
+              type="button"
+              className="text-link danger-link"
+              onClick={() => show("clear")}
+            >
               清空配置
             </button>
           )}
         </div>
       )}
-      {dialog === "edit" && <ApiEdit cfg={cfg} done={finish} close={() => show(undefined)} />}
+      {dialog === "edit" && (
+        <ApiEdit cfg={cfg} done={finish} close={() => show(undefined)} />
+      )}
       {dialog === "toggle" && (
-        <StoredApiConfirm cfg={cfg} done={finish} close={() => show(undefined)} />
+        <StoredApiConfirm
+          cfg={cfg}
+          done={finish}
+          close={() => show(undefined)}
+        />
       )}
       {dialog === "metered" && (
         <MeteredConfirm cfg={cfg} done={finish} close={() => show(undefined)} />

@@ -11,11 +11,17 @@ const simple = new Set([
   "reading/space/settings",
   "reading/space/permissions",
   "settings/models",
+  "settings/models/summary",
   "settings/voice",
   "settings/voice/qwen",
+  "settings/voice/input",
+  "reading/companion/input",
+  "reading/companion/input/pins",
+  "reading/companion/input/projects",
   "discovery/profiles",
 ]);
 const posts = new Set([
+  "settings/api/check",
   "discovery/profiles/preview",
   "discovery/profiles/confirm",
   "discovery/profiles/access/preview",
@@ -39,6 +45,11 @@ const posts = new Set([
   "settings/skills/builtin/preview",
   "reading/voice/check",
   "reading/voice/qwen/preview",
+  "reading/voice/input",
+  "reading/companion/input/file",
+  "reading/companion/input/remove",
+  "reading/companion/input/preview",
+  "reading/companion/input/send",
   "reading/voice/qwen/confirm",
   "reading/voice/qwen/cancel",
   "reading/voice/transcribe",
@@ -65,7 +76,11 @@ export function readingAllowed(
   method: string,
   query: URLSearchParams,
 ): boolean {
-  if (companionAllowed(name,method,query) || deliveryAllowed(name,method,query)) return true;
+  if (
+    companionAllowed(name, method, query) ||
+    deliveryAllowed(name, method, query)
+  )
+    return true;
   if (method === "GET") {
     if (/^reading\/pins\/[a-f0-9]{32}\/figures\/[a-f0-9]{32}$/.test(name))
       return (
@@ -91,8 +106,10 @@ export function readingAllowed(
   if (method === "PUT")
     return (
       name === "reading/history" ||
+      name === "settings/models" ||
       name === "settings/voice" ||
       name === "settings/voice/qwen" ||
+      name === "settings/voice/input" ||
       name === "settings/metered" ||
       name === "reading/space/settings" ||
       /^reading\/(?:notes|places\/by-entry)\/[0-9a-f]{32}$/.test(name) ||

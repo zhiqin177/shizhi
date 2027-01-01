@@ -1,6 +1,15 @@
 # 版本记录 · Changelog
 
-## main · RC12 · 2026-12-31
+## main · 2027-01-01
+
+- 收录本机 Agent 研究问答时，可独立选择近 7 天、近 30 天、全部或自定义日期。支持按来源补收，保留原有同步安排。
+- 在研项目可从已授权的应用识别。同名线索并排核对，位置明确且核验通过时可直接加入。工作区支持按日检查，新项目仍由本人确认。
+- 设置可单独管理兼容 API 和千问语音，查询模型、测试连接，按用途选择模型与语音输入。伴读栏新增附件、Skill 和提问模型选择。
+- 用虚构会话重新制作双语首页和[收录指南](docs/guide.md)。从此前的公开源码升级前，请先[备份并核对迁移](docs/local-package.md)。
+
+The source branch adds date-bounded imports, project discovery from authorized apps, daily workspace checks and a new model setup flow. The reading assistant supports attachments, Skills, model selection and voice input. The new screenshots use synthetic records in the current app. Back up your data and matching private configuration before upgrading.
+
+## RC12 · 2026-12-31
 
 - 空的个人资料库增加[首次引导](docs/guide.md#第一次打开个人资料库)。可选择查找范围、搜索并勾选应用，也可跳过或手动导入。
 - 确认后仅收录一次。修复勾选日报时其他来源也被开启自动同步的问题。已有收件计划保持不变。

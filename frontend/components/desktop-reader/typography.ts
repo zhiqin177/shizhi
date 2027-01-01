@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import { ReadError } from "@/lib/client";
+import { darkPaper } from "@/lib/print-settings";
 import { prefs, settings, type Preferences } from "@/lib/read-preferences";
 import * as api from "@/lib/reader-data";
 import { defaults, type Appearance } from "./appearance";
@@ -15,14 +16,23 @@ export type Typography = z.infer<typeof settings>;
 export function forReader(p: Preferences): Appearance {
   const size = Math.max(16, Math.min(23, p.font_size));
   const desired = p.line_height * size;
-  const line = ([34, 30, 40] as const).reduce((best, next) =>
+  const line = ([34, 30, 40, 32, 37] as const).reduce((best, next) =>
     Math.abs(desired - next) < Math.abs(desired - best) ? next : best,
   );
   return {
     size,
     line,
-    font: p.font === "serif" ? "serif" : "sans",
-    paper: p.theme === "dark" ? "dark" : p.paper === "ivory" ? "warm" : "white",
+    font: p.font === "system" || p.font === "mono" ? "sans" : p.font,
+    paper:
+      p.paper === "night"
+        ? "night"
+        : p.theme === "dark"
+          ? "dark"
+          : p.paper === "ivory"
+            ? "warm"
+            : p.paper === "custom"
+              ? "white"
+              : p.paper,
   };
 }
 
@@ -63,9 +73,11 @@ function forSave(
     paper: paper
       ? value.paper === "warm"
         ? "ivory"
-        : "white"
+        : value.paper === "dark"
+          ? "white"
+          : value.paper
       : previous.paper,
-    theme: paper ? (value.paper === "dark" ? "dark" : "light") : previous.theme,
+    theme: paper ? (darkPaper(value.paper) ? "dark" : "light") : previous.theme,
   };
 }
 

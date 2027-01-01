@@ -10,10 +10,10 @@ from app.schemas.library import Decision, Identifier, SourceEvidence, Version
 
 
 class ReadingPreferences(Model):
-    font: Literal["system", "serif", "sans", "mono"] = "system"
+    font: Literal["system", "serif", "sans", "mono", "kai", "song_medium", "sans_medium"] = "system"
     font_size: Annotated[StrictInt, Field(ge=12, le=36)] = 18
     line_height: Annotated[StrictFloat, Field(ge=1.2, le=2.6, allow_inf_nan=False)] = 1.8
-    paper: Literal["white", "ivory", "sage", "gray", "custom"] = "ivory"
+    paper: Literal["white", "ivory", "sage", "gray", "custom", "mist", "night"] = "ivory"
     custom_color: Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")] = "#FAF8F2"
     theme: Literal["light", "dark"] = "light"
 

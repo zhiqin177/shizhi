@@ -3,7 +3,7 @@ import { client, explain, type ReadError } from "./client";
 export function revoked(e: ReadError) {
   return (
     e.status === 401 ||
-    (e.status === 403 && !["demo_only", "metered_disabled", "restricted_mode"].includes(e.code))
+    (e.status === 403 && !["demo_only", "metered_disabled", "restricted_mode", "probe_confirmation"].includes(e.code))
   );
 }
 

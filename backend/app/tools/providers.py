@@ -1,6 +1,7 @@
 """Single-request model transports. No tool or chat-history API is exposed to the model."""
 
 import asyncio
+import ipaddress
 import json
 import re
 import socket
@@ -77,6 +78,10 @@ class CompanionBatch(Model):
     output_schema: dict
 
 
+class ComposerBatch(CompanionBatch):
+    """One visible, user-initiated composer request, never automatic jobs."""
+
+
 Batch = JobView | SubscriptionBatch | AuthorBatch | CompanionBatch
 
 
@@ -115,6 +120,28 @@ async def api_address(base: str) -> tuple[str, str, str]:
     return f"https://{ip}{port}{parsed.path}/chat/completions", parsed.netloc, host
 
 
+async def composer_address(base: str) -> tuple[str, str, str]:
+    """The named AIHubMix connector has one immutable TLS authority and path.
+
+    Generic endpoints always require globally routable DNS. Some macOS network
+    extensions resolve even the official service to a synthetic benchmark IP.
+    Accept only that single, unmixed mapping for this fixed provider. Pin the
+    address and retain verified TLS with the provider's exact SNI and Host.
+    """
+    if base != "https://aihubmix.com/v1":
+        return await api_address(base)
+    host = "aihubmix.com"
+    rows = await asyncio.get_running_loop().getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    addresses = [row[4][0] for row in rows]
+    virtual = len(set(addresses)) == 1 and ipaddress.ip_address(addresses[0]) in ipaddress.ip_network(
+        "198.18.0.0/15"
+    )
+    if not addresses or (not virtual and not all(public_ip(ip) for ip in addresses)):
+        raise ProviderError("unsafe_address")
+    ip = next((value for value in addresses if ":" not in value), f"[{addresses[0]}]")
+    return f"https://{ip}/v1/chat/completions", host, host
+
+
 async def compatible(
     job: Batch,
     cfg: PrivateSettings,
@@ -128,8 +155,55 @@ async def compatible(
         "max_tokens": cfg.max_tokens,
         "stream": False,
     }
+    return await _completion(
+        data,
+        cfg,
+        stats,
+        attempts=1 if isinstance(job, CompanionBatch) else 2,
+        composer=isinstance(job, ComposerBatch),
+    )
+
+
+async def transcribe_audio(model: str, wav: str, cfg: PrivateSettings, stats: Usage) -> Reply:
+    """The caller has already verified the one-shot grant and canonical 16 kHz audio."""
+    return await _completion(
+        {
+            "model": model,
+            # This route can finish with reasoning only and an empty transcript.
+            # Request direct output only on the specifically verified voice route.
+            **(
+                {"thinking": {"type": "disabled"}}
+                if cfg.public.base_url == "https://aihubmix.com/v1"
+                and model == "xiaomi-mimo-v2.6-flash-free"
+                else {}
+            ),
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "input_audio", "input_audio": {"data": wav, "format": "wav"}},
+                        {"type": "text", "text": "只转写这段音频所说的原话，保留中文标点。不要解释。"},
+                    ],
+                }
+            ],
+            "max_tokens": min(1024, cfg.max_tokens),
+            "stream": False,
+        },
+        cfg,
+        stats,
+        attempts=1,
+        composer=True,
+    )
+
+
+async def _completion(data, cfg, stats, *, attempts: int, composer: bool) -> Reply:
     async with asyncio.timeout(cfg.timeout):
-        endpoint, authority, hostname = await api_address(cfg.public.base_url)
+        address = (
+            composer_address
+            if composer or cfg.public.base_url == "https://aihubmix.com/v1"
+            else api_address
+        )
+        endpoint, authority, hostname = await address(cfg.public.base_url)
         headers = {
             "Host": authority,
             "Authorization": f"Bearer {cfg.api_key}",
@@ -140,8 +214,6 @@ async def compatible(
             follow_redirects=False,
             timeout=httpx.Timeout(cfg.timeout, connect=min(8, cfg.timeout)),
         ) as http:
-            # A companion approval covers only one transport attempt, even on connect failure.
-            attempts = 1 if isinstance(job, CompanionBatch) else 2
             for attempt in range(attempts):
                 try:
                     check_dispatch()
@@ -179,6 +251,8 @@ async def compatible(
     choice = result["choices"][0]
     if choice["message"].get("tool_calls") or choice["message"].get("function_call"):
         raise ProviderError("forbidden_action")
+    if composer and (len(result["choices"]) != 1 or choice.get("finish_reason") != "stop"):
+        raise ProviderError("invalid_response")
     if choice.get("finish_reason") not in ("stop", None):
         raise ProviderError("invalid_response")
     usage = result.get("usage") or {}

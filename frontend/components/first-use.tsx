@@ -25,23 +25,24 @@ import {
   type FileChoice,
 } from "@/lib/first-use";
 import { AppIcon } from "./app-icon";
+import { ProjectSetup } from "./project-start";
+import {
+  collectAndRecognize,
+  grantForProjects,
+  type ProjectHints,
+} from "@/lib/project-hints";
+import { IntakeDialog, useIntakeStep } from "./intake-window";
 import { Modal } from "./dialog";
 import { ActionError, ReadState } from "./work";
 import { useAction, useRead } from "./use-work";
-import {
-  CaretRight,
-  FileText,
-  FolderOpen,
-  Stack,
-  MagnifyingGlass,
-} from "./icons";
+import { MagnifyingGlass } from "./icons";
 import { ImportResults, type Destination } from "./first-use-results";
 import s from "./first-use.module.css";
 
 type Props = {
   close: () => void;
   open: (destination: Destination) => void;
-  projects: () => void;
+  projects: (start: "manual" | "folder" | "list" | "apps", id?: string) => void;
 };
 type Step = "welcome" | "apps" | "imports" | "review" | "manual" | "file";
 type Origin = "welcome" | "apps" | "imports";
@@ -83,7 +84,7 @@ function AppMark({ app }: { app: Candidate }) {
   return (
     <span className={s.mark} aria-hidden>
       <AppIcon icon={app.icon}>
-        <Stack size={19} />
+        <i className={s.layers} aria-hidden />
       </AppIcon>
     </span>
   );
@@ -95,7 +96,7 @@ function FileOption({ app, choose }: { app: Candidate; choose: () => void }) {
       <AppMark app={app} />
       <span>{app.title}</span>
       <small>选择文件</small>
-      <CaretRight aria-hidden />
+      <i className={s.nextFile} aria-hidden />
     </button>
   );
 }
@@ -125,7 +126,7 @@ function Flow({
   const [locations, change] = useState<ScanLocation[]>(
     initial.scan_locations.length
       ? initial.scan_locations
-      : places.map((p) => p.key),
+      : ["system", "personal"],
   );
   const [chosen, select] = useState<string[]>([]);
   const [query, search] = useState("");
@@ -135,7 +136,12 @@ function Flow({
   const [file, selectFile] = useState<Pick>();
   const [beforeFile, rememberFile] = useState<"manual" | "imports">("manual");
   const [receipts, track] = useState<Receipt[]>();
+  const allowProjects = process.env.NODE_ENV !== "development";
+  const [identify, setIdentify] = useState(allowProjects);
+  const [hints, setHints] = useState<ProjectHints>();
+  const [unsupported, noteUnsupported] = useState(false);
   const action = useAction();
+  const dates = useIntakeStep<Choice[]>();
   const { available, visible, files, imports, existing, large } = inventory(
     view,
     grants,
@@ -188,9 +194,10 @@ function Flow({
       },
     );
   }
-  function submit(choices: Choice[]) {
-    if (!choices.length) return;
-    void action.submit(() => collectOnce(view, choices), track);
+  function chooseDates(choices: Choice[]) {
+    if (!choices.length || action.disabled) return;
+    action.clear();
+    dates.begin(choices);
   }
   function manual() {
     remember(back);
@@ -207,18 +214,90 @@ function Flow({
       },
     );
   }
+  if (receipts && hints)
+    return (
+      <ProjectSetup
+        start={{
+          kind: "hints",
+          selection: { data: hints, ids: [], collecting: true },
+        }}
+        cancel={() => setHints(undefined)}
+        complete={(id) => projects("list", id)}
+        connect={() => reload()}
+      />
+    );
   if (receipts)
     return (
       <ImportResults
         rows={receipts}
+        projects={allowProjects ? projects : undefined}
+        unsupported={unsupported}
         close={close}
         open={open}
         manual={() => reload(true)}
       />
     );
-  function card(title: string, children: ReactNode, actions: ReactNode) {
+  const stepTime = dates.step;
+  if (stepTime) {
+    const withProjects =
+      allowProjects && stepTime.target.every((c) => c.mode === "native")
+        ? identify
+        : undefined;
     return (
-      <Modal key={step} title={title} variant={s.card} onClose={cancel}>
+      <IntakeDialog
+        step={stepTime}
+        identifyProjects={withProjects}
+        action={action}
+        recheck={() => reload()}
+        confirm={(range) =>
+          void action.submit(
+            async () =>
+              withProjects
+                ? collectAndRecognize(view, stepTime.target, range)
+                : {
+                    rows: await collectOnce(view, stepTime.target, range),
+                    projects: undefined,
+                  },
+            ({ rows, projects }) => {
+              track(rows);
+              setHints(projects);
+              noteUnsupported(!!withProjects && !projects);
+            },
+          )
+        }
+      />
+    );
+  }
+  const canRecognize = allowProjects && grants.some(grantForProjects);
+  const workspace = (
+    <button
+      type="button"
+      disabled={action.disabled}
+      className={s.workspaceLink}
+      onClick={() => dismiss(() => projects(canRecognize ? "apps" : "folder"))}
+    >
+      {canRecognize ? "从已授权应用识别项目" : "选择工作区"}
+      <i aria-hidden className={s.nextTime} />
+    </button>
+  );
+  function card(title: string, children: ReactNode, actions: ReactNode) {
+    const heading =
+      step === "manual"
+        ? s.manual
+        : step === "file"
+          ? file?.mode === "ai_folder"
+            ? s.folderTitle
+            : s.fileTitle
+          : importing
+            ? s.fileTitle
+            : "";
+    return (
+      <Modal
+        key={step}
+        title={title}
+        variant={s.card + " " + heading}
+        onClose={cancel}
+      >
         {children}
         <ActionError error={action.error} recheck={() => reload()} />
         <footer className={s.actions}>
@@ -284,13 +363,23 @@ function Flow({
         </div>
         <p className={s.hint}>
           {locations.length
-            ? "开启后，每次启动时检查勾选的位置。可在「资料来源」关闭。"
-            : "请至少选择一个位置，或手动添加资料。"}
+            ? "以后启动时只查勾选的位置，可以在「资料来源」关闭。"
+            : "请至少选择一个位置。"}
+          {allowProjects && (
+            <button
+              type="button"
+              disabled={action.disabled}
+              className={s.manualLink}
+              onClick={manual}
+            >
+              手动添加资料
+            </button>
+          )}
         </p>
       </>,
       <>
         {skip}
-        {add}
+        {allowProjects ? workspace : add}
         <button
           className={s.primary}
           type="button"
@@ -306,30 +395,44 @@ function Flow({
     return card(
       "手动添加",
       <>
-        <p>不必先查找应用。选择后，还会请你确认读取范围。</p>
+        <p>选择导出资料后，再单独选择收录时间。</p>
         <div className={s.options}>
           {(
             [
               [
                 "选择文件",
-                "只导入选中的对话或报告。",
-                FileText,
+                "选择一份对话记录或报告。",
+                s.document,
                 () => pick("ai_file"),
               ],
               [
                 "选择专用文件夹",
                 "只检查第一层，不打开子文件夹。",
-                FolderOpen,
+                s.folder,
                 () => pick("ai_folder"),
               ],
-              [
-                "选择项目工作区",
-                "选择上层文件夹，再勾选要整理的项目。",
-                Stack,
-                () => dismiss(projects),
-              ],
+              ...(canRecognize
+                ? [
+                    [
+                      "从应用识别项目",
+                      "在已授权的应用中勾选，不重复收录资料。",
+                      s.layers,
+                      () => dismiss(() => projects("apps")),
+                    ] as const,
+                  ]
+                : []),
+              ...(allowProjects
+                ? [
+                    [
+                      "选择项目工作区",
+                      "选择上层文件夹，再勾选要整理的项目。",
+                      s.tree,
+                      () => dismiss(() => projects("folder")),
+                    ] as const,
+                  ]
+                : []),
             ] as const
-          ).map(([name, description, Icon, select]) => (
+          ).map(([name, description, icon, select]) => (
             <button
               key={name}
               type="button"
@@ -337,12 +440,12 @@ function Flow({
               disabled={action.disabled}
               onClick={select}
             >
-              <Icon size={21} aria-hidden />
+              <i className={icon} aria-hidden />
               <span>
                 {name}
                 <small>{description}</small>
               </span>
-              <CaretRight aria-hidden />
+              <i className={s.nextFile} aria-hidden />
             </button>
           ))}
         </div>
@@ -353,9 +456,11 @@ function Flow({
   if (step === "file" && file) {
     const folder = file.mode === "ai_folder";
     const source = view.apps.find((a) => a.key === file.app);
-    const name = folder ? "专用文件夹" : "导出文件";
+    const name =
+      file.location.split("/").filter(Boolean).at(-1) ||
+      (folder ? "专用文件夹" : "导出文件");
     return card(
-      folder ? "读取这个专用文件夹吗？" : "收录这个文件吗？",
+      folder ? "核对专用文件夹" : "核对导出文件",
       <>
         <p>
           {folder
@@ -363,11 +468,17 @@ function Flow({
             : "只读取所选文件，不检查同目录的其他文件。"}
         </p>
         <div className={s.file}>
-          <strong>{source?.title || name}</strong>
+          <i aria-hidden className={folder ? s.folder : s.document} />
+          <strong>
+            {source && source.title + " · "}
+            <bdi>{name}</bdi>
+          </strong>
           <bdi>{file.location}</bdi>
         </div>
-        <p>导出对话只收研究问答。文档按全文收录，请先移除私人信息。</p>
-        <p className={s.hint}>确认后保留来源，不自动同步。</p>
+        <p>
+          对话只收研究问答，按提问日期筛选。报告按文件修改日期收录全文，请先移除私人信息。
+        </p>
+        <p className={s.scopeNotice}>下一步选择收录时间，不会开启自动同步。</p>
       </>,
       <>
         {backButton}
@@ -382,12 +493,12 @@ function Flow({
           type="button"
           className={s.primary}
           onClick={() =>
-            submit([
+            chooseDates([
               { ...file, ...(file.app === "other" && { name: "手动添加" }) },
             ])
           }
         >
-          确认收录一次
+          下一步
         </button>
       </>,
     );
@@ -416,6 +527,7 @@ function Flow({
         >
           调整查找位置
         </button>
+        {allowProjects && workspace}
       </>,
       <>
         {skip}
@@ -430,20 +542,20 @@ function Flow({
     reviewing
       ? "核对已选应用"
       : !available.length
-        ? "选择要导入的文件"
+        ? "需要你提供导出文件"
         : "选择要收录的应用" +
           (large ? " · 共 " + view.apps.length + " 个" : ""),
     <>
       {reviewing ? (
         <p>
-          已选 {selected.length} 个应用。只读取下列范围，保留来源，不自动同步。
+          已选 {selected.length} 个应用。只读取下列范围，下一步选择收录时间。
         </p>
       ) : (
         !large && (
           <p>
             {importing
-              ? "这些应用需要你提供导出文件。"
-              : "勾选后显示读取范围。确认后保留来源，不自动同步。"}
+              ? "先选择导出文件，核对后再选择收录时间。"
+              : "勾选后，拾知只从这些应用中收录资料。"}
           </p>
         )
       )}
@@ -514,7 +626,7 @@ function Flow({
         </p>
       )}
       {!reviewing && !importing && (
-        <label className={s.all}>
+        <label className={s.all + " " + s.appAll}>
           <input
             type="checkbox"
             checked={all}
@@ -522,9 +634,13 @@ function Flow({
             ref={(el) => {
               if (el) el.indeterminate = count > 0 && !all;
             }}
-            onChange={() => select(toggleMatches(chosen, visible))}
+            onChange={() => select(toggleMatches(chosen, visible).slice(0, 12))}
           />
-          {all ? "取消全选" : "全选"}
+          {all
+            ? "取消全选"
+            : chosen.length + visible.length - count > 12
+              ? "最多选 12 项"
+              : "全选"}
           {large && (query.trim() ? "匹配的 " : " ") + visible.length + " 项"}
           <small aria-live="polite">
             {large && !chosen.length
@@ -547,10 +663,13 @@ function Flow({
               />
             ))
           : list.map((a) => (
-              <label key={a.key} className={s.row}>
+              <label key={a.key} className={s.row + " " + s.appLine}>
                 <input
                   type="checkbox"
-                  disabled={action.disabled}
+                  disabled={
+                    action.disabled ||
+                    (!chosen.includes(a.key) && chosen.length >= 12)
+                  }
                   checked={chosen.includes(a.key)}
                   onChange={() => select(toggleMatches(chosen, [a]))}
                 />
@@ -559,6 +678,15 @@ function Flow({
                   {a.native === "codex_history" ? "Codex" : a.title}
                   {chosen.includes(a.key) && <small>{scopeFor(a)}</small>}
                 </span>
+                {!chosen.includes(a.key) && (
+                  <small className={s.role}>
+                    {a.native === "grok_daily"
+                      ? "本机日报，不含普通聊天"
+                      : a.native === "claude_history"
+                        ? "主会话研究问答"
+                        : "本机研究问答"}
+                  </small>
+                )}
               </label>
             ))}
         {!(importing ? imports : list).length && (
@@ -569,20 +697,43 @@ function Flow({
           </p>
         )}
       </div>
+      {!importing && !reviewing && allowProjects && (
+        <button className={s.otherImport} type="button" onClick={manual}>
+          手动添加资料
+        </button>
+      )}
       {!large && !reviewing && !importing && !!files.length && (
         <button
           className={s.exports}
           type="button"
           onClick={() => go("imports")}
         >
-          <FileText size={20} aria-hidden />
+          <i className={s.exportFile} aria-hidden />
           需导入文件 <span>
             {files.map((a) => a.title).join("、")}
-          </span> 查看 <CaretRight aria-hidden />
+          </span> 查看 <i className={s.nextTime} aria-hidden />
         </button>
       )}
+      {allowProjects && !importing && (
+        <div className={s.withProjects}>
+          <label>
+            <input
+              type="checkbox"
+              checked={identify}
+              disabled={action.disabled}
+              onChange={(e) => setIdentify(e.target.checked)}
+            />
+            同时识别在研项目
+          </label>
+          <small>
+            {identify
+              ? "先列出所选应用中的项目。勾选并确认后，核对项目文件夹和源文件信息，符合条件的直接加入在研。不读代码正文。"
+              : "只收录所选资料。以后可在「在研项目」中单独识别。"}
+          </small>
+        </div>
+      )}
       {importing && !!chosen.length && (
-        <p className={s.hint}>
+        <p className={s.scopeNotice}>
           选择文件仅收录该文件，未确认的应用不会一起读取。
         </p>
       )}
@@ -597,16 +748,16 @@ function Flow({
           type="button"
           disabled={!selected.length}
           onClick={() =>
-            submit(selected.map((a) => ({ app: a.key, mode: "native" })))
+            chooseDates(selected.map((a) => ({ app: a.key, mode: "native" })))
           }
         >
-          确认收录一次
+          下一步
         </button>
       </>
     ) : (
       <>
         {skip}
-        {add}
+        {importing || !allowProjects ? add : workspace}
         {(!importing || !!selected.length) && (
           <button
             className={s.primary}
@@ -615,10 +766,12 @@ function Flow({
             onClick={() => {
               if (large || importing) go("review");
               else
-                submit(selected.map((a) => ({ app: a.key, mode: "native" })));
+                chooseDates(
+                  selected.map((a) => ({ app: a.key, mode: "native" })),
+                );
             }}
           >
-            {large || importing ? "核对已选" : "确认收录一次"}
+            {large || importing ? "核对已选" : "下一步"}
           </button>
         )}
       </>

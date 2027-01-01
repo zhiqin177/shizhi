@@ -16,7 +16,11 @@ import s from "./reading-access.module.css";
 export function VoiceSettings({
   changed,
   close,
+  inline = false,
+  saving,
 }: {
+  inline?: boolean;
+  saving?: (pending: boolean) => void;
   changed: (message: string) => void;
   close: () => void;
 }) {
@@ -47,6 +51,7 @@ export function VoiceSettings({
     if (!grant || request.current) return;
     const ctl = new AbortController();
     request.current = ctl;
+    if (!check) saving?.(true);
     setOperation(check ? "checking" : "saving");
     setStatus("");
     freshPage(false);
@@ -66,8 +71,8 @@ export function VoiceSettings({
           close();
           changed(
             result.enabled
-              ? "已允许本机语音输入。点击伴读栏的「语音输入」后，仍需手动开始。"
-              : "已关闭本机语音输入。浏览器自身的麦克风权限可在站点设置中管理。",
+              ? "已允许语音输入。点击伴读栏的麦克风即可开始。"
+              : "已关闭语音输入。浏览器的麦克风权限可在站点设置中管理。",
           );
         }
       }
@@ -85,24 +90,21 @@ export function VoiceSettings({
       .finally(() => {
         if (request.current === ctl) {
           request.current = null;
-          if (!ctl.signal.aborted) setOperation(undefined);
+          if (!ctl.signal.aborted) {
+            setOperation(undefined);
+            if (!check) saving?.(false);
+          }
         }
       });
   }
   const busy = !!operation;
-  return (
-    <Modal
-      title="电脑语音输入与朗读"
-      onClose={() => {
-        if (operation !== "saving") close();
-      }}
-      variant={s.dialog}
-    >
+  const content = (
+    <>
       <p>
-        只在你点击「开始说话」后使用麦克风，只转写前 20 秒。本机模式由浏览器或这台
-        Mac 在本机转写，不保存录音，也不发给外部服务。
+        只在点击伴读栏的麦克风后录音，每次最多 20
+        秒。默认在本机转写。若已在「模型与服务」验证并启用语音模型，点停止或按回车会把这段录音发给该模型，可能计费。
       </p>
-      <p>转写后可以修改、重录或放弃。只有核对并提交后，问题才会用于伴读。</p>
+      <p>转写后可以修改或补充。点击发送或按回车才会提问。</p>
       {grant ? (
         <div className={s.row}>
           <div className={s.copy}>
@@ -146,7 +148,7 @@ export function VoiceSettings({
           在新标签中打开今日阅读
         </a>
       )}
-      <QwenSettings changed={changed} />
+      {!inline && <QwenSettings changed={changed} />}
       <footer className={s.footer}>
         <button
           className={s.action}
@@ -167,10 +169,22 @@ export function VoiceSettings({
               ? "正在保存…"
               : grant.enabled
                 ? "关闭语音输入"
-                : "允许本机语音输入"}
+                : "允许语音输入"}
           </button>
         )}
       </footer>
+    </>
+  );
+  if (inline) return content;
+  return (
+    <Modal
+      title="电脑语音输入与朗读"
+      onClose={() => {
+        if (operation !== "saving") close();
+      }}
+      variant={s.dialog}
+    >
+      {content}
     </Modal>
   );
 }

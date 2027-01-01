@@ -2,10 +2,36 @@
 
 from typing import Literal, Self
 
-from pydantic import Field, StrictBool, model_validator
+from pydantic import ConfigDict, Field, StrictBool, model_validator
 
+from app.schemas.collection import WallTime
 from app.schemas.contracts import Model
 from app.schemas.library import Consent, Decision, Identifier, Label, Version
+
+
+class FolderPick(Consent):
+    name: Label
+
+
+class FolderPreview(Model):
+    schema_version: Literal["project.folder.v1"] = "project.folder.v1"
+    id: Identifier
+    name: Label
+    folder: Label
+    source_count: int = Field(ge=1)
+    strength: Literal["strong", "weak"]
+
+
+class FolderConfirm(FolderPick):
+    id: Identifier
+
+
+class FolderCancel(Consent):
+    id: Identifier
+
+
+class FolderReleased(Model):
+    discarded: bool
 
 
 class Choose(Consent):
@@ -88,4 +114,18 @@ class AddCandidates(Decision):
     def distinct(self) -> Self:
         if len(set(self.entry_ids)) != len(self.entry_ids):
             raise ValueError("每个项目只可选择一次")
+        return self
+
+
+class FollowSelected(AddCandidates):
+    """An explicit follow decision, never implied by saving candidates."""
+
+    model_config = ConfigDict(str_strip_whitespace=False)
+    follow: StrictBool
+    daily_at: WallTime | None
+
+    @model_validator(mode="after")
+    def affirmative(self) -> Self:
+        if not self.follow:
+            raise ValueError("following needs a separate affirmative choice")
         return self

@@ -8,6 +8,7 @@ import s from "./rail.module.css";
 import { ModelAnswer } from "./model-answer";
 import { AttachedFigure } from "./figures";
 import { VoiceButton } from "./voice-input";
+import { InputDock } from "./input-dock";
 import { LocalReadout } from "../desktop-readout";
 
 export { exactRange } from "./contracts";
@@ -113,11 +114,15 @@ function Message({ turn, state }: { turn: Turn; state: Rail }) {
 
 function Timeline({ state, page }: { state: Rail; page: RailOptions["page"] }) {
   const box = useRef<HTMLDivElement>(null);
-  const { dialogue: d, result, offset, problem, busy } = state;
+  const { dialogue: d, result, offset, problem, busy, exchange } = state;
+  const solo =
+    state.direct &&
+    state.target?.kind === "library" &&
+    state.focus !== "library";
   useLayoutEffect(() => {
     const node = box.current;
     if (node) node.scrollTop = offset ? 0 : node.scrollHeight;
-  }, [d?.id, d?.turn_count, result, offset, problem]);
+  }, [d?.id, d?.turn_count, result, offset, problem, exchange]);
   return (
     <div
       ref={box}
@@ -128,7 +133,9 @@ function Timeline({ state, page }: { state: Rail; page: RailOptions["page"] }) {
     >
       {busy && (
         <p className={s.hint} role="status">
-          正在核对本机记录…
+          {state.submitting
+            ? "正在等待" + state.submitting + "的结果…"
+            : "正在核对本机记录…"}
         </p>
       )}
       {problem && (
@@ -175,6 +182,50 @@ function Timeline({ state, page }: { state: Rail; page: RailOptions["page"] }) {
         {d?.turns.map((turn) => (
           <Message key={turn.id} turn={turn} state={state} />
         ))}
+        {exchange && (
+          <div className={s.exchange}>
+            <p className={s.question}>{exchange.question}</p>
+            <div className={s.answer}>
+              <div className={s.replyLabel}>
+                <Icon name="spark1" />
+                拾知伴读<span>{exchange.value.model || "仅本机"}</span>
+              </div>
+              <p
+                data-warning={exchange.value.kind === "insufficient"}
+                className={s.inputReply}
+              >
+                {exchange.value.answer}
+              </p>
+              {exchange.value.quotes.map((q) => (
+                <blockquote key={q.ref}>{q.text}</blockquote>
+              ))}
+              {exchange.value.partial && (
+                <small className={s.hint}>
+                  只核对了所列文件节选，未覆盖整份文件。
+                </small>
+              )}
+              {exchange.value.kind === "general" && (
+                <small className={s.hint}>模型直接作答，未查本机资料。</small>
+              )}
+              {exchange.value.kind === "skill" && (
+                <small className={s.hint}>
+                  已在本机生成核查指引，未投递任务。
+                </small>
+              )}
+              {!busy && (
+                <LocalReadout
+                  className={s.chip}
+                  scope={state.voiceKey}
+                  text={[
+                    exchange.value.answer,
+                    ...exchange.value.quotes.map((q) => q.text),
+                  ].join("。")}
+                />
+              )}
+              <small className={s.hint}>仅显示本次结果，不加入历史。</small>
+            </div>
+          </div>
+        )}
         {result && (
           <div className={s.exchange}>
             <p className={s.question}>{result.question}</p>
@@ -243,36 +294,40 @@ function Timeline({ state, page }: { state: Rail; page: RailOptions["page"] }) {
           查看较新的对话
         </button>
       )}
-      {!problem && !busy && !d?.turns.length && !result && (
+      {!problem && !busy && !d?.turns.length && !result && !exchange && (
         <div className={s.empty}>
-          {state.target ? <ReplyLabel /> : <h3>从一处原文开始</h3>}
+          {state.target && !solo ? <ReplyLabel /> : <h3>从一处原文开始</h3>}
           {state.focus === "library" ? (
             <p>
               输入要查的人、事或时间。我会从本机资料库找原句，列出各自的出处。每次只查一个问题。
             </p>
-          ) : state.target ? (
+          ) : state.target && !solo ? (
             <p>
               可以问这段话的含义、依据或限制。提问后，问题和引用会保存在本机。
             </p>
           ) : (
             <p>
-              {page === "today"
-                ? state.voiceInput
-                  ? "选中原句来提问，或用语音查本机资料库。转写后可以修改，再决定是否提问。"
-                  : "打开文章，选中想问的句子。也可以先用下方的示例试一遍语音提问。"
-                : "选中并确认一段原文，就可以带着出处提问。"}
+              {state.direct
+                ? "选中原句提问，或查本机资料。用 ＋ 添加文件，输入 @ 调用 Skill。"
+                : page === "today"
+                  ? state.voiceInput
+                    ? "选中原句来提问，或用语音查本机资料库。转写后可以修改，再决定是否提问。"
+                    : "打开文章，选中想问的句子。也可以先用下方的示例试一遍语音提问。"
+                  : "选中并确认一段原文，就可以带着出处提问。"}
             </p>
           )}
-          {!state.target && state.canSwitch && state.libraryAvailable && (
-            <button
-              type="button"
-              className={s.link}
-              onClick={() => state.change("library")}
-            >
-              查本机资料库
-              <Icon name="next" />
-            </button>
-          )}
+          {(!state.target || solo) &&
+            state.canSwitch &&
+            state.libraryAvailable && (
+              <button
+                type="button"
+                className={s.link}
+                onClick={() => state.change("library")}
+              >
+                查本机资料库
+                <Icon name="next" />
+              </button>
+            )}
         </div>
       )}
       {state.invalidPin && (
@@ -622,13 +677,19 @@ function RailView(options: RailOptions) {
           aria-label="新会话"
           title={reason ?? "新会话"}
           disabled={!state.canSwitch}
-          onClick={() => state.change("new")}
+          onClick={() => (state.direct ? state.fresh() : state.change("new"))}
         >
           <Icon name="plus" />
         </button>
       </header>
       <Timeline state={state} page={options.page} />
-      <Composer state={state} onVoice={() => show(true)} />
+      {state.direct ? (
+        !state.problem?.denied && (
+          <InputDock key={state.dockKey} state={state} />
+        )
+      ) : (
+        <Composer state={state} onVoice={() => show(true)} />
+      )}
       {exercise && <VoiceExercise onClose={() => show(false)} />}
       {state.history && (
         <HistoryPanel

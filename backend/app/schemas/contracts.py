@@ -6,6 +6,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    PrivateAttr,
     SecretStr,
     StringConstraints,
     field_validator,
@@ -103,6 +104,9 @@ class SetMetered(Confirmation):
 
 
 class SettingsView(Model):
+    # Internal purpose-specific bindings. Never expose a credential-derived token.
+    _api_binding: str = PrivateAttr(default="")
+    _qwen_binding: str = PrivateAttr(default="")
     revision: str
     base_url: str
     model: str

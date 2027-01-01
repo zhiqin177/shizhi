@@ -1,6 +1,14 @@
 import { useState, useLayoutEffect } from "react";
 import { ReadingDetails } from "../project-reading";
+import projectStyles from "../project-start/portfolio.module.css";
 import { ProjectDiscovery } from "../project-discovery";
+import type { ProjectStart } from "../project-start";
+import {
+  ProjectOverview,
+  ProjectToolbar,
+  ProjectUpdates,
+  useProjectUpdates,
+} from "../project-start/portfolio";
 import { useHistoryEnabled } from "@/lib/history-visibility";
 import {
   type Scope,
@@ -17,7 +25,7 @@ import {
   getPortfolio,
   statusLabels,
 } from "@/lib/project-reading";
-import { useRead } from "../use-work";
+import { useRead, useWorkspace } from "../use-work";
 import { ReadState } from "../work";
 import { DeskLink } from "../desk-navigation";
 import { Feed, History, all, type Open } from "./feed";
@@ -39,6 +47,12 @@ export function readingLocation(start: string | null): Location {
   const match = /^#reading-([a-z]+)(?:\/([a-f0-9]{32}))?$/.exec(
     window.location.hash,
   );
+  // A completed import can take the user straight to the research section.
+  if (start === "today" && window.location.hash === "#reading-research")
+    return {
+      ...initialView("today"),
+      scope: todayScope({ ...all, section: "research" }),
+    };
   const place = initialView(match?.[1] || start);
   if (place.view !== "projects") return place;
   if (match?.[2]) return { ...place, project: match[2] };
@@ -184,14 +198,25 @@ function Category({
 }
 function Portfolio({
   location,
-  enter,
+  enter: enterProject,
+  start,
+  reset,
 }: {
   location: Location;
   enter: (id: string) => void;
+  start?: (start: ProjectStart) => void;
+  reset: () => void;
 }) {
-  const { data, error, reload } = useRead("reading/projects", getPortfolio);
+  const { data, error, reload, install } = useRead(
+    "reading/projects",
+    getPortfolio,
+  );
+  const { status, retry } = useProjectUpdates(data, install, !!start);
+  // The status strip also changes the list's position. Restore once on return,
+  // never on subsequent reads of the same portfolio.
+  const ready = !!data && (!start || !!status);
   useLayoutEffect(() => {
-    if (!data || location.returnTop === undefined) return;
+    if (!ready || location.returnTop === undefined) return;
     const top = location.returnTop;
     const node = document.getElementById("project-link-" + location.returnId);
     node?.focus({ preventScroll: true });
@@ -205,15 +230,26 @@ function Portfolio({
         window.scrollTo({ top, behavior: "instant" });
     });
     return () => cancelAnimationFrame(frame);
-  }, [data, location]);
+  }, [ready, location]);
   if (!data) return <ReadState error={error} reload={reload} />;
   const groups = followedGroups(data.projects);
   return (
-    <div className="reading-portfolio">
-      {!groups.length && (
-        <p className="reading-empty">
-          暂无跟进中的项目。可先「发现本机项目」，或从「选择跟进」中挑选已有项目。
-        </p>
+    <div
+      className={"reading-portfolio" + (start ? " " + projectStyles.list : "")}
+    >
+      {start ? (
+        <ProjectOverview
+          projects={data.projects}
+          start={start}
+          status={status}
+          retry={retry}
+        />
+      ) : (
+        !groups.length && (
+          <p className="reading-empty">
+            暂无跟进中的项目。可从「选择跟进」中挑选已有项目。
+          </p>
+        )
       )}
       {groups.map((group) => (
         <section key={group.title} aria-label={group.title}>
@@ -238,7 +274,7 @@ function Portfolio({
                     )
                       return;
                     e.preventDefault();
-                    enter(p.id);
+                    enterProject(p.id);
                   }}
                 >
                   项目详情 ›
@@ -279,14 +315,28 @@ function Portfolio({
                     : "待确认"}
                 </strong>
                 {p.folder_check && <span>{folderLabel(p)}</span>}
-                {!!p.pending && <span>{p.pending} 项待核对</span>}
+                {!start && !!p.pending && <span>{p.pending} 项待核对</span>}
                 <time>{stamp(p.updated_at)} 更新</time>
               </footer>
+              {start && (
+                <ProjectUpdates project={p} status={status} start={start} />
+              )}
             </article>
           ))}
         </section>
       ))}
-      <DeskLink href="/projects?manage=1">管理全部项目与待核对项 ›</DeskLink>
+      <div className={projectStyles.bottom}>
+        <DeskLink href="/projects?manage=1">管理全部项目与待核对项 ›</DeskLink>
+        {start && !!status?.checks?.roots.length && (
+          <ProjectDiscovery
+            compact
+            changed={reset}
+            enter={enterProject}
+            recognize={() => start({ kind: "apps" })}
+          />
+        )}
+        {start && !!data.projects.length && <FollowPicker onChange={reset} />}
+      </div>
     </div>
   );
 }
@@ -303,6 +353,7 @@ export function Sections({
   revision,
   historyVersion,
   enterProject,
+  startProject,
   leaveProject,
 }: {
   setup?: () => void;
@@ -317,9 +368,13 @@ export function Sections({
   revision: number;
   historyVersion: number;
   enterProject: (id: string) => void;
+  startProject?: (step: ProjectStart) => void;
   leaveProject: () => void;
 }) {
   const { view, scope } = location;
+  const { demo } = useWorkspace();
+  const start =
+    demo || process.env.NODE_ENV === "development" ? undefined : startProject;
   const hasHistory = useHistoryEnabled();
   const choose = (scope: Scope) => go({ view, scope });
   const notes = (target: Target) => open(target);
@@ -363,7 +418,11 @@ export function Sections({
           </button>
         )}
         {view === "projects" ? (
-          <FollowPicker onChange={reset} />
+          start ? (
+            <ProjectToolbar start={start} />
+          ) : (
+            <FollowPicker onChange={reset} />
+          )
         ) : (
           <button
             className="reading-search"
@@ -449,10 +508,13 @@ export function Sections({
         </>
       )}
       {view === "projects" && (
-        <>
-          <ProjectDiscovery changed={reset} enter={enterProject} />
-          <Portfolio key={revision} location={location} enter={enterProject} />
-        </>
+        <Portfolio
+          key={revision}
+          location={location}
+          enter={enterProject}
+          start={start}
+          reset={reset}
+        />
       )}
       {view === "notes" && (
         <>

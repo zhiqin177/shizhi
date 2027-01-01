@@ -100,7 +100,7 @@ def options(state, cfg, task, vision, vectors=None):
 
 
 def stamp(task, option, cfg):
-    revision = cfg.revision if option.key == "api" else ""
+    revision = (getattr(cfg, "_api_binding", "") or cfg.revision) if option.key == "api" else ""
     return sha256("\0".join((task, option.key, option.model, revision)).encode()).hexdigest()
 
 
@@ -110,7 +110,14 @@ def view(db, owner, state, cfg, task, vision, vectors=None):
     row = db.get(ModelChoice, (owner, task))
     choice = row.choice if row else "off"
     pick = choices.get(choice)
-    stale = bool(row and (not pick or not pick.selectable or row.binding != stamp(task, pick, cfg)))
+    # Existing 1.4 selections were bound to the entire configuration. Accept
+    # that exact legacy stamp only while the entire revision is still current.
+    stale = False
+    if row:
+        stale = not pick or not pick.selectable or row.binding != stamp(task, pick, cfg)
+        if stale and pick and pick.selectable and choice == "api":
+            old = "\0".join((task, choice, pick.model, cfg.revision))
+            stale = row.binding != sha256(old.encode()).hexdigest()
     recommended = (
         "chatgpt"
         if task == "text"

@@ -77,7 +77,7 @@ export function DirectoryView({
           {root.name} <small>{root.entries.length} 项</small>
         </h3>
         <div className="work-meta">
-          {root.automatic ? "每 30 分钟检查" : "手动检查"} · 上次检查{" "}
+          {root.automatic ? "已开启自动检查" : "手动检查"} · 上次检查{" "}
           {stamp(root.checked_at)}
         </div>
         {root.overlap && (

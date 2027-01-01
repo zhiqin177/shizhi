@@ -22,15 +22,19 @@ type Enter = (id: string) => void;
 export function ProjectDiscovery({
   changed,
   enter,
+  compact = false,
+  recognize,
 }: {
+  recognize?: () => void;
   changed: () => void;
   enter?: Enter;
+  compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const { demo, deny } = useWorkspace();
   const [pending, setPending] = useState(0);
   useEffect(() => {
-    if (demo || open) return;
+    if (demo || open || compact) return;
     const controller = new AbortController();
     const { signal } = controller;
     let loading = false;
@@ -61,7 +65,7 @@ export function ProjectDiscovery({
       document.removeEventListener("visibilitychange", count);
       window.removeEventListener("focus", count);
     };
-  }, [demo, open, deny]);
+  }, [demo, open, deny, compact]);
   if (demo) return null;
   const trigger = (
     <button
@@ -70,15 +74,15 @@ export function ProjectDiscovery({
       aria-haspopup="dialog"
       onClick={() => setOpen(true)}
     >
-      发现本机项目
+      {compact ? "管理工作区 ›" : "发现本机项目"}
       {pending > 0 && (
-        <span className={styles.pending}>{pending} 个新项目待核对</span>
+        <span className={styles.pending}>{pending} 个项目待核对</span>
       )}
     </button>
   );
   return (
     <>
-      {enter ? (
+      {enter && !compact ? (
         <div className="reading-caption">
           {trigger} · 从授权文件夹查找项目，核对后再加入候选。
         </div>
@@ -88,6 +92,13 @@ export function ProjectDiscovery({
       {open && (
         <ProjectDiscoveryDialog
           pendingOnly={pending > 0}
+          recognize={
+            recognize &&
+            (() => {
+              setOpen(false);
+              recognize();
+            })
+          }
           close={(dirty, next) => {
             setOpen(false);
             if (next) {
@@ -104,7 +115,9 @@ export function ProjectDiscovery({
 export function ProjectDiscoveryDialog({
   close,
   pendingOnly,
+  recognize,
 }: {
+  recognize?: () => void;
   pendingOnly: boolean;
   close: (dirty: boolean, next?: string) => void;
 }) {
@@ -288,7 +301,13 @@ export function ProjectDiscoveryDialog({
   );
   return (
     <Modal
-      title={roots.length ? "核对本机项目" : "选择项目工作区"}
+      title={
+        roots.length
+          ? "核对本机项目"
+          : recognize
+            ? "发现本机项目"
+            : "选择项目工作区"
+      }
       variant={"work-dialog " + styles.modal}
       onClose={() => exit()}
     >
@@ -305,6 +324,19 @@ export function ProjectDiscoveryDialog({
               稍后处理
             </button>
             <small>稍后可从「发现本机项目」继续。</small>
+          </div>
+        )}
+        {recognize && (
+          <div className="work-actions">
+            <button
+              type="button"
+              className="outline-action"
+              disabled={action.busy}
+              onClick={recognize}
+            >
+              从应用识别
+            </button>
+            <small>直接勾选已授权应用中的项目，无需再次选择已知位置。</small>
           </div>
         )}
         {roots.length ? (

@@ -1,0 +1,455 @@
+.dock {
+  --paper: #fff;
+  --tint: #edf3ec;
+  --lift: 0 6px 22px #1a302516, 0 2px 6px #1a302506;
+  position: relative;
+  min-width: 0;
+  padding: 12px 20px 20px;
+  font-size: 14px;
+  line-height: 21px;
+  color: var(--body-text);
+  z-index: 2;
+}
+:global(.reading-shell[data-night="true"]) .dock {
+  --paper: #1e2b26;
+  --tint: #23392e;
+  --lift: 0 7px 24px #0004;
+}
+.dock .field {
+  position: relative;
+  border: 1px solid var(--border);
+  background: var(--paper);
+  border-radius: 16px;
+  box-shadow: 0 2px 10px #1a35260a;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 11px 11px;
+  min-width: 0;
+}
+.dock .field:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+}
+.dock .write {
+  position: relative;
+}
+.dock .field textarea {
+  display: block;
+  padding: 3px 4px 0;
+  border: 0;
+  border-radius: 0;
+  width: 100%;
+  background: transparent;
+  color: var(--heading);
+  font-size: 15px;
+  line-height: 24px;
+  box-sizing: border-box;
+  resize: none;
+  outline: none;
+  min-height: 41px;
+  max-height: min(120px, 22cqh);
+}
+.dock .field textarea::placeholder {
+  color: var(--caption);
+  opacity: 1;
+}
+.dock .field textarea:not(:placeholder-shown) {
+  padding-inline-end: 24px;
+}
+.dock .field .write button {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-start: 3px;
+  color: var(--caption);
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+}
+.dock .controls,
+.dock .hearing,
+.dock .phase,
+.dock .tag,
+.dock .menu header,
+.dock .field button,
+.dock .field .menu a {
+  display: flex;
+  align-items: center;
+}
+.dock .controls {
+  height: 36px;
+  gap: 3px;
+}
+.dock .field button {
+  justify-content: center;
+  color: var(--body-text);
+  border: 0;
+  padding: 0;
+  font: inherit;
+  transition:
+    background-color 130ms ease,
+    color 130ms ease;
+}
+.dock .controls > button {
+  flex: none;
+  width: 34px;
+  height: 36px;
+  border-radius: 18px;
+}
+.dock .controls .grow {
+  flex: 1 1 0;
+}
+.dock .controls .choose {
+  width: auto;
+  min-width: 0;
+  flex: 0 1 auto;
+  max-width: 118px;
+  padding: 0 11px 0 12px;
+  height: 32px;
+  gap: 5px;
+  background: var(--control);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 520;
+  color: var(--body-text);
+}
+.dock .choose span,
+.dock .tag span,
+.dock .engine {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dock .choose svg,
+.dock .tag svg,
+.dock .menu svg {
+  flex: none;
+}
+.dock .controls .mic {
+  width: 37px;
+  color: var(--accent);
+}
+.dock .controls .mic > span,
+.dock .controls > button:first-child span,
+.dock .controls .send > span {
+  background: currentColor;
+  mask: center / contain no-repeat;
+}
+.dock .controls .mic > span {
+  mask-image: url("./art/voice.svg");
+  height: 21px;
+  width: 21px;
+}
+.dock .controls > button:first-child span {
+  mask-image: url("./art/plus.svg");
+  height: 23px;
+  width: 23px;
+}
+.dock .controls .send > span {
+  mask-image: url("./art/send.svg");
+  height: 20px;
+  width: 20px;
+}
+.dock .controls .send,
+.dock .controls .stop {
+  border-radius: 50%;
+  background: var(--action);
+  color: white;
+}
+.dock .controls .send {
+  width: 36px;
+}
+.dock .controls .stop {
+  height: 34px;
+  width: 34px;
+  margin-inline: 1.5px;
+}
+.dock .controls .stop i {
+  width: 12px;
+  height: 12px;
+  background: white;
+  border-radius: 3px;
+}
+.dock .controls .send:disabled {
+  opacity: 0.43;
+}
+.dock .controls button[aria-expanded="true"],
+.dock .field button:enabled:hover,
+.dock .menu a:hover {
+  background: var(--selected);
+}
+.dock .field .controls .send:enabled:hover,
+.dock .field .controls .stop:enabled:hover {
+  background: #236552;
+  color: white;
+}
+.dock .tags {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  max-height: min(146px, 21cqh);
+  overflow: auto;
+}
+.dock .tag {
+  background: var(--tint);
+  color: var(--accent);
+  min-height: 32px;
+  gap: 6px;
+  padding-inline: 9px 3px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 20px;
+  min-width: 0;
+}
+.dock .tag[data-kind="file"] {
+  background: var(--control);
+  color: var(--body-text);
+}
+.dock .tag[data-kind="skill"] {
+  background: var(--selected);
+}
+.dock .tag button {
+  flex: none;
+  margin-inline-start: auto;
+  height: 28px;
+  width: 28px;
+  border-radius: 7px;
+  color: inherit;
+}
+.dock .hearing {
+  min-height: 41px;
+  gap: 9px;
+  padding: 0 4px;
+}
+.dock .phase {
+  white-space: nowrap;
+  min-width: 0;
+  flex: 0 1 auto;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--accent);
+  font-weight: 520;
+}
+.dock .dot {
+  height: 7px;
+  width: 7px;
+  background: currentColor;
+  border-radius: 50%;
+  flex: none;
+}
+.dock .engine {
+  max-width: 74px;
+}
+.dock .phase time {
+  color: var(--body-text);
+  font-variant-numeric: tabular-nums;
+}
+.dock .levels {
+  min-width: 20px;
+  flex: 1 1 75px;
+  height: 30px;
+  fill: var(--accent);
+}
+.dock .hearing button {
+  flex: none;
+  min-height: 32px;
+  min-width: 36px;
+  font-size: 13px;
+  color: var(--caption);
+  margin-inline-start: auto;
+  border-radius: 7px;
+}
+.dock .menu {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  inset-inline: 0;
+  width: 100%;
+  max-height: min(346px, calc(100cqh - 118px - 100%));
+  min-height: 88px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--paper);
+  padding: 6px;
+  box-shadow: var(--lift);
+  color: var(--body-text);
+  font-size: 14px;
+  line-height: 21px;
+  z-index: 3;
+}
+.dock .menu[data-menu="models"] {
+  width: min(268px, 100%);
+  left: auto;
+}
+.dock .menu[data-menu="add"] {
+  width: min(211px, 100%);
+  right: auto;
+}
+.dock .menu header {
+  position: sticky;
+  z-index: 1;
+  top: -6px;
+  height: 39px;
+  gap: 7px;
+  padding: 2px 4px 5px 10px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--border);
+}
+.dock .menu header button {
+  height: 30px;
+  width: 30px;
+  color: var(--caption);
+  margin-left: auto;
+  border-radius: 8px;
+}
+.dock .menu > button,
+.dock .menu > a {
+  width: 100%;
+  min-height: 40px;
+  text-align: left;
+  justify-content: flex-start;
+  gap: 10px;
+  color: var(--heading);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 14px;
+  font-weight: 520;
+  text-decoration: none;
+}
+.dock .menu > button span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dock .menu > button svg {
+  color: var(--accent);
+}
+.dock .menu[data-menu="add"] > button:last-child,
+.dock .menu > a {
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 8px 8px;
+}
+.dock .menu > a {
+  color: var(--accent);
+  font-size: 13px;
+}
+.dock .menu > button:disabled {
+  opacity: 1;
+  color: var(--caption);
+}
+.dock .menu > button:disabled svg {
+  color: var(--caption);
+}
+.dock .menu p,
+.dock .menu small {
+  font-size: 12px;
+  line-height: 19px;
+  font-weight: 400;
+  color: var(--caption);
+}
+.dock .menu p {
+  padding: 10px;
+}
+.dock .menu input {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  background: var(--control);
+  color: inherit;
+  border-radius: 8px;
+  width: 100%;
+  margin: 7px 0;
+}
+.dock .menu > button:focus-visible {
+  outline-offset: -2px;
+}
+.dock .notice,
+.dock .coverage,
+.dock .route {
+  font-size: 12px;
+  line-height: 19px;
+  padding: 2px 3px 7px;
+  color: var(--caption);
+  overflow-wrap: anywhere;
+}
+.dock .notice button,
+.dock .notice a {
+  color: var(--accent);
+  font-weight: 550;
+  min-height: 26px;
+  padding: 1px 5px;
+  text-decoration: none;
+}
+.dock .coverage summary {
+  cursor: pointer;
+}
+.dock .coverage summary > span,
+.dock .route span {
+  display: inline-block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: min(116px, 32cqw);
+  vertical-align: bottom;
+}
+.dock .route {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dock .coverage > div {
+  padding: 5px 0;
+  max-height: 14cqh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.dock .coverage blockquote,
+.dock .coverage p {
+  white-space: pre-wrap;
+}
+@container companion (max-width:344px) {
+  .dock {
+    padding-inline: 12px;
+    padding-bottom: 14px;
+  }
+  .dock .field textarea {
+    font-size: 14px;
+  }
+  .dock .controls {
+    gap: 2px;
+  }
+}
+@container companion (max-width:297px) {
+  .dock {
+    padding-inline: 7px;
+  }
+  .dock .controls .choose {
+    padding-inline: 7px;
+    gap: 3px;
+    font-size: 12px;
+  }
+  .dock .field {
+    padding-inline: 7px;
+  }
+  .dock .controls > button:not(.choose, .send, .stop) {
+    width: 30px;
+  }
+}
+@container companion (max-height:540px) {
+  .dock {
+    padding-block: 4px 8px;
+  }
+  .dock .tags {
+    max-height: 68px;
+  }
+  .dock .field textarea {
+    max-height: 52px;
+  }
+  .dock .menu {
+    max-height: min(220px, calc(100cqh - 82px - 100%));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dock .field button {
+    transition: none;
+  }
+}

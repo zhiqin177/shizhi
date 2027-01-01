@@ -1,4 +1,12 @@
 import { ReadError } from "./client";
+import { iso } from "./calendar";
+import {
+  intakeChoice,
+  matchesWindow,
+  retryWindow,
+  sameWindow,
+  type IntakeChoice,
+} from "./intake-window";
 import {
   connection,
   decision,
@@ -102,7 +110,11 @@ export function toggleMatches(chosen: string[], matches: Candidate[]) {
   return Array.from(new Set([...chosen, ...ids]));
 }
 
-export function onceRequest(view: DiscoveryView, choices: Choice[]) {
+export function onceRequest(
+  view: DiscoveryView,
+  choices: Choice[],
+  range?: IntakeChoice,
+) {
   if (
     !choices.length ||
     choices.length > 12 ||
@@ -123,6 +135,7 @@ export function onceRequest(view: DiscoveryView, choices: Choice[]) {
   return {
     ...decision(view),
     run_once: true,
+    ...(range !== undefined && { window: intakeChoice.parse(range) }),
     choices: choices.map((c) => ({
       ...c,
       schedule: { mode: "manual" as const },
@@ -134,6 +147,7 @@ export function confirmedSources(
   view: DiscoveryView,
   choices: Choice[],
   receipt: { version: number; sources: Source[] },
+  range?: IntakeChoice,
 ): Receipt[] {
   const rows = receipt.sources;
   if (
@@ -158,6 +172,9 @@ export function confirmedSources(
       item.schedule?.mode !== "manual" ||
       item.next_collection_at !== null ||
       item.recent.source_id !== item.id ||
+      (range &&
+        (!matchesWindow(range, item.recent, true) ||
+          item.recent.created_at !== rows[0].recent?.created_at)) ||
       item.project_id !== null
     )
       stale();
@@ -165,19 +182,28 @@ export function confirmedSources(
   });
 }
 
-export async function collectOnce(view: DiscoveryView, choices: Choice[]) {
+export async function collectOnce(
+  view: DiscoveryView,
+  choices: Choice[],
+  range?: IntakeChoice,
+) {
   const result = await write(
     "discovery/connect",
     connection,
     "POST",
-    onceRequest(view, choices),
+    onceRequest(view, choices, range),
   );
-  return confirmedSources(view, choices, result);
+  return confirmedSources(view, choices, result, range);
 }
 
 export async function readReceipt(item: Receipt, signal: AbortSignal) {
   const recent = await byId("sync-runs", item.recent.id, run, signal);
-  if (recent.source_id !== item.id) stale();
+  if (
+    recent.source_id !== item.id ||
+    recent.created_at !== item.recent.created_at ||
+    !sameWindow(item.recent.window, recent.window)
+  )
+    stale();
   return { ...item, recent };
 }
 
@@ -185,15 +211,47 @@ export function canRetry(job: Run) {
   return ["partial", "failed", "interrupted"].includes(job.state);
 }
 
+export function canBackfill(item: Source) {
+  return (
+    item.enabled &&
+    item.profile_access !== "revoked" &&
+    !(item.recent && pending(item.recent.state)) &&
+    ([
+      "orca",
+      "orca_export",
+      "grok_export",
+      "reports",
+      "ai_file",
+      "ai_folder",
+      "grok_daily",
+      "grok_file",
+      "grok_folder",
+    ].includes(item.kind) ||
+      item.kind.endsWith("_history"))
+  );
+}
+
+export async function syncSource(item: Source, range?: IntakeChoice) {
+  if (range !== undefined && !canBackfill(item)) stale();
+  const recent = await write("sources/" + item.id + "/sync", run, "POST", {
+    ...decision(item),
+    ...(range !== undefined && { window: intakeChoice.parse(range) }),
+  });
+  if (
+    recent.source_id !== item.id ||
+    recent.id === item.recent?.id ||
+    (range && !matchesWindow(range, recent, false))
+  )
+    stale();
+  return recent;
+}
+
 export async function retrySource(item: Receipt) {
   if (!canRetry(item.recent)) stale();
-  const recent = await write(
-    "sources/" + item.id + "/sync",
-    run,
-    "POST",
-    decision(item),
-  );
-  if (recent.source_id !== item.id || recent.id === item.recent.id) stale();
+  const previous = item.recent.window;
+  const range = previous ? retryWindow(previous, iso(Date.now())) : undefined;
+  if (range === null) throw new ReadError("date_changed", 409);
+  const recent = await syncSource(item, range);
   return { ...item, recent };
 }
 

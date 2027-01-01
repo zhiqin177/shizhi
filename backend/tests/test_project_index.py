@@ -25,12 +25,16 @@ def code(root, name="风筝", relative="engine/forecast.py"):
 
 
 def pick(t, monkeypatch, folder, *, automatic=False, status=200):
+    # Same-clock enrollments are ordered by opaque id, not by insertion.
+    known = {r["id"] for r in read(t)} if status == 200 else set()
     monkeypatch.setattr(project_folder, "select_root", lambda: str(folder))
     res = call(t, API + "/choose", "POST", status, automatic=automatic, confirm=True)
     if status == 200:
         assert "forecast.py" not in str(res) and "fictional source" not in str(res)
         assert str(folder) not in str(res)
-        return res["roots"][0]
+        (added,) = [r for r in res["roots"] if r["id"] not in known]
+        assert {r["id"] for r in res["roots"]} == known | {added["id"]}
+        return added
     return res["error"]["code"]
 
 

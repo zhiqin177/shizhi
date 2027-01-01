@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { intakeReceipt } from "./intake-window";
 import { projectSchema, cardSchema, jobSchema } from "./contracts";
 import { call, ReadError } from "./client";
 
@@ -80,6 +81,7 @@ const counts = z.object({
   issues: z.array(text),
 });
 export const run = z.object({
+  window: intakeReceipt.nullish(),
   id: uid,
   source_id: uid,
   state: z.enum([
@@ -259,7 +261,11 @@ export const versionPage = z.object({
   versions,
   has_earlier: flag,
 });
-export const entry = card.extend({ body: text, versions, has_earlier: flag.optional() });
+export const entry = card.extend({
+  body: text,
+  versions,
+  has_earlier: flag.optional(),
+});
 export const library = z.object({
   items: z.array(card),
   total,

@@ -16,6 +16,10 @@ const problems: Record<string, string> = {
   profile_required: "请从应用归类设置中重新核对授权。",
   scan_enabled: "请先关闭扫描，再调整位置。",
   bad_invite: "邀请码不正确。请回到运行中的终端按回车，或重新复制本机邀请码。",
+  date_changed: "上海日期已变，请重新核对收录时间。",
+  invalid_date: "请核对起止日期，结束日期不能晚于今天。",
+  invalid_grant: "读取范围有变，请重新核对来源授权。",
+  outside_grant: "所选日期早于恢复授权的日期，请改选授权后的日期。",
   scan_consent_required: "请先选择位置并打开扫描开关。",
   already_classified: "这个工具已有归类或来源，请在权限管理或资料来源中核对。",
   invalid_name: "请只填写工具名称，不要包含路径、账号或凭据。",
@@ -39,13 +43,21 @@ const problems: Record<string, string> = {
   request_too_large: "内容过长，请缩小文件或精简正文。",
   metered_disabled: "按量调用未授权，已保留本机摘录。",
   project_unverified: "请先在项目详情中选择并核验项目文件夹。",
-  project_duplicate: "这个目录或项目已登记。请在已授权目录和已有项目中核对，避免重复添加。",
-  project_root_changed: "授权文件夹已移动或变更。请核对后撤销旧授权，再重新选择。",
+  project_duplicate:
+    "这个目录或项目已登记。请在已授权目录和已有项目中核对，避免重复添加。",
+  project_root_changed:
+    "授权文件夹已移动或变更。请核对后撤销旧授权，再重新选择。",
+  project_selection_stale: "文件夹已变化或核对已失效，请重新选择文件夹。",
+  project_list_stale:
+    "项目清单已变化或失效。请从已授权应用重新识别，无需再次收录。",
+  project_source_unavailable: "应用授权已变化，请重新核对资料来源。",
   project_scan_revoked: "目录授权已撤销，请重新读取记录。",
   project_bound: "文件夹或项目已有其他关联。请重新读取并核对原项目。",
-  project_weak: "仅发现单个脚本，证据较弱。请取消勾选「加入跟进」，先保存为候选，再到项目详情核验文件夹并确认跟进。",
+  project_weak:
+    "仅发现单个脚本，证据较弱。请取消勾选「加入跟进」，先保存为候选，再到项目详情核验文件夹并确认跟进。",
   project_not_selected: "没有选定项目文件夹。可重新选择，或取消本次核验。",
-  project_no_source: "未找到项目自己的非空源文件。请重选项目根目录，只有说明、依赖或构建产物无法核验。",
+  project_no_source:
+    "未找到项目自己的非空源文件。请重选项目根目录，只有说明、依赖或构建产物无法核验。",
   project_scan_limit: "已达到本次核验上限。请改选范围更小的项目目录。",
   project_picker_busy: "请先完成已打开的文件夹选择。",
   no_selection: "未选定位置，可重新选择或手动填写完整路径。",
@@ -93,20 +105,47 @@ const problems: Record<string, string> = {
   wrong_version: "版本与原文不符，请核对原始记录。",
   wrong_role: "请核对原文链接和证据类别。",
   missing_version: "请重新打开原文，核对版本。",
-  vectors_unavailable: "本机中文句向量不可用或已更新，请到模型偏好重新确认，或选择全文检索和逐问补查。",
+  vectors_unavailable:
+    "本机中文句向量不可用或已更新，请到模型偏好重新确认，或选择全文检索和逐问补查。",
   model_not_ready: "模型暂不可用，请在模型与服务中核对偏好。",
   check_required: "请先在模型与授权中核对账号与额度。",
   skill_inactive: "所属类别已停用或版本已变化，请重新核对。",
   author_busy: "待处理的预览较多，请先关闭旧预览。",
   author_failed: "助写未能完成，未自动重发。",
   voice_busy: "正处理另一段语音，请稍后再试。",
-  voice_device: "当前页面无法使用麦克风。请从电脑正式版的今日阅读打开，或改用文字。",
-  voice_page: "这个页面没有麦克风访问权限。可在新标签中打开今日阅读，保留当前草稿。",
+  probe_auth: "服务商拒绝了密钥或模型权限，请核对配置。",
+  probe_confirmation: "测试会调用一次模型，请先在「权限管理」允许按量调用。",
+  probe_limit: "服务商额度不足或请求过多，请稍后再试。",
+  probe_address: "无法连接该地址，请核对 HTTPS 地址。",
+  probe_directory: "未取得模型列表，可直接填写服务商提供的模型标识。",
+  probe_response: "模型没有完整答对测试短句，请核对型号或服务。",
+  probe_unavailable: "服务未正确响应，请核对地址与模型标识。未自动重试。",
+  voice_key_required: "请填写百炼北京地域的千问语音专用密钥。",
+  voice_key_invalid: "请核对千问语音密钥，不能与文本接口共用。",
+  qwen_unavailable: "千问未返回有效结果，请核对北京地域的语音密钥与权限。",
+  voice_test_failed:
+    "没能正确转写测试短句，原设置未变。请核对模型是否支持音频输入。",
+  voice_model_unavailable: "模型未返回可用的转写。请核对音频输入能力和连接。",
+  voice_sample_unavailable: "本机无法生成验证短句，请检查系统的中文语音。",
+  voice_fallback_failed: "模型和本机转写都未能完成，请改用文字。",
+  voice_route_disabled: "请核对语音模型、接口和按量调用权限。",
+  composer_model_failed: "模型没有返回可核对的回答。草稿已保留，未自动重发。",
+  skill_local: "个人研究及项目只可在本机使用。",
+  skill_question_changed: "此 Skill 需要使用保存的研究问题。",
+  skill_scope: "项目与进度只查所选项目，请先移除其他材料。",
+  attachment_expired: "附件已过期，请移除后重新选择。",
+  file_busy: "临时附件过多，请先移除不用的文件。",
+  voice_device:
+    "当前页面无法使用麦克风。请从电脑正式版的今日阅读打开，或改用文字。",
+  voice_page:
+    "这个页面没有麦克风访问权限。可在新标签中打开今日阅读，保留当前草稿。",
   voice_off: "语音权限已变化，已停止本次输入。请重新确认。",
   voice_invalid: "暂时不能核对本机语音设置，语音输入已暂停。",
-  voice_format: "语音格式或转写内容不符合要求。请说一句简短的问题，不要包含凭据。",
+  voice_format:
+    "语音格式或转写内容不符合要求。请说一句简短的问题，不要包含凭据。",
   voice_empty: "没有听清，请重新说一次或改用文字。",
-  voice_unavailable: "本机中文转写不可用。请检查浏览器已安装的中文识别能力，或在 macOS 26 上使用已安装的中文听写资源。可随时改用文字。",
+  voice_unavailable:
+    "本机中文转写不可用。请检查浏览器已安装的中文识别能力，或在 macOS 26 上使用已安装的中文听写资源。可随时改用文字。",
   restricted_mode: "此入口只在本机正式版开放。",
   unexpected: "暂时无法读取，请稍后再试。",
 };
@@ -172,7 +211,7 @@ export async function call<T>(
   const cancel = () => controller.abort();
   const timer = setTimeout(
     cancel,
-    deadline(path.replace(/^desk\//, ""),method) + 1000,
+    deadline(path.replace(/^desk\//, ""), method) + 1000,
   );
   signal?.addEventListener("abort", cancel, { once: true });
   try {
@@ -236,7 +275,8 @@ export const client = {
   logout: () => call("session", sessionSchema, undefined, "DELETE", {}),
   workspace: (s?: AbortSignal) => call("workspace", workspaceSchema, s),
   projects: (s?: AbortSignal) => call("projects", projectList, s),
-  library: (s?: AbortSignal) => call("library?limit=12&readable_only=true", librarySchema, s),
+  library: (s?: AbortSignal) =>
+    call("library?limit=12&readable_only=true", librarySchema, s),
   detail: (id: string, s?: AbortSignal) =>
     call("library/" + id, detailSchema, s),
   live: (s?: AbortSignal) => call("briefs", readingSchema, s),

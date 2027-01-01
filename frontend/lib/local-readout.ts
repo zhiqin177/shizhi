@@ -1,3 +1,5 @@
+import { readSpeed } from "./readout-speed";
+
 // Speak only on an explicit action. Never submit to a default or remote voice.
 // Keep just one short utterance in the browser and discard it on a context change.
 export type ReadoutStatus =
@@ -104,6 +106,7 @@ export function playLocal(
       const voice = installed(synth);
       if (!voice || voice.voiceURI !== voiceId) return end("unavailable");
       const phrase = new SpeechSynthesisUtterance(item.value);
+      phrase.rate = readSpeed();
       phrase.voice = voice;
       phrase.lang = voice.lang;
       if (phrase.voice !== voice || !voice.localService)
@@ -120,7 +123,10 @@ export function playLocal(
         unbind();
         queueMicrotask(speak);
       };
-      timer = setTimeout(() => end("failed"), 65000);
+      timer = setTimeout(
+        () => end("failed"),
+        Math.ceil(65000 / Math.min(1, phrase.rate || 1)),
+      );
       synth.speak(phrase);
     } catch {
       end("failed");

@@ -195,6 +195,24 @@ class Config:
                 chatgpt_model=safe_model(gpt),
                 deepseek_model=safe_model(dsh) or DEFAULT_DSH_MODEL,
             )
+
+            # Keep the full revision for every request and pending authorization.
+            # A credential in the other tab is not a change to this selection.
+            def binding(provider, *parts):
+                stamp = hashlib.blake2s(key=hashlib.sha256(invite.encode()).digest(), digest_size=16)
+                for item in (
+                    provider,
+                    env.get(f"SHIZHI_{provider}_GENERATION", ""),
+                    env.get("SHIZHI_BILLING_GENERATION", ""),
+                    str(settings.metered_allowed),
+                    *parts,
+                ):
+                    stamp.update(item.encode())
+                    stamp.update(b"\x00")
+                return stamp.hexdigest()
+
+            settings._api_binding = binding("API", endpoint, model, key, str(settings.enabled))
+            settings._qwen_binding = binding("QWEN", qwen_key, env.get("SHIZHI_QWEN_ENABLED", ""))
             return PrivateSettings(
                 settings,
                 key,
@@ -212,16 +230,10 @@ class Config:
                 raise conflict()
             if (clear and (enabled or key)) or (enabled and not (current.qwen_key or key)):
                 raise AppError("voice_key_required", "请先填写千问北京地域的专用密钥。", 422)
-            if key and (
-                not re.fullmatch(r"[0-9A-Za-z._-]{8,512}", key)
-                or current.invite in key
-                or key == current.api_key
-                or key in current.public.base_url
-                or key in current.public.model
-            ):
-                raise AppError("voice_key_invalid", "请检查密钥格式。", 422)
+            require_qwen_key(current, key)
             changes = {
                 "SHIZHI_QWEN_ENABLED": str(enabled).lower(),
+                "SHIZHI_QWEN_GENERATION": secrets.token_hex(16),
                 "SHIZHI_CONFIG_VERSION": secrets.token_hex(12),
             }
             if clear or key:
@@ -242,6 +254,7 @@ class Config:
             self._replace(
                 {
                     "SHIZHI_ALLOW_METERED": str(payload.enabled).lower(),
+                    "SHIZHI_BILLING_GENERATION": secrets.token_hex(16),
                     "SHIZHI_CONFIG_VERSION": secrets.token_hex(12),
                 }
             )
@@ -256,23 +269,41 @@ class Config:
                 ("MODEL_BASE_URL", "MODEL_NAME", "MODEL_API_KEY", "MODEL_ENABLED"), ""
             )
             if isinstance(payload, SaveAPI):
-                url = normalize_url(payload.base_url)
-                key = payload.api_key.get_secret_value() if payload.api_key else ""
-                if not key and url == current.public.base_url:
-                    key = current.api_key
-                if not key:
-                    raise AppError("key_required", "首次设置或更换地址时请重新输入密钥。", 422)
-                if key in (current.invite, current.qwen_key) or any(
-                    secret_in(field, key, current.api_key, current.invite, current.qwen_key)
-                    for field in (url, payload.model)
-                ):
-                    raise AppError("secret_in_metadata", "密钥只能放在专用输入框。", 422)
+                url, key = api_credentials(current, payload)
                 changes.update(
                     MODEL_BASE_URL=url,
                     MODEL_NAME=payload.model,
                     MODEL_API_KEY=key,
                     MODEL_ENABLED=str(payload.enabled).lower(),
                 )
+            changes["SHIZHI_API_GENERATION"] = secrets.token_hex(16)
             changes["SHIZHI_CONFIG_VERSION"] = secrets.token_hex(12)
             self._replace(changes)
             return self.read().public
+
+
+def api_credentials(current: PrivateSettings, payload: SaveAPI) -> tuple[str, str]:
+    """Bind an existing secret to its original HTTPS endpoint, including the path."""
+    url = normalize_url(payload.base_url)
+    key = payload.api_key.get_secret_value() if payload.api_key else ""
+    if not key and url == current.public.base_url:
+        key = current.api_key
+    if not key:
+        raise AppError("key_required", "首次设置或更换地址时请重新输入密钥。", 422)
+    if key in (current.invite, current.qwen_key) or any(
+        secret_in(field, key, current.api_key, current.invite, current.qwen_key)
+        for field in (url, payload.model)
+    ):
+        raise AppError("secret_in_metadata", "密钥只能放在专用输入框。", 422)
+    return url, key
+
+
+def require_qwen_key(current: PrivateSettings, key: str):
+    if key and (
+        not re.fullmatch(r"[0-9A-Za-z._-]{8,512}", key)
+        or current.invite in key
+        or key == current.api_key
+        or key in current.public.base_url
+        or key in current.public.model
+    ):
+        raise AppError("voice_key_invalid", "请检查密钥格式。", 422)

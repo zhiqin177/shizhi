@@ -80,13 +80,18 @@ export function bodyLimit(name: string, method: string) {
     (name === "discovery/connect" || name === "collection/preview")
   )
     return 65_536;
-  if (method === "POST" && name === "library/import") return 7_010_000;
+  if (
+    method === "POST" &&
+    (name === "library/import" || name === "reading/companion/input/file")
+  )
+    return 7_010_000;
   if (method === "PATCH" && /^library\/[a-f0-9]{32}$/.test(name))
     return 1_500_000;
   if (method === "PUT" && /^bookmarks\/[a-f0-9]{32}$/.test(name)) return 24_576;
   if (
     method === "POST" &&
     (name === "reading/voice/transcribe" ||
+      name === "reading/voice/input" ||
       name === "reading/voice/qwen/preview")
   )
     return 854_000;
@@ -94,8 +99,25 @@ export function bodyLimit(name: string, method: string) {
 }
 
 export function deadline(name: string, method = "GET") {
-  if (name === "reading/project-index/choose") return 130_000;
-  if (/^reading\/project-index\/[0-9a-f]{32}\/(?:refresh|review|add-candidates)$/.test(name))
+  if (
+    method === "POST" &&
+    (name === "discovery/connect" ||
+      name === "reading/project-index/recognize" ||
+      name === "reading/project-index/contents" ||
+      name === "reading/project-index/import")
+  )
+    return 30_000;
+  if (
+    name === "reading/project-index/choose" ||
+    name === "reading/project-index/manual/preview"
+  )
+    return 130_000;
+  if (name === "reading/project-index/manual/confirm") return 15_000;
+  if (
+    /^reading\/project-index\/[0-9a-f]{32}\/(?:refresh|review|add-candidates|follow)$/.test(
+      name,
+    )
+  )
     return 15_000;
   if (
     (method === "POST" && name === "projects") ||
@@ -103,6 +125,11 @@ export function deadline(name: string, method = "GET") {
   )
     return 125_000;
   if (name === "reading/voice/qwen/confirm") return 55_000;
+  if (name === "reading/voice/input") return 120_000;
+  if (name === "settings/api/check") return 72_000;
+  if (name === "settings/voice/input" && method === "PUT") return 95_000;
+  if (name === "reading/companion/input/send") return 96_000;
+  if (name === "reading/companion/input/file") return 18_000;
   if (name === "sources/pick") return 125_000;
   // Compiling the bundled local Speech helper can take 40 seconds on a cold Mac.
   if (name === "reading/voice/check") return 52_000;

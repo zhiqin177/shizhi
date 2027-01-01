@@ -145,6 +145,10 @@ export async function dictate(
   cancel: AbortSignal,
   listening: (finish: () => void) => void,
   processing: () => void,
+  options?: {
+    convert?: (file: File, signal: AbortSignal) => Promise<string>;
+    meter?: (level: number) => void;
+  },
 ) {
   ensure(grant, grant.revision, cancel);
   const op = new AbortController();
@@ -188,7 +192,7 @@ export async function dictate(
     const s =
       engine === "browser"
         ? listenOffline(signal, onStart)
-        : captureWave(signal, onStart);
+        : captureWave(signal, onStart, options?.meter);
     const audio = await s.result;
     signal.throwIfAborted();
     processing();
@@ -196,7 +200,9 @@ export async function dictate(
     const text =
       typeof audio === "string"
         ? audio
-        : await transcribe(grant, audio, signal);
+        : options?.convert
+          ? await options.convert(audio, signal)
+          : await transcribe(grant, audio, signal);
     await current(grant, signal);
     ensure(grant, grant.revision, signal);
     return reviewable(text);

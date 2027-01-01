@@ -17,6 +17,9 @@ class ProjectRoot(Owned, Mutable, Base):
     name: Mapped[str] = mapped_column(String(100))
     location: Mapped[str] = mapped_column(Text)
     automatic: Mapped[bool]
+    # A null time preserves the legacy automatic switch (manual or every 30 minutes).
+    daily_at: Mapped[str | None] = mapped_column(String(5))
+    attempted_at: Mapped[int | None] = mapped_column(BigInteger)
     checked_at: Mapped[int] = mapped_column(BigInteger)
     next_check: Mapped[int] = mapped_column(BigInteger)
     issue: Mapped[str | None] = mapped_column(String(40))
@@ -34,6 +37,8 @@ class ProjectSighting(Owned, Base):
     shape: Mapped[str | None] = mapped_column(String(64))
     source_count: Mapped[int]
     latest_at: Mapped[int | None] = mapped_column(BigInteger)
+    # Null means insufficient evidence. No activity is ever a project progress decision.
+    source_changed: Mapped[bool | None] = mapped_column()
     ignored: Mapped[bool] = mapped_column(default=False)
     present: Mapped[bool] = mapped_column(default=True)
 

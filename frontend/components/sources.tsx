@@ -51,7 +51,9 @@ function matches(item: Source, view: Filter) {
 }
 export function SourceManager({
   renderSummary,
+  initialManual = false,
 }: {
+  initialManual?: boolean;
   renderSummary?: (list: Source[]) => ReactNode;
 } = {}) {
   const { demo, discovery } = useWorkspace();
@@ -65,7 +67,13 @@ export function SourceManager({
     launch ? uid.safeParse(params.get("project")).data : undefined,
   );
   const [newKind, add] = useState<SourceKind | undefined>(
-    launch ? (project ? "progress_file" : "orca") : undefined,
+    launch
+      ? project
+        ? "progress_file"
+        : "orca"
+      : initialManual && !demo
+        ? "ai_file"
+        : undefined,
   );
   const [filter, select] = useState<Filter>("all");
   const [notice, set] = useState("");

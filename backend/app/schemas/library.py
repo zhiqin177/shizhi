@@ -3,10 +3,19 @@
 from datetime import date
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, StrictBool, StrictInt, StringConstraints, field_validator, model_validator
+from pydantic import (
+    Field,
+    StrictBool,
+    StrictInt,
+    StringConstraints,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from app.schemas.collection import Plan
 from app.schemas.contracts import Model
+from app.schemas.intake import IntakeChoice, IntakeReceipt
 
 Identifier = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")]
 Label = Annotated[str, StringConstraints(min_length=1, max_length=100, pattern=r"^[^\x00-\x1f]+$")]
@@ -66,6 +75,17 @@ class Consent(Model):
 
 class Decision(Consent):
     version: Version
+
+
+class SyncDecision(Decision):
+    window: IntakeChoice | None = None
+
+    @field_validator("window", mode="before")
+    @classmethod
+    def no_null_selection(cls, value):
+        if value is None:
+            raise ValueError("choose a window or omit the field")
+        return value
 
 
 ScanLocation = Literal["system", "personal", "commands"]
@@ -162,6 +182,14 @@ class RunView(Model):
     stats: Counts
     reason: str
     message: str
+    window: IntakeReceipt | None = None
+
+    @model_serializer(mode="wrap")
+    def wire(self, handler):
+        data = handler(self)
+        if self.window is None:
+            data.pop("window", None)
+        return data
 
 
 class Collected(Model):
@@ -448,13 +476,20 @@ class AppChoice(Model):
         return self
 
 
-class ConnectApps(Decision):
+class ConnectApps(SyncDecision):
+    recognize_projects: StrictBool = False
     run_once: StrictBool = False
     choices: list[AppChoice] = Field(min_length=1, max_length=12)
     automatic: StrictBool | None = None
 
     @model_validator(mode="after")
     def distinct_apps(self) -> Self:
+        if self.recognize_projects and (
+            not self.run_once or any(choice.mode != "native" for choice in self.choices)
+        ):
+            raise ValueError("project recognition requires one confirmed native-app selection")
+        if self.window is not None and not self.run_once:
+            raise ValueError("time selection requires a single confirmed run")
         if len(set(c.app for c in self.choices)) != len(self.choices):
             raise ValueError("duplicate apps")
         if self.run_once and any(

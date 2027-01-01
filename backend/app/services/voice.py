@@ -27,8 +27,14 @@ def _owner(config: Config, owner: str) -> Path:
 
 
 def read(config: Config, owner: str) -> VoiceSetting:
+    return read_private(config, owner, _FILENAME, VoiceSetting) or VoiceSetting(
+        revision="0" * 32, enabled=False
+    )
+
+
+def read_private(config, owner, filename, schema):
     with config.lock:
-        path = _owner(config, owner)
+        path = _owner(config, owner).with_name(filename)
         try:
             flags = os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW_ANY", os.O_NOFOLLOW)
             with os.fdopen(os.open(path, flags), "rb") as stream:
@@ -42,13 +48,13 @@ def read(config: Config, owner: str) -> VoiceSetting:
                 ):
                     raise ValueError
                 payload = stream.read(513)
-            value = VoiceSetting.model_validate_json(payload)
+            value = schema.model_validate_json(payload)
             # Only accept this application's exact, versioned representation.
             if payload != value.model_dump_json().encode():
                 raise ValueError
             return value
         except FileNotFoundError:
-            return VoiceSetting(revision="0" * 32, enabled=False)
+            return None
         except (OSError, ValueError):
             raise AppError("voice_invalid", "无法核对本机语音设置，已停用语音。", 503) from None
 
@@ -67,8 +73,13 @@ def change(config: Config, owner: str, data: SaveVoice) -> VoiceSetting:
             raise conflict()
         if data.enabled == current.enabled:
             return current
-        path = _owner(config, owner)
         updated = VoiceSetting(revision=secrets.token_hex(16), enabled=data.enabled)
+        return save_private(config, owner, _FILENAME, updated)
+
+
+def save_private(config, owner, filename, updated):
+    with config.lock:
+        path = _owner(config, owner).with_name(filename)
         try:
             fd, name = tempfile.mkstemp(prefix=".voice-", dir=path.parent)
             try:

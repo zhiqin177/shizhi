@@ -791,3 +791,21 @@
   color-scheme: dark;
   background: var(--surface);
 }
+
+.rail .inputReply {
+  white-space: pre-wrap;
+}
+:global(.reading-shell[data-night="true"]) .rail {
+  color-scheme: dark;
+  --heading: var(--ink);
+  --body-text: var(--muted);
+  --caption: #b6c8be;
+  --accent: var(--pine);
+  --action: #21614d;
+  --border: var(--rule);
+  --selected: var(--leaf);
+  --control: #283a34;
+  --warning: #ffcb90;
+  --quote-bg: var(--soft);
+  background: var(--surface);
+}

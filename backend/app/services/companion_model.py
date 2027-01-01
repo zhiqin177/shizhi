@@ -89,6 +89,13 @@ def _route(state, db, owner, cfg):
         raise AppError("model_not_ready", "请先在模型与服务中选择文本模型。", 409)
     provider = Provider(choice.selected)
     option = next(x for x in choice.options if x.key == provider)
+    return checked_route(state, cfg, provider, option), choice.version
+
+
+def checked_route(state, cfg, provider, option):
+    """Both saved preferences and explicit per-question selections require a live account."""
+    if state.demonstration or not option.selectable or option.key != provider:
+        raise AppError("model_not_ready", "请先在模型与服务中核对账号或接口。", 409)
     metered = provider in METERED
     if metered and not cfg.public.metered_allowed:
         raise AppError("metered_disabled", "未授权按量调用，保留本机查证。", 409)
@@ -115,7 +122,7 @@ def _route(state, db, owner, cfg):
         model=option.model,
         metered=metered,
         max_output_tokens=cfg.max_tokens if metered else None,
-    ), choice.version
+    )
 
 
 def _preview(state, db, cfg, key, slot):
@@ -210,6 +217,10 @@ def reserve(state, db, owner, token, data):
 
 
 def parse(raw, plan):
+    return interpret(raw, plan.materials[1:])
+
+
+def interpret(raw, quotes):
     if not isinstance(raw, str) or len(raw) > 16_384:
         raise ValueError("invalid response")
     result = spec.CompanionInterpretation.model_validate(
@@ -217,7 +228,7 @@ def parse(raw, plan):
     )
     if result.answer == "" and not result.citations:
         return None
-    source = {m.ref: m.text for m in plan.materials[1:]}
+    source = {m.ref: m.text for m in quotes}
     refs = [c.ref for c in result.citations]
     if (
         not refs

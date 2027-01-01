@@ -12,6 +12,7 @@ from app.api.app_profiles import router as app_profiles_router
 from app.api.ask_review import router as ask_review_router
 from app.api.briefs import router as brief_router
 from app.api.companion import router as companion_router
+from app.api.composer import router as composer_router
 from app.api.figure_text import router as figure_text_router
 from app.api.home import router as home_router
 from app.api.insights import router as insights_router
@@ -33,6 +34,7 @@ from app.api.skill_receiving import router as skill_receiving_router
 from app.api.skill_tasks import router as skill_router
 from app.api.topic_review import router as topic_review_router
 from app.api.voice import router as voice_router
+from app.api.voice_input import router as voice_input_router
 from app.core.config import BACKEND, OWNER, Config, Paths
 from app.core.errors import AppError
 from app.core.web import HEADERS, error, handle_errors
@@ -40,9 +42,12 @@ from app.models.library import now_ms, uid
 from app.repositories.database import database
 from app.services import discovery, skill_authoring
 from app.services.agent import Agent
+from app.services.composer_files import Attachments
 from app.services.desktop_entry import ENTRY_PATH
 from app.services.organizer import InformationOrganizer
 from app.services.project_checks import Checks
+from app.services.project_offers import Offers
+from app.services.project_selection import Selections
 from app.services.qwen_voice import Turns
 from app.services.scheduler import Scheduler
 from app.tools.accounts import AccountMonitor
@@ -96,6 +101,7 @@ class LocalOnly(BaseHTTPMiddleware):
             cap = 8192
             if request.method == "POST" and request.url.path in (
                 "/api/v1/reading/voice/transcribe",
+                "/api/v1/reading/voice/input",
                 "/api/v1/reading/voice/qwen/preview",
             ):
                 cap = 854000
@@ -121,7 +127,10 @@ class LocalOnly(BaseHTTPMiddleware):
                 r"/api/v1/reading/pins/[0-9a-f]{32}/figures", request.url.path
             ):
                 cap = 3_000_000
-            elif request.method == "POST" and request.url.path == "/api/v1/library/import":
+            elif request.method == "POST" and request.url.path in (
+                "/api/v1/library/import",
+                "/api/v1/reading/companion/input/file",
+            ):
                 cap = 7_010_000
             elif request.method == "PATCH" and re.fullmatch(
                 r"/api/v1/library/[0-9a-f]{32}", request.url.path
@@ -201,6 +210,8 @@ def create_app(
             state.config, state.db = config, db
             state.demonstration = demonstration
             state.project_picker = threading.Lock()
+            state.project_selections = Selections()
+            state.project_offers = Offers()
             db.configure(
                 info={
                     "project_folder_required": not legacy_ui
@@ -209,6 +220,9 @@ def create_app(
             )
             state.mac_speech = MacSpeech()
             state.qwen_turns = Turns()
+            state.voice_input_lock = threading.Lock()
+            state.composer_upload = threading.BoundedSemaphore(2)
+            state.composer_files = Attachments()
             # Explicit, isolated development instances only. No client may enable dispatch.
             isolated = (
                 paths is not None
@@ -262,12 +276,15 @@ def create_app(
                 finally:
                     state.scheduler.close()
             finally:
+                state.project_selections.close()
+                state.project_offers.close()
                 state.ask_selector = None
                 state.ask_workers.shutdown(wait=True, cancel_futures=True)
                 state.topic_selector = None
                 state.topic_workers.shutdown(wait=True, cancel_futures=True)
                 state.translation_selector = None
                 state.translation_workers.shutdown(wait=True, cancel_futures=True)
+                state.composer_files.close()
                 state.qwen_turns.close()
                 state.mac_speech.close()
                 state.agent.close()
@@ -310,6 +327,8 @@ def create_app(
     instance.include_router(reading_space_router)
     instance.include_router(voice_router)
     instance.include_router(qwen_router)
+    instance.include_router(voice_input_router)
+    instance.include_router(composer_router)
     instance.include_router(reading_notes_router)
     instance.include_router(companion_router)
     instance.include_router(home_router)

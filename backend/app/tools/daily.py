@@ -250,8 +250,11 @@ def identified(msg, title, text, at):
     return Report(ref, title, text, at, group if match else "", part, total, old)
 
 
-def deliveries(messages, issue=None):
+def deliveries(messages, issue=None, *, as_of=None):
     """Scheduled replies can be unpaired. Accept only a complete, labeled daily result."""
+    if as_of is not None:
+        # A backdated heading cannot admit a delivery after confirmation.
+        messages = [msg for msg in messages if msg.at <= as_of]
 
     def reject(code):
         if issue is not None:

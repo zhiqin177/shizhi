@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { explain, ReadError } from "@/lib/client";
+import type { InputResponse } from "./composer-client";
 import {
   lookup,
   openTopic,
@@ -130,7 +131,25 @@ export function targetLabel(target: Target | null) {
 
 export function useCompanion(options: RailOptions) {
   const validated = pinSchema.safeParse(options.pin);
-  const pin = validated.success ? validated.data : null;
+  const direct =
+    options.voiceInput === true &&
+    options.modelReading === true &&
+    options.allowLibraryLookup === true;
+  const [pinned, pick] = useState<{
+    request: number;
+    pin: CompanionPin | null;
+  }>();
+  const originalPin = validated.success ? validated.data : null;
+  const pin =
+    pinned && pinned.request === (options.pinRequest ?? 0)
+      ? pinned.pin
+      : originalPin;
+  const [exchange, setExchange] = useState<{
+    question: string;
+    value: InputResponse;
+  }>();
+  const [submitting, submittingTo] = useState<string>();
+  const [dockKey, resetDock] = useState(0);
   const [state, setState] = useState<State>();
   const [view, setFocus] = useState<Focus>("current");
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -154,12 +173,21 @@ export function useCompanion(options: RailOptions) {
   const reviewPin = intent === "review";
   const focus = draft?.focus ?? (intent === "select" ? "new" : view);
   const dialogue = focus === "current" ? current?.dialogue : null;
-  const target = draft?.target ?? (state ? choose(focus, current, pin) : null);
+  const target =
+    draft?.target ??
+    (state
+      ? (choose(focus, current, pin) ??
+        (direct && (options.pin == null || validated.success)
+          ? { kind: "library" as const }
+          : null))
+      : null);
   const saved = dialogue?.has_draft ? dialogue.draft : "";
   const question = draft?.question ?? saved;
   const transcript = draft?.mode === "transcript";
   const approved =
-    transcript && draft.approved === question && validQuestion(question);
+    transcript &&
+    (direct || draft.approved === question) &&
+    validQuestion(question);
   const expired =
     !!draft &&
     !!state &&
@@ -172,7 +200,7 @@ export function useCompanion(options: RailOptions) {
         pin.version !== draft.target.pin.version));
   const ready = !!state && !busy && !problem?.reload && !problem?.denied;
   const libraryAvailable =
-    options.page === "today" && options.allowLibraryLookup === true;
+    (direct || options.page === "today") && options.allowLibraryLookup === true;
   const lookupPaused = focus === "library" && !libraryAvailable;
   const canType =
     ready && !!target && !expired && !lookupPaused && !saved && !reviewPin;
@@ -193,6 +221,7 @@ export function useCompanion(options: RailOptions) {
     setHistory(null);
     setSource(null);
     if (notice.denied || notice.reload) {
+      setExchange(undefined);
       setState(undefined);
       setPage(undefined);
       setResult(null);
@@ -204,6 +233,7 @@ export function useCompanion(options: RailOptions) {
     } else setDraft((d) => (d ? { ...d, approved: null } : null));
   }
   function accept(next: State) {
+    setExchange(undefined);
     setState(next);
     setProblem(
       next.current ? undefined : { message: oldSource, reload: false },
@@ -283,7 +313,7 @@ export function useCompanion(options: RailOptions) {
     )
       return;
     setDraft(
-      !value && mode === "text"
+      !value && (direct || mode === "text")
         ? null
         : {
             target,
@@ -303,8 +333,8 @@ export function useCompanion(options: RailOptions) {
         edit([question.trim(), text].filter(Boolean).join(" "), "transcript");
       return;
     }
-    // With no excerpt, Today offers an explicitly labelled local lookup only.
-    // No lookup runs until the user approves and separately submits the draft.
+    // The older standalone surface requires a separate text review. The signed-in
+    // dock already has a target and confirms the final text on explicit send.
     if (!libraryAvailable || options.pin != null || draft) return;
     setFocus("library");
     setDraft({
@@ -335,6 +365,60 @@ export function useCompanion(options: RailOptions) {
     setResult(null);
     setProblem(undefined);
     setFocus(next);
+    setExchange(undefined);
+  }
+  function retarget(next: CompanionPin | null) {
+    if (!direct || !ready || !state || saved || expired) return;
+    consumePin(options.pinRequest ?? 0);
+    pick({ request: options.pinRequest ?? 0, pin: next });
+    setFocus("new");
+    setPage(undefined);
+    setSource(null);
+    setHistory(null);
+    if (draft)
+      setDraft({
+        ...draft,
+        focus: "new",
+        target: next ? { kind: "pin", pin: next } : { kind: "library" },
+        approved: null,
+      });
+  }
+  function directSend(
+    destination: string,
+    work: (signal: AbortSignal) => Promise<InputResponse>,
+    done: () => void,
+    failed: (reason: ReadError) => void,
+  ) {
+    if (!direct || !canSend || !ready || active.current || !state || saved)
+      return;
+    const operation = new AbortController();
+    active.current = operation;
+    setBusy(true);
+    setProblem(undefined);
+    submittingTo(destination);
+    consumePin(options.pinRequest ?? 0);
+    void work(operation.signal)
+      .then((value) => {
+        if (operation.signal.aborted) return;
+        setDraft(null);
+        setResult(value.lookup ? { question, answer: value.lookup } : null);
+        setExchange(value.lookup ? undefined : { question, value });
+        setLookupRun((n) => n + 1);
+        done();
+      })
+      .catch((error) => {
+        if (operation.signal.aborted) return;
+        const reason = explain(error);
+        if (reason.unauthorized) fail(reason);
+        else failed(reason);
+      })
+      .finally(() => {
+        if (active.current === operation) {
+          active.current = null;
+          setBusy(false);
+          submittingTo(undefined);
+        }
+      });
   }
   function send() {
     if (!state || !canSend || !target) return;
@@ -348,6 +432,7 @@ export function useCompanion(options: RailOptions) {
       run(
         (s) => lookup(s, question),
         (answer) => {
+          setExchange(undefined);
           setResult({ question, answer });
           setLookupRun((n) => n + 1);
           setDraft(null);
@@ -359,7 +444,7 @@ export function useCompanion(options: RailOptions) {
       ? {
           mode: "transcript" as const,
           question,
-          confirmedText: draft.approved ?? "",
+          confirmedText: direct ? question : (draft.approved ?? ""),
         }
       : { mode: "text" as const, question };
     run(
@@ -390,6 +475,7 @@ export function useCompanion(options: RailOptions) {
   }
   function open(item: Topic) {
     if (!history || !canSwitch || !item.available) return;
+    if (direct) resetDock((n) => n + 1);
     consumePin(options.pinRequest ?? 0);
     if (
       item.current &&
@@ -482,6 +568,20 @@ export function useCompanion(options: RailOptions) {
     hasCurrent: !!current?.dialogue,
     modelReading:
       options.modelReading === true && !reviewPin && !lookupPaused && !problem,
+    direct,
+    dockKey,
+    fresh: () => {
+      if (canSwitch) {
+        change("new");
+        pick({ request: options.pinRequest ?? 0, pin: null });
+        resetDock((n) => n + 1);
+      }
+    },
+    exchange: intent === "select" ? undefined : exchange,
+    directSend,
+    submitting,
+    retarget,
+    originalPin,
     sessionVersion: state?.version,
     lookupRun,
     onModelAccessLost: (error: ReadError) => fail(error),

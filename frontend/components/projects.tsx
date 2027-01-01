@@ -12,7 +12,8 @@ import {
   type Summary,
 } from "@/lib/project-reading";
 import { CalendarDots, CaretRight, Plus, Stack } from "./icons";
-import { useRead } from "./use-work";
+import { useRead, useWorkspace } from "./use-work";
+import { ProjectSetup } from "./project-start";
 import { Heading, ReadState, Workspace } from "./work";
 import { byScope, type Scope } from "@/lib/interaction";
 import { ScopeChoices } from "./focus-list";
@@ -44,6 +45,11 @@ function List({ reading = false }: { reading?: boolean }) {
   );
   const launch = useLaunchAction("new");
   const [creating, create] = useState(launch);
+  const [fromApps, setFromApps] = useState(false);
+  const { demo } = useWorkspace();
+  const canRecognize =
+    reading && !demo && process.env.NODE_ENV !== "development";
+  const recognize = canRecognize ? () => setFromApps(true) : undefined;
   if (!data) return <ReadState error={error} reload={reload} />;
   const group = data.projects.filter((p) => p.state === state);
   const visible = byScope(group, scope);
@@ -63,7 +69,7 @@ function List({ reading = false }: { reading?: boolean }) {
             : "只把你选定的项目放进今日，按已确认的截止日排列。"
         }
       >
-        {reading && <ProjectDiscovery changed={reload} />}
+        {reading && <ProjectDiscovery changed={reload} recognize={recognize} />}
         <button className="work-button" onClick={() => create(true)}>
           <Plus size={18} />
           新建项目
@@ -106,7 +112,9 @@ function List({ reading = false }: { reading?: boolean }) {
                     <div className="work-line">
                       <strong>{p.name}</strong>
                       {"intro" in p && p.folder_check && (
-                        <span className="work-badge plain">{folderLabel(p)}</span>
+                        <span className="work-badge plain">
+                          {folderLabel(p)}
+                        </span>
                       )}
                       {!!p.pending && (
                         <span className="work-badge warm">
@@ -230,6 +238,28 @@ function List({ reading = false }: { reading?: boolean }) {
           </div>
         </aside>
       </div>
+      {canRecognize && fromApps && (
+        <ProjectSetup
+          start={{ kind: "apps" }}
+          cancel={() => {
+            setFromApps(false);
+            reload();
+          }}
+          connect={() => {
+            setFromApps(false);
+            window.location.assign("/sources");
+          }}
+          complete={(id) => {
+            setFromApps(false);
+            if (id) window.location.assign("/projects/" + id);
+            else {
+              choose("active");
+              select("all");
+              reload();
+            }
+          }}
+        />
+      )}
       {creating && (
         <ProjectForm
           verifyOnFollow={reading}

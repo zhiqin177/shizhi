@@ -20,7 +20,9 @@ import {
 import { useAction, useRead } from "./use-work";
 import { ReadState, ActionError } from "./work";
 import { Modal } from "./dialog";
+import { receiptText, type IntakeChoice } from "@/lib/intake-window";
 import { AppIcon } from "./app-icon";
+import { IntakeDialog, useIntakeStep } from "./intake-window";
 import { ScanConsent } from "./scan-consent";
 import {
   ArrowRight,
@@ -224,16 +226,27 @@ function Chooser({
         : [...previous, item],
     );
   }
-  function save() {
-    if (!legacy || !chosen.length || page.step !== "review") return;
+  const dates = useIntakeStep<Choice[]>();
+  function save(range: IntakeChoice) {
+    if (
+      !legacy ||
+      !chosen.length ||
+      page.step !== "review" ||
+      dates.step?.target !== chosen
+    )
+      return;
     void action.submit(
-      () => collectOnce(view, chosen),
+      () => collectOnce(view, chosen, range),
       (sources) => {
         close();
         complete(
           "已添加 " +
             sources.length +
-            " 项来源。展开下方来源可查看同步结果或暂停读取。",
+            " 项来源。" +
+            (sources[0].recent.window
+              ? "收录时间为" + receiptText(sources[0].recent.window) + "。"
+              : "") +
+            "展开下方来源可查看收录结果。",
         );
       },
     );
@@ -247,6 +260,15 @@ function Chooser({
     action.clear();
     show({ step: "select" });
   }
+  if (dates.step)
+    return (
+      <IntakeDialog
+        step={dates.step}
+        action={action}
+        recheck={cancel}
+        confirm={save}
+      />
+    );
   const atLimit = chosen.length >= 12;
   if (page.step === "file")
     return (
@@ -291,7 +313,7 @@ function Chooser({
             </span>
           </div>
           <p className="disc-explain">
-            确认后只同步这一次。后续如需自动收录，可在每个来源的收件计划中单独开启。
+            下一步选择收录时间。确认后只同步这一次。
           </p>
           <ul className="disc-summary">
             {chosen.map((c) => {
@@ -347,9 +369,12 @@ function Chooser({
           <button
             className="work-button"
             disabled={!chosen.length || action.disabled}
-            onClick={save}
+            onClick={() => {
+              action.clear();
+              dates.begin(chosen);
+            }}
           >
-            {action.busy ? "正在添加…" : "确认添加并同步"}
+            下一步
           </button>
         </footer>
       </Modal>

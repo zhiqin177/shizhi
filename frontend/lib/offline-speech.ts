@@ -283,7 +283,37 @@ function release(stream: MediaStream) {
   }
 }
 
-async function record({ signal, started }: Session) {
+// Optional, local level meter. Tap the same live track without monitoring it through the speakers.
+function measure(stream: MediaStream, level: (n: number) => void) {
+  let ctx: AudioContext | undefined;
+  let tick: number | undefined;
+  function end() {
+    if (tick !== undefined) window.clearInterval(tick);
+    if (ctx) void ctx.close().catch(() => {});
+    ctx = undefined;
+  }
+  try {
+    ctx = new AudioContext();
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 256;
+    ctx.createMediaStreamSource(stream).connect(analyser);
+    const bytes = new Uint8Array(256);
+    tick = window.setInterval(() => {
+      analyser.getByteTimeDomainData(bytes);
+      let energy = 0;
+      for (const v of bytes) energy += (v - 128) ** 2;
+      level(Math.min(1, Math.sqrt(energy / bytes.length) / 18));
+    }, 85);
+  } catch {
+    end();
+  }
+  return end;
+}
+
+async function record(
+  { signal, started }: Session,
+  level?: (n: number) => void,
+) {
   if (!captureWaveAvailable()) throw new SpeechFailure("unavailable");
   const stream = await navigator.mediaDevices.getUserMedia({
     video: false,
@@ -297,7 +327,10 @@ async function record({ signal, started }: Session) {
     throw new SpeechFailure("cancelled");
   }
   let released = false;
+  let endMeter: (() => void) | undefined;
   const close = () => {
+    endMeter?.();
+    endMeter = undefined;
     if (!released) release(stream);
     released = true;
   };
@@ -342,6 +375,7 @@ async function record({ signal, started }: Session) {
       chunks.length = 0;
     };
     recorder.start();
+    if (level) endMeter = measure(stream, level);
     started(() => {
       stopping = true;
       try {
@@ -358,10 +392,11 @@ async function record({ signal, started }: Session) {
 export function captureWave(
   signal: AbortSignal,
   onStart?: () => void,
+  level?: (n: number) => void,
 ): Capture<File> {
   return capture(signal, onStart, async (session) => {
     const { signal } = session;
-    const data = await record(session);
+    const data = await record(session, level);
     signal.throwIfAborted();
     const raw = await data.arrayBuffer();
     try {

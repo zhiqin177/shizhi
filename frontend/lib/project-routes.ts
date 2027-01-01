@@ -8,7 +8,7 @@ export function projectAllowed(
   if (method === "GET")
     return (
       name === "reading/projects" ||
-      /^reading\/project-index(?:\/(?:pending|choices))?$/.test(name)
+      /^reading\/project-index(?:\/(?:pending|choices|daily))?$/.test(name)
     );
   if (method === "POST")
     return (
@@ -16,7 +16,13 @@ export function projectAllowed(
         name,
       ) ||
       name === "reading/project-index/choose" ||
-      /^reading\/project-index\/[0-9a-f]{32}\/(?:refresh|revoke|schedule|review|add-candidates)$/.test(
+      name === "reading/project-index/recognize" ||
+      name === "reading/project-index/contents" ||
+      name === "reading/project-index/import" ||
+      /^reading\/project-index\/manual\/(?:preview|confirm|cancel)$/.test(
+        name,
+      ) ||
+      /^reading\/project-index\/[0-9a-f]{32}\/(?:refresh|revoke|schedule|review|add-candidates|match|follow|daily)$/.test(
         name,
       ) ||
       /^reading\/project-purpose\/(?:preview|confirm|result|cancel)$/.test(name)

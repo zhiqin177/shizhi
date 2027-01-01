@@ -93,6 +93,7 @@ function mount(
     staleSwitch?: boolean;
   } = {},
 ) {
+  vi.spyOn(Date, "now").mockReturnValue(noon);
   const requests: Req[] = [];
   const refresh = vi.fn(),
     complete = vi.fn();
@@ -143,6 +144,18 @@ function mount(
                 source_id: row.id,
                 state: "queued",
                 created_at: noon,
+                window: {
+                  mode: "last_7_days",
+                  start_date: "2026-12-17",
+                  end_date: "2026-12-23",
+                  timezone: "Asia/Shanghai",
+                  as_of: noon,
+                  resumed: false,
+                  limited_by_grant: false,
+                  outside: 0,
+                  undated: 0,
+                  answers_withheld: 0,
+                },
                 started_at: null,
                 finished_at: null,
                 reason: "",
@@ -191,7 +204,12 @@ it("only recognises installations until explicit review and confirmation", async
   expect(requests).toEqual([{ path: "discovery", method: "GET", body: null }]);
   expect(screen.queryByRole("checkbox")).toBeNull();
   expect(screen.getByRole("dialog")).toHaveTextContent("只同步这一次");
-  const confirm = button("确认添加并同步");
+  await user.click(button("下一步"));
+  expect(screen.getByRole("dialog")).toHaveAccessibleName("选择收录时间");
+  expect(button(/近 7 天/)).toHaveAttribute("aria-pressed", "true");
+  expect(button(/近 7 天/)).toHaveTextContent("12 月 17 日至 12 月 23 日");
+  expect(requests).toEqual([{ path: "discovery", method: "GET", body: null }]);
+  const confirm = button("确认收录一次");
   fireEvent.click(confirm);
   fireEvent.click(confirm);
   await waitFor(() => expect(complete).toHaveBeenCalledOnce());
@@ -202,6 +220,7 @@ it("only recognises installations until explicit review and confirmation", async
       body: {
         version: 1,
         run_once: true,
+        window: { mode: "last_7_days", anchor_date: "2026-12-23" },
         confirm: true,
         choices: [
           { app: "codex", mode: "native", schedule: { mode: "manual" } },
@@ -258,12 +277,14 @@ it("an unlisted app can be assigned one exact file without a successful scan", a
   await user.type(screen.getByLabelText("文件路径"), added.location);
   await user.click(button("核对范围"));
   expect(screen.getByRole("dialog")).toHaveTextContent("本地助手");
-  await user.click(button("确认添加并同步"));
+  await user.click(button("下一步"));
+  await user.click(button("确认收录一次"));
   expect(complete).toHaveBeenCalledOnce();
   expect(requests[1].body).toEqual({
     confirm: true,
     version: 1,
     run_once: true,
+    window: { mode: "last_7_days", anchor_date: "2026-12-23" },
     choices: [
       {
         app: "other",
@@ -282,10 +303,11 @@ it("rescanning is a separate request and does not add apps, stale submission ask
   await user.click(await open());
   await user.click(button(/ChatGPT/));
   await user.click(button("核对范围"));
-  await user.click(button("确认添加并同步"));
+  await user.click(button("下一步"));
+  await user.click(button("确认收录一次"));
   const alert = await screen.findByRole("alert");
   expect(alert).not.toHaveTextContent("后端细节");
-  expect(button("确认添加并同步")).toBeDisabled();
+  expect(button("确认收录一次")).toBeDisabled();
   await user.click(within(alert).getByRole("button", { name: "重新读取" }));
   expect(refresh).toHaveBeenCalledOnce();
   expect(complete).not.toHaveBeenCalled();
@@ -302,10 +324,11 @@ it("does not claim success for another source returned by the server", async () 
   await user.click(await open());
   await user.click(button(/Claude Code/));
   await user.click(button("核对范围"));
-  await user.click(button("确认添加并同步"));
+  await user.click(button("下一步"));
+  await user.click(button("确认收录一次"));
   expect(await screen.findByRole("alert")).toHaveTextContent("核对当前记录");
   expect(complete).not.toHaveBeenCalled();
-  expect(button("确认添加并同步")).toBeDisabled();
+  expect(button("确认收录一次")).toBeDisabled();
 });
 it("daily only scope is visible and cannot be mistaken for a general chat grant", async () => {
   const { user, requests } = mount();
@@ -422,7 +445,8 @@ it("icons are local display metadata and absent from a grant", async () => {
   await user.click(button(/ChatGPT/));
   await user.click(button("核对范围"));
   expect(screen.getByRole("dialog").querySelectorAll("img")).toHaveLength(1);
-  await user.click(button("确认添加并同步"));
+  await user.click(button("下一步"));
+  await user.click(button("确认收录一次"));
   expect(requests).toHaveLength(2);
   expect(JSON.stringify(requests[1].body)).not.toContain(icon);
   expect(requests[1].body).toMatchObject({

@@ -278,6 +278,9 @@ def connect(state, owner, data):
                 item.id,
                 item.version,
                 automatic=not data.run_once and scope.kind in daily.KINDS,
+                window=data.window,
+                as_of=now,
+                first=True,
             )
             if data.run_once and job is None:
                 # Never retain a partial grant when a requested run wasn't reserved.

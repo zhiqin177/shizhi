@@ -6,13 +6,17 @@ from fastapi import APIRouter, Depends, Request
 
 from app.api.library import protect
 from app.api.project_folder import recheck_owner
+from app.api.project_folder import selection_session as _selection_session
 from app.api.routes import JobID, Owner
 from app.core.errors import AppError
 from app.models.project_index import ProjectRoot
 from app.repositories.owned import owned, snapshot, writing
+from app.schemas import project_daily as daily_spec
+from app.schemas import project_hints as hints_spec
 from app.schemas import project_index as spec
 from app.schemas.contracts import ErrorBody
-from app.schemas.library import Decision
+from app.schemas.library import Decision, ProjectCreate, ProjectDetail
+from app.services import project_daily, project_hints, project_import, projects
 from app.services import project_index as service
 from app.services.projects import folder_required
 from app.tools import project_folder
@@ -42,6 +46,50 @@ def index(request: Request, owner: Owner) -> spec.Index:
     with request.app.state.db() as db:
         recheck_owner(request, db, owner)
     return data
+
+
+@router.post("/manual/preview")
+def preview_folder(request: Request, owner: Owner, data: spec.FolderPick) -> spec.FolderPreview:
+    state = request.app.state
+    projects.check_fields({"name": data.name})
+    if not state.project_picker.acquire(blocking=False):
+        raise AppError("project_picker_busy", "请先完成已打开的文件夹选择。", 409)
+    try:
+        _selection_session(request, owner)
+        selected = project_folder.select_folder()
+        with state.db() as db:
+            config = recheck_owner(request, db, owner)
+        with protect_credentials(config):
+            proof = project_folder.inspect_selected(selected, state.config.paths.data)
+            tag = _selection_session(request, owner)
+            return state.project_selections.add(owner, tag, data.name, selected, proof)
+    finally:
+        state.project_picker.release()
+
+
+@router.post("/manual/cancel")
+def cancel_folder(request: Request, owner: Owner, data: spec.FolderCancel) -> spec.FolderReleased:
+    tag = _selection_session(request, owner)
+    item = request.app.state.project_selections.discard(data.id, owner, tag)
+    return spec.FolderReleased(discarded=item is not None)
+
+
+@router.post("/manual/confirm", status_code=201)
+def follow_folder(request: Request, owner: Owner, data: spec.FolderConfirm) -> ProjectDetail:
+    state = request.app.state
+    if not state.project_picker.acquire(blocking=False):
+        raise AppError("project_picker_busy", "请先完成已打开的文件夹选择。", 409)
+    try:
+        tag = _selection_session(request, owner)
+        item = state.project_selections.take(owner, tag, data)
+        proof = item.recheck(state.config.paths.data)
+        with writing(state.db) as db:
+            with protect_credentials(recheck_owner(request, db, owner)):
+                item.check()
+                create = ProjectCreate(confirm=True, name=item.name, follow=True, verify_folder=True)
+                return projects.create(db, owner, create, observation=proof)
+    finally:
+        state.project_picker.release()
 
 
 @router.post("/choose")
@@ -135,8 +183,108 @@ def choices(request: Request, owner: Owner) -> spec.Choices:
     return data
 
 
+@router.post("/recognize")
+def recognize(
+    request: Request, owner: Owner, data: hints_spec.RecognizeProjects
+) -> hints_spec.ProjectHints:
+    return project_hints.recognize(
+        request.app.state,
+        owner,
+        data,
+        lambda db: recheck_owner(request, db, owner),
+        _selection_session(request, owner),
+    )
+
+
+@router.post("/import")
+def import_projects(
+    request: Request, owner: Owner, data: hints_spec.ProjectImportRequest
+) -> hints_spec.ProjectImport:
+    state = request.app.state
+    if not state.project_picker.acquire(blocking=False):
+        raise AppError("project_picker_busy", "请先完成当前项目核对。", 409)
+    try:
+        return project_import.commit(
+            state,
+            owner,
+            data,
+            lambda db: recheck_owner(request, db, owner),
+            _selection_session(request, owner),
+        )
+    finally:
+        state.project_picker.release()
+
+
+@router.post("/contents")
+def selected_contents(
+    request: Request, owner: Owner, data: hints_spec.ProjectContentsRequest
+) -> hints_spec.ProjectHints:
+    state = request.app.state
+    if not state.project_picker.acquire(blocking=False):
+        raise AppError("project_picker_busy", "请先完成当前项目核对。", 409)
+    try:
+        return project_import.contents(
+            state,
+            owner,
+            data,
+            lambda db: recheck_owner(request, db, owner),
+            _selection_session(request, owner),
+        )
+    finally:
+        state.project_picker.release()
+
+
+@router.post("/{key}/match")
+def match(
+    request: Request, owner: Owner, key: JobID, data: hints_spec.ProjectMatchRequest
+) -> hints_spec.ProjectMatches:
+    state = request.app.state
+    with snapshot(state.db) as db:
+        recheck_owner(request, db, owner)
+        result = project_hints.match(db, owner, key, data)
+    with state.db() as db:
+        recheck_owner(request, db, owner)
+        owned(db, ProjectRoot, owner, key, data.version)
+        project_hints.recheck_selected(db, owner, data.selected)
+    return result
+
+
+@router.get("/daily")
+def daily(request: Request, owner: Owner) -> daily_spec.Status:
+    state = request.app.state
+    with snapshot(state.db) as db:
+        result = project_daily.listing(db, owner)
+    with state.db() as db:
+        recheck_owner(request, db, owner)
+    return result
+
+
+@router.post("/{key}/daily")
+def set_daily(
+    request: Request, owner: Owner, key: JobID, data: daily_spec.Schedule
+) -> daily_spec.Status:
+    state = request.app.state
+    with writing(state.db) as db:
+        recheck_owner(request, db, owner)
+        result = project_daily.schedule(db, owner, key, data, state.scheduler.clock())
+        recheck_owner(request, db, owner)
+    state.project_checks.cancel(owner, key)
+    return result
+
+
 @router.post("/{key}/add-candidates")
 def add_candidates(request: Request, owner: Owner, key: JobID, data: spec.AddCandidates) -> spec.Index:
+    return _verify_selected(request, owner, key, data, follow=False)
+
+
+@router.post("/{key}/follow")
+def follow_selected(
+    request: Request, owner: Owner, key: JobID, data: spec.FollowSelected
+) -> spec.Index:
+    return _verify_selected(request, owner, key, data, follow=True)
+
+
+def _verify_selected(request, owner, key, data, *, follow):
     state = request.app.state
     with state.project_checks.reserve(owner, key) as cancelled:
         with snapshot(state.db) as db:
@@ -164,7 +312,11 @@ def add_candidates(request: Request, owner: Owner, key: JobID, data: spec.AddCan
             with protect_credentials(recheck_owner(request, db, owner)):
                 if cancelled.is_set():
                     raise AppError("project_scan_revoked", "本次核对已取消。", 409)
-                service.add_candidates(db, owner, key, data, observations)
+                service.add_candidates(db, owner, key, data, observations, follow=follow)
+                if follow and data.daily_at is not None:
+                    current = owned(db, ProjectRoot, owner, key)
+                    service.schedule(db, current, True, state.scheduler.clock(), daily_at=data.daily_at)
+                    db.flush()
                 result = service.listing(db, owner)
                 recheck_owner(request, db, owner)
                 return result

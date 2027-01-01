@@ -41,13 +41,26 @@ vi.mock("node:http", () => ({
 const root = "/api/v1/desk/reading/";
 const key = "a".repeat(32);
 const index = "project-index";
-const reads = [index, index + "/choices", index + "/pending"];
+const reads = [index, index + "/choices", index + "/pending", index + "/daily"];
 const purpose = "project-purpose";
 const actions = [
   index + "/choose",
-  ...["refresh", "review", "schedule", "revoke", "add-candidates"].map(
-    (part) => index + "/" + key + "/" + part,
-  ),
+  index + "/recognize",
+  index + "/import",
+  index + "/contents",
+  index + "/manual/preview",
+  index + "/manual/confirm",
+  index + "/manual/cancel",
+  ...[
+    "refresh",
+    "review",
+    "schedule",
+    "revoke",
+    "add-candidates",
+    "daily",
+    "match",
+    "follow",
+  ].map((part) => index + "/" + key + "/" + part),
   ...["preview", "confirm", "result", "cancel"].map(
     (part) => purpose + "/" + part,
   ),
@@ -118,6 +131,13 @@ it.each([...reads, ...actions])(
 
 it.each([
   index + "/scan",
+  index + "/manual",
+  index + "/manual/add",
+  index + "/manual/confirm/" + key,
+  index + "/" + key + "/recognize",
+  index + "/follow",
+  index + "/match",
+  index + "/" + key + "/daily/enable",
   index + "/add-candidates",
   index + "/" + key + "/add-candidates/all",
   index + "/" + key + "/pending",
@@ -136,6 +156,9 @@ it.each([
 
 it("allows time for a native selection without lengthening ordinary reads", () => {
   expect(deadline("reading/project-index/choose", "POST")).toBe(130000);
+  expect(deadline("reading/project-index/manual/preview", "POST")).toBe(130000);
+  expect(deadline("reading/project-index/manual/confirm", "POST")).toBe(15000);
+  expect(deadline("reading/project-index/manual/cancel", "POST")).toBe(9000);
   expect(deadline("reading/project-index/" + key + "/review", "POST")).toBe(
     15000,
   );
@@ -146,5 +169,64 @@ it("allows time for a native selection without lengthening ordinary reads", () =
     deadline("reading/project-index/" + key + "/add-candidates", "POST"),
   ).toBe(15000);
   expect(deadline("reading/project-index")).toBe(9000);
+  expect(deadline("reading/project-index/recognize", "POST")).toBe(30_000);
+  expect(deadline("reading/project-index/import", "POST")).toBe(30_000);
+  expect(deadline("reading/project-index/contents", "POST")).toBe(30_000);
+  expect(deadline("discovery/connect", "POST")).toBe(30_000);
+  expect(deadline("reading/project-index/" + key + "/follow", "POST")).toBe(
+    15_000,
+  );
   expect(deadline("reading/project-purpose/result", "POST")).toBe(9000);
 });
+it.each([{ demo: true }, { demo: false, development: true }])(
+  "keeps nested project recognition on the desktop only, without blocking ordinary intake (%o)",
+  async (destination) => {
+    const host = "localhost:39212";
+    async function connect(body: string, real = false) {
+      return gateway(
+        new Request("http://" + host + "/api/v1/desk/discovery/connect", {
+          method: "POST",
+          body,
+          headers: {
+            host,
+            origin: "http://" + host,
+            "x-shizhi-action": "1",
+            "content-type": "application/json",
+            "content-length": String(Buffer.byteLength(body)),
+          },
+        }),
+        {
+          base: "http://127.0.0.1:39213",
+          ...(real ? { demo: false } : destination),
+        },
+      );
+    }
+    vi.mocked(request).mockClear();
+    const withProjects = JSON.stringify({
+      recognize_projects: true,
+      confirm: true,
+    });
+    for (const test of [
+      withProjects,
+      '{"recognize_projects":"true"}',
+      '{"recognize_projects":1}',
+    ]) {
+      expect((await connect(test)).status).toBe(403);
+    }
+    expect((await connect("[0]")).status).toBe(400);
+    expect((await connect("{")).status).toBe(400);
+    expect(request).not.toHaveBeenCalled();
+    for (const ordinary of [
+      '{"recognize_projects":false}',
+      '{"confirm":true}',
+    ]) {
+      expect((await connect(ordinary)).status).toBe(200);
+    }
+    expect(await (await connect(withProjects, true)).json()).toEqual({
+      method: "POST",
+      path: "/api/v1/discovery/connect",
+      body: withProjects,
+    });
+    expect(request).toHaveBeenCalledTimes(3);
+  },
+);

@@ -14,7 +14,7 @@ from app.repositories.audit import log
 from app.repositories.owned import owned, writing
 from app.schemas.collection import parse_plan
 from app.schemas.library import Counts
-from app.services import app_profiles, briefs, library, projects, sources
+from app.services import app_profiles, briefs, intake, library, projects, sources
 from app.services.collection import reserve_slot
 from app.services.ingest_resume import FolderRetries
 from app.services.research import digest, pair, select_records
@@ -93,14 +93,24 @@ class Collector:
         self.gaps = []
         self.unchanged_export = False
         self.retries = None
+        self.selection = None
+
+    @property
+    def window(self):
+        return self.selection.window if self.selection is not None else None
+
+    def scope(self, db):
+        task, source = require_active(db, self.owner, self.key)
+        return task, intake.scoped(db, task, source)
 
     def failed_file(self):
         # Keep the issue on the run, not on an unrelated sibling's successful checkpoint.
         self.gaps.clear()
         # Make progress durable even if the process dies before the next successful read.
         with writing(self.db) as db:
-            _, grant = require_active(db, self.owner, self.key)
+            task, grant = self.scope(db)
             self.retries.defer(grant)
+            intake.persist(task, grant, self.window)
 
     def active(self, *, force=False):
         if self.stopping.is_set():
@@ -132,15 +142,18 @@ class Collector:
         # run() writes the in-memory counters again when closing the job. Preserve the
         # last counts if either the flush or the transaction commit is interrupted.
         before = self.stats.model_copy(deep=True)
+        window = self.window.model_copy() if self.window is not None else None
         try:
             with writing(self.db) as db:
                 self.checkpoint(db, key, sig, changes, final=final)
         except Exception:
             self.stats = before
+            if window is not None:
+                self.selection.window = window
             raise
 
     def checkpoint(self, db, key, sig, changes, *, final=True):
-        task, source = require_active(db, self.owner, self.key)
+        task, source = self.scope(db)
         # Insert the material, update the counters and save the cursor atomically.
         outcomes = changes(db, source)
         gaps = dict(source.checkpoint.get("gaps", {}))
@@ -156,6 +169,7 @@ class Collector:
         if final:
             self.stats.checked += 1
         task.stats = self.stats.model_dump()
+        intake.persist(task, source, self.window)
         db.flush()
 
     @staticmethod
@@ -240,7 +254,7 @@ class Collector:
                 def collect(db, grant, slots=page):
                     # Checkpoints count original parser slots, including hidden
                     # ones. Only the selected records may reach the library.
-                    records = select_records(slots)
+                    records = self.selection.questions(select_records(slots))
                     self.stats.filtered += len(slots) - len(records)
                     self.stats.missing += sum(1 for row in records if row.missing)
                     return [
@@ -260,7 +274,12 @@ class Collector:
             final = {"reviewed": sig, "basis": basis}
 
         def finish(db, grant):
-            if stream and messages.folders and grant.kind in ("orca_export", "grok_export"):
+            if (
+                not self.window
+                and stream
+                and messages.folders
+                and grant.kind in ("orca_export", "grok_export")
+            ):
                 projects.inventory_candidates(db, grant, messages.folders)
             return []
 
@@ -311,6 +330,9 @@ class Collector:
                 visits += 1
                 attempted = True
                 transcript = ai and item.suffix.lower() in AI_EXPORTS
+                if not transcript and reports and not self.selection.contains(stamp):
+                    self.commit_page(key, sig, lambda db, grant: ["filtered"])
+                    continue
                 data = read_bytes(
                     item, conversations.MAX_CACHE if transcript else MAX_BYTES if reports else 64 * 1024
                 )
@@ -413,14 +435,17 @@ class Collector:
                 next_new = max(next_new, pos + 1)
                 doc = docs[pos]
                 date = daily.day(doc.at)
-                if date > end or doc.at > now + 300_000:
+                if not self.selection.contains(doc.at):
+                    self.stats.filtered += 1
+                elif date > end or doc.at > now + 300_000:
                     future = True
-                elif date < since:
+                elif not self.window and date < since:
                     self.stats.filtered += 1
                 elif not daily.parts(doc.text, doc.at, now):
                     self.issue("daily_format")
                 else:
-                    page.append((doc, date, date < start or (date < end and date <= previous), pos))
+                    late = not self.window and (date < start or (date < end and date <= previous))
+                    page.append((doc, date, late, pos))
 
             def save(db, grant, items=page, last=final, has_future=future):
                 nonlocal retry
@@ -474,10 +499,10 @@ class Collector:
             offset = stop
 
     def reports(self, source, path):
-        now = self.clock()
+        now = self.window.as_of if self.window else self.clock()
         if source.kind == "grok_daily":
             batches = (
-                (key, sig, daily.deliveries(messages, self.issue))
+                (key, sig, daily.deliveries(messages, self.issue, as_of=now if self.window else None))
                 for key, sig, messages in conversations.chat_batches(
                     "grok", path, source.checkpoint, self.issue, self.active, require_message_time=True
                 )
@@ -492,11 +517,13 @@ class Collector:
                     self.retries.defer()
                 raise
         with self.db() as db:
-            _, grant = require_active(db, self.owner, self.key)
+            _, grant = self.scope(db)
             if daily_progress.pending(grant.checkpoint, daily.day(now)):
                 self.stats.missing = daily_progress.missing_count(grant.checkpoint, daily.day(now))
                 if "incomplete" not in self.stats.issues:
                     self.stats.issues.append("incomplete")
+            if self.window:
+                return
             expected = (
                 daily.day(now) if grant.collection_schedule is not None else daily.expected_day(now)
             )
@@ -506,14 +533,20 @@ class Collector:
     def collect(self):
         with writing(self.db) as db:
             task, source = require_active(db, self.owner, self.key)
+            self.selection = intake.Selection(task, source)
+            source = intake.scoped(db, task, source)
             # Old native daily cursors counted image metadata as a broken conversation
             # and skipped direct deliveries. Re-evaluate files once, keeping the grant window.
-            if source.kind == "grok_daily" and "native_daily_version" not in source.checkpoint:
+            if (
+                not self.window
+                and source.kind == "grok_daily"
+                and "native_daily_version" not in source.checkpoint
+            ):
                 source.checkpoint = {
                     **{
                         key: value
                         for key, value in source.checkpoint.items()
-                        if key.startswith("daily_")
+                        if key.startswith("daily_") or key == intake.AFTER
                     },
                     "native_daily_version": 2,
                 }
@@ -539,7 +572,7 @@ class Collector:
         else:
             self.chats(source, path)
         with self.db() as db:
-            _, grant = require_active(db, self.owner, self.key)
+            _, grant = self.scope(db)
             for codes in grant.checkpoint.get("gaps", {}).values():
                 for code in codes:
                     if code not in self.stats.issues:
@@ -577,12 +610,19 @@ class Collector:
             if grant.version != task.source_version or not grant.enabled:
                 status = error = "paused"
             elif self.retries and status != "paused":
+                grant = intake.scoped(db, task, grant)
                 self.retries.store(grant)
+                intake.persist(task, grant, self.window)
             task.state = status
             task.finished_at = self.clock()
             task.reason = error or (stats.issues[0] if stats.issues else "")
             task.stats = stats.model_dump()
-            if status == "done":
+            if task.intake_window is not None:
+                if status in ("done", "paused"):
+                    task.intake_cursor = None
+                if self.window is not None:
+                    task.intake_window = self.window.model_dump(mode="json")
+            elif status == "done":
                 grant.last_success = task.finished_at
             elif status == "interrupted":
                 restore_slot(task, grant)
@@ -601,7 +641,11 @@ class Scheduler:
             for task in db.scalars(select(SyncRun).where(SyncRun.state.in_(sources.ACTIVE))):
                 row = owned(db, Source, task.owner_id, task.source_id)
                 restore_slot(task, row)
-                if row.kind in daily.KINDS and row.collection_schedule is None:
+                if (
+                    task.intake_window is None
+                    and row.kind in daily.KINDS
+                    and row.collection_schedule is None
+                ):
                     row.last_attempt = None
                 task.state = task.reason = "interrupted"
                 task.finished_at = self.clock()
@@ -615,15 +659,17 @@ class Scheduler:
         self.thread.join()
         self.pool.shutdown(wait=True)
 
-    def queue(self, owner, key, version, *, automatic=False):
+    def queue(self, owner, key, version, *, automatic=False, window=None):
         with writing(self.db) as db:
-            result = self.prepare(db, owner, key, version, automatic=automatic)
+            result = self.prepare(db, owner, key, version, automatic=automatic, window=window)
             kind = owned(db, Source, owner, key).kind
         if result:
             self.dispatch(owner, result, kind)
         return result
 
-    def prepare(self, db, owner, key, version, *, automatic=False):
+    def prepare(
+        self, db, owner, key, version, *, automatic=False, window=None, as_of=None, first=False
+    ):
         """Reserve the job inside the transaction that granted access."""
         source = owned(db, Source, owner, key, version)
         if (
@@ -643,7 +689,12 @@ class Scheduler:
             raise AppError("already_syncing", "来源正在同步，请稍后查看。", 409)
         scheduled_for = None
         custom = source.collection_schedule is not None
-        now = self.clock() if custom or source.kind in daily.KINDS else now_ms()
+        if window is not None and automatic:
+            raise AppError("invalid_schedule", "按日期收录须由本人单次确认。", 422)
+        if window is not None:
+            now = self.clock() if as_of is None else as_of
+        else:
+            now = self.clock() if custom or source.kind in daily.KINDS else now_ms()
         if automatic:
             if custom:
                 try:
@@ -670,8 +721,14 @@ class Scheduler:
             >= 32
         ):
             raise AppError("busy", "当前同步较多，请稍后再试。", 503)
-        source.last_attempt = now
+        receipt = cursor = None
+        if window is not None:
+            receipt, cursor = intake.reserve(db, source, window, now, first=first)
+        else:
+            source.last_attempt = now
         task = SyncRun(
+            intake_window=receipt.model_dump(mode="json") if receipt else None,
+            intake_cursor=cursor,
             owner_id=owner,
             source_id=key,
             source_version=source.version,

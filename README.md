@@ -1,125 +1,86 @@
-<h1 align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/showcase/wordmark-dark.png">
-    <img src="docs/showcase/wordmark.png" width="272" alt="拾知 · Shizhi">
-  </picture>
-</h1>
+![拾知 Shizhi · 把不同 Agent 的问答收进本机知识库](docs/overview/cover-zh.png)
 
 <p align="center">
-  <strong>读到一个结论，随时能翻回那句原话。</strong><br>
-  给产品经理的本机阅读工作台。逐条读资讯，摘录原句，跟进项目。
+  <strong>简体中文</strong>　·　<a href="README.en.md">English</a>　·　<a href="#快速开始">快速开始</a>　·　<a href="docs/guide.md">使用指南</a>　·　<a href="https://github.com/zhiqin177/shizhi/archive/refs/heads/main.zip">下载源码</a>
 </p>
+
+**上次那个好办法，我是在哪个 AI 里问的？**
+
+拾知把 Mac 上多个 AI 应用和命令行 Agent 里有用的问答收在一起。勾选应用、选好日期，之后只要记得几个关键词，就能查到当时的问题、回答和出处。收录和本机查找都无需模型密钥。
+
+## 一次搜索，找回三次讨论
+
+比如，做「语音笔记」时，你在 **Codex** 里讨论过摘记如何定位，在 **Claude Code** 里问过断网重传，又用 **Gemini CLI** 研究过转写延迟。过了一周，打开拾知，在右侧伴读栏选「本机检索」，输入 `语音笔记` 并发送。
+
+[![拾知当前源码和虚构样例。中间按来源列出三条研究问答，右侧按同一关键词查到三段原文](docs/overview/agent-search.png)](docs/overview/agent-search.png)
+
+点结果下的 **核对原文**，拾知会打开收录的对话，标出那句话。想留作判断依据，可以连同上下文一起读，再把原句和自己的想法存进摘记。
+
+<details>
+<summary><strong>展开看 Codex 这条回答和高亮原句</strong></summary>
+
+<p align="center"><img src="docs/overview/passage.png" width="670" alt="Codex 原文中的高亮句子和出处"></p>
+
+这次用三个应用格式的虚构记录演示，界面取自当前源码。应用列表来自模拟环境，收录、查找和引文定位走实际程序。示例中的项目和问答均为虚构。
+
+</details>
+
+## 哪些资料能收进来
+
+| 电脑上的来源 | 可以收录的内容 |
+| --- | --- |
+| Codex、Claude Code、Gemini CLI | 本机保存的研究问答。Claude Code 只取主会话，跳过子任务和工具输出。 |
+| DeepSeek Harness、WorkBuddy、千问工作台、Orca | 对应应用的本地问答记录。Orca 需要已有本机索引。 |
+| Grok Bot | 本机日报，按资讯逐条阅读，可回查整份日报。普通聊天不收录。 |
+| 其他应用与网页对话 | 选择自己导出的、格式受支持的文件，也可以单独添加报告。 |
+
+拾知还需要找到格式受支持的本机记录才能收录。Codex 和 Gemini CLI 的读取范围不包含对应网站的全部聊天。[查看各应用的读取范围](docs/guide.md#应用支持范围)
+
+## 先选应用，再选时间
 
 <p align="center">
-  <a href="#快速开始"><img src="docs/showcase/mac.png" width="90" alt="macOS · 本机运行"></a>
-  <a href="CHANGELOG.md"><img src="docs/showcase/source-version.svg" width="92" alt="RC12 源码"></a>
-  <a href="LICENSE"><img src="docs/showcase/mit.png" width="84" alt="MIT 许可证"></a>
+  <img src="docs/overview/apps.png" width="40%" alt="勾选 Codex、Claude Code、Gemini CLI，千问工作台保持未勾选">
+  &nbsp;&nbsp;
+  <img src="docs/overview/dates.png" width="49%" alt="单独选择近 7 天、近 30 天、全部或自定义日期">
 </p>
 
-<p align="center">
-  <a href="#快速开始"><strong>本机试读</strong></a> ·
-  <a href="#手机阅读">手机阅读</a> ·
-  <a href="docs/guide.md">指南</a> ·
-  <a href="https://github.com/zhiqin177/shizhi/archive/refs/heads/main.zip">下载源码</a><br>
-  <sub><strong>简体中文</strong> · <a href="README.en.md">English</a></sub>
-</p>
+1. **允许查找应用。** 初次打开个人库，先决定允许检查哪些位置。发现应用时只识别应用信息，读取历史需要再勾选。
+2. **选定收录范围。** 日期默认近 7 天，可改成近 30 天、全部或自定义。点「确认收录一次」后，只读取所选来源。图中为虚构示例。
+3. **需要时再同步。** 在「设置 → 资料来源」给各来源单独设置频率，或按日期补收。首次收录不会开启定时同步。
 
-<p align="center">
-  <a href="docs/showcase/read.webp">
-    <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="docs/showcase/today.png">
-      <img src="docs/showcase/read.webp" width="100%" alt="虚构评测演示。从今日阅读打开弦音转写延迟，核对安静环境下的 12 段录音，再回到整份日报第 2 条。">
-    </picture>
-  </a><br>
-  <sub>虚构示例 · 看大图　<a href="docs/showcase/today.png">① 资讯</a>　<a href="docs/showcase/story.png">② 原文</a>　<a href="docs/showcase/report.png">③ 日报</a></sub>
-</p>
-
-## 地铁里也能这么快吗？
-
-「弦音 2.0」的评测说，首字延迟中位数是 **220 毫秒**。同一份日报里，另一位用户说在地铁上漏掉了人名。写进产品方案时，你会怎么引用这两条消息？
-
-1. **先看原文。** 「今日阅读」把日报里的资讯逐条展开。点开评测，能看到测试用的是同一部手机、安静环境下的 12 段录音。嘈杂环境还没测。
-2. **再看出处。** 点「查看整份日报 · 第 2 条」。独立评测测的是速度，地铁里的个人反馈说的是漏字。两条材料回答了不同的问题。
-3. **留下自己的判断。** 在个人资料库里选中原句，写下「地铁场景还要补测」。以后从「我的摘记」回到这段原文，连当时的测试条件也能一起核对。
-
-按分类或关键词缩小范围后，用上一篇、下一篇连续读。只有摘要、缺少原文或研究问题暂时没有回答时，拾知会标明资料的状态。
+问答在「今日阅读 → 研究问答」和知识库中查找。「全部」留给每日资讯。项目跟进需要另外选择和核对。
 
 ## 快速开始
 
-用一台 Mac 试读，**无需模型密钥，也不用导入个人资料**。准备好 Git、[uv](https://docs.astral.sh/uv/getting-started/installation/) 和 [Node.js 26 或更新版本](https://nodejs.org/en/download)（含 npm）。首次安装需要联网，uv 可准备 Python 3.12。
+用 Mac 试读虚构资料。先准备 Git、[uv](https://docs.astral.sh/uv/getting-started/installation/) 和 [Node.js 26 或更新版本](https://nodejs.org/en/download)，首次安装需要联网。
 
 ```sh
-git clone --depth 1 --branch main https://github.com/zhiqin177/shizhi.git shizhi
+git clone --depth 1 --branch main https://github.com/zhiqin177/shizhi.git
 cd shizhi
 uv sync --directory backend --locked --python 3.12
 (cd frontend && npm ci --no-audit --no-fund && NEXT_TELEMETRY_DISABLED=1 npm run build)
 backend/.venv/bin/python scripts/demo_today.py
 ```
 
-打开「今日阅读」，找 **弦音 2.0 · 转写延迟**。点标题，向下读到「原文与出处」，就能走一遍上面的示例。保持终端运行，按回车重新打开，按 `Ctrl+C` 退出。体验库使用虚构资料，限制部分写入和外部调用，正常退出后清理。
+体验库打开后，点一条资讯查看正文和出处。体验库有独立的日报样例，部分写入受限，不会扫描你的应用。按 `Ctrl+C` 退出。下载 ZIP 的用户在解压后的项目根目录从 `uv sync` 开始。
 
-<details>
-<summary><strong>下载了 ZIP，或看到 Releases 里的旧版？</strong></summary>
-
-[下载 main 分支源码](https://github.com/zhiqin177/shizhi/archive/refs/heads/main.zip)并解压到空目录。在终端进入含有 `frontend`、`backend` 和 `scripts` 的目录，从 `uv sync` 那一行开始运行。当前首页展示 RC12 源码，[v2.0.0 发布包](https://github.com/zhiqin177/shizhi/releases/tag/v2.0.0)保留旧版界面。
-
-</details>
-
-## 项目有了新进展
-
-打开「在研项目」里的「语音笔记」。项目还在小范围试用，下一步是复核 12 段录音的说话人标签。列表同时显示截止日和最后更新日期，方便判断先跟哪一件事。
-
-![虚构项目。每个项目分别列出当前进度、下一步、截止日、待核对项和更新时间](docs/images/projects.png)
-
-在个人资料库里，点「项目详情」查看时间线和建议的依据。只想改截止日，就单独确认日期。阶段和下一步可以留到以后再核对。
-
-## 手机阅读
-
-电脑上打开「设置 → 手机与设备」，为每台设备选择可读内容。新配对的手机默认只看公开资讯的标题、摘录和可用出处。想带走哪条原文、哪份研究摘要或哪个项目的进度，再分别确认。
-
-<p align="center">
-  <a href="docs/showcase/phone.png"><img src="docs/showcase/phone.png" width="680" alt="手机只读预览。左侧展示一条经确认的原文，右侧展示项目历程入口、下一步、单独授权的截止日和更新时间。"></a><br>
-  <sub>手机端界面 · 虚构资料与模拟传输 · 真实设备需另行配置安全入口并配对</sub>
-</p>
-
-「未提供」只表示手机没有收到这个字段。电脑上可能已经有期限。可在电脑撤下某一条内容或撤销整台设备的访问。[查看授权范围与撤下说明](docs/guide.md#手机授权)
-
-## 从原文问到项目
-
-想知道评测里的数字对自己的产品有没有用？在「今日阅读」勾选公开资讯，先核对「智能整理」要处理的摘录。进入文章后，选中原句，让伴读查找依据。需要模型解读时，再确认要发出的原句、问题和服务。
-
-在「在研项目」里选「发现本机项目」，可授权检查一个项目文件夹或包含多个项目的工作区。拾知在本机检查源码文件的名称、类型和大小，发现候选后由你确认跟进。项目无需 PRD。要把问题交给协作者，可从 Skill 预览生成交接草稿，指定已授权的本机收件端，回报逐条核对。
-
-## 使用自己的资料
-
-**已有资料要先[备份并核对升级步骤](docs/guide.md#升级与回退)。** 启动时可能升级数据库。完成上面的安装后，退出体验库，在项目根目录运行以下命令。
+**想收录自己的 Agent 记录？** 退出体验库后，在同一个目录运行下方命令。已有资料的用户请先[备份与核对版本](docs/local-package.md)。
 
 ```sh
 backend/.venv/bin/python scripts/launch.py --auto-port
 ```
 
-首次打开空的个人资料库，「今日阅读」会询问是否查找本机 AI 应用。你可以[选应用、手动导入或暂时跳过](docs/guide.md#第一次打开个人资料库)。首次收录只执行一次。想定期更新，打开「设置 → 资料来源」，为需要的来源单独调整收件计划。
+在空库点「允许扫描」，或从「设置 → 资料来源 → 添加来源 → 从应用识别」开始。[跟着界面收录第一批资料](docs/guide.md#第一次打开个人资料库)
 
-- **收资料。** 在「设置 → 资料来源」选定文件或专用文件夹。资料默认保存在 `data/`，本机配置在 `backend/.env`。请保护好系统账户、配置和备份。
-- **查资料。** 研究问答优先展示原回答摘录，缺答会标明。可按出处回查原文，从收藏或阅读历史接着读。本机阅读、搜索和 Skill 模板无需模型密钥。
-- **开口提问。** 在伴读栏录一段最多 20 秒的语音，先检查转写，再决定是否提问。电脑端支持本机语音，也可选用千问转写和分段朗读。[设置语音与费用](docs/guide.md#电脑语音)
-- **核对权限。** 读取资料、发送内容、按量调用分别确认。收藏或摘记不会自动把原文交给模型。[权限和数据范围](docs/guide.md#权限页能改什么)
+## 收录之后
 
-<details>
-<summary><strong>开发与验证</strong></summary>
+| 接下来想做什么 | 从这里开始 |
+| --- | --- |
+| 找回回答，核对摘记 | [知识库与原文](docs/guide.md#连续阅读与查证) · 按关键词筛选，查看出处和版本变化 |
+| 跟进一个开发项目 | [在研项目](docs/guide.md#项目核对) · 核对真实目录，分别确认进度、下一步和期限 |
+| 用文件、Skill 或语音继续问 | [模型与服务](docs/guide.md#模型与服务) · 本机查找可独立使用，按需接入 API、选择模型和转写方式 |
+| 通勤时用手机读 | [手机与设备](docs/guide.md#手机授权) · 先配对，再按设备核准可读内容，支持单条撤下 |
 
-桌面端使用 Next.js 和 React，手机端由 Vite 单独构建。FastAPI 管理本机接口和授权，SQLite 保存资料。安装后可运行离线检查。
+**资料保存在本机。** 选用外部模型后，发送会把本次问题和界面列出的材料交给相应服务。测试连接、云端转写和朗读也可能产生费用。请先查看[权限与费用](docs/guide.md#权限页能改什么)。
 
-```sh
-(cd backend && .venv/bin/python -B -m pytest -q)
-(cd frontend && npm run typecheck && npm run lint)
-backend/.venv/bin/python -IB scripts/check_device_integration_api.py
-backend/.venv/bin/python -IB scripts/check_voice_settings_api.py
-node --test scripts/test_qwen_voice.mjs
-```
-
-检查使用临时库和虚构资料。真实模型、音频输入和跨网真机配对还需单独验证。[完整检查命令与范围](docs/guide.md#开发验证)
-
-</details>
-
-[使用指南](docs/guide.md) · [版本记录](CHANGELOG.md) · [第三方资源声明](THIRD_PARTY_NOTICES.md) · [MIT 许可证](LICENSE)
+[开发验证](docs/guide.md#开发验证) · [版本记录](CHANGELOG.md) · [第三方声明](THIRD_PARTY_NOTICES.md) · [MIT 许可证](LICENSE)

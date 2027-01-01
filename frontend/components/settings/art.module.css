@@ -1,0 +1,98 @@
+.icon {
+  display: inline-block;
+  flex: none;
+  width: var(--glyph, 20px);
+  height: var(--glyph, 20px);
+  background: center / contain no-repeat;
+  vertical-align: middle;
+  pointer-events: none;
+}
+:global([data-night="true"])
+  .icon:not([data-symbol$="-on"]):not([data-symbol$="-off"]) {
+  filter: brightness(0) invert(0.9);
+}
+.icon:is([data-symbol$="-on"], [data-symbol$="-off"]) {
+  width: 40px;
+  height: 24px;
+}
+.icon[data-symbol="ai-on"] {
+  background-image: url("./art/ai-on.svg");
+}
+.icon[data-symbol="alert"] {
+  background-image: url("./art/alert.svg");
+}
+.icon[data-symbol="archive"] {
+  background-image: url("./art/archive.svg");
+}
+.icon[data-symbol="book"] {
+  background-image: url("./art/book.svg");
+}
+.icon[data-symbol="brand"] {
+  background-image: url("../daily-reading/art/brand.svg");
+}
+.icon[data-symbol="down"] {
+  background-image: url("./art/down.svg");
+}
+.icon[data-symbol="folder"] {
+  background-image: url("../project-start/art/folder.svg");
+}
+.icon[data-symbol="history-on"] {
+  background-image: url("./art/history-on.svg");
+}
+.icon[data-symbol="laptop"] {
+  background-image: url("./art/laptop.svg");
+}
+.icon[data-symbol="layers"] {
+  background-image: url("./art/layers.svg");
+}
+.icon[data-symbol="link"] {
+  background-image: url("./art/link.svg");
+}
+.icon[data-symbol="lock"] {
+  background-image: url("./art/lock.svg");
+}
+.icon[data-symbol="minus"] {
+  background-image: url("./art/minus.svg");
+}
+.icon[data-symbol="phone"] {
+  background-image: url("./art/phone.svg");
+}
+.icon[data-symbol="plus"] {
+  background-image: url("./art/plus.svg");
+}
+.icon[data-symbol="projects-off"] {
+  background-image: url("./art/projects-off.svg");
+}
+.icon[data-symbol="reminders-on"] {
+  background-image: url("./art/reminders-on.svg");
+}
+.icon[data-symbol="research-on"] {
+  background-image: url("./art/research-on.svg");
+}
+.icon[data-symbol="right"] {
+  background-image: url("../project-start/art/next.svg");
+}
+.icon[data-symbol="search"] {
+  background-image: url("./art/search.svg");
+}
+.icon[data-symbol="shield"] {
+  background-image: url("../intake-art/scope.svg");
+}
+.icon[data-symbol="sliders"] {
+  background-image: url("./art/sliders.svg");
+}
+.icon[data-symbol="spark"] {
+  background-image: url("./art/spark.svg");
+}
+.icon[data-symbol="today"] {
+  background-image: url("./art/today.svg");
+}
+.icon[data-symbol="user"] {
+  background-image: url("./art/user.svg");
+}
+.icon[data-symbol="voice"] {
+  background-image: url("./art/voice.svg");
+}
+.icon[data-symbol="x"] {
+  background-image: url("./art/x.svg");
+}

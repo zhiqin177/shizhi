@@ -138,7 +138,7 @@ def exercise(folder):
             {"enabled": value, "confirm": True, "revision": previous["revision"]},
         )
 
-    off = packet = final = None
+    off = packet = final = saved_style = None
     for first in (True, False):
         accounts = FakeAccounts()
         app = create_app(
@@ -179,6 +179,7 @@ def exercise(folder):
                 )
             )
             call(voice, status=401)
+            call("settings/models/summary", status=401)
             call("session", "POST", {"invite_code": invite}, raw=True)
             config = call("settings")
             grant = call(voice)
@@ -195,7 +196,17 @@ def exercise(folder):
                 assert not scanner.called and not accounts.calls
                 qs = call("settings/voice/qwen")
                 assert not qs["enabled"] and not qs["has_key"] and not qs["metered"]
-                seen.append("restart-preserves-revocations")
+                assert saved_style == call("reading/space/settings")
+                restored = call("settings/models/summary")
+                assert (
+                    next(i for i in restored["items"] if i["task"] == "vision")[
+                        "selected"
+                    ]
+                    == "local"
+                )
+                seen.extend(
+                    ["restart-preserves-revocations", "restart-style-and-models"]
+                )
                 continue
 
             assert not grant["enabled"] and not config["has_key"]
@@ -207,6 +218,50 @@ def exercise(folder):
                 assert expected in result.headers["permissions-policy"]
                 assert "connect-src 'self'" in result.headers["content-security-policy"]
             seen.append("document-policy")
+            # Exercise the actual deployed routes. After saving the whole form,
+            # the previous form must be rejected without invoking any provider.
+            models = "settings/models"
+            overview = call(models + "/summary")
+            assert all(row["selected"] == "off" for row in overview["items"])
+            catalog = call(models)
+            assert config["revision"] == catalog["revision"]
+            batch = {
+                "confirm": True,
+                "revision": catalog["revision"],
+                "items": [
+                    {"task": row["task"], "choice": "local", "version": row["version"]}
+                    for row in catalog["items"]
+                ],
+            }
+            assert len(batch["items"]) == 4
+            saved_models = call(models, "PUT", batch)
+            assert all(i["selected"] == "local" for i in saved_models["items"])
+            call(models, "PUT", batch, 409)
+            assert call(models) == saved_models and call("settings") == config
+            assert not accounts.calls and not jobs and not cloud_turns and not vectors
+            style = "reading/space/settings"
+            original = call(style)
+            wanted = dict(
+                original["preferences"],
+                paper="night",
+                theme="dark",
+                font="kai",
+                font_size=23,
+                line_height=1.74,
+            )
+            saved_style = call(
+                style,
+                "PUT",
+                {
+                    "confirm": True,
+                    "version": original["version"],
+                    "preferences": wanted,
+                },
+            )
+            assert saved_style["preferences"] == wanted
+            assert saved_style["preview"]["background"] == "#363B42"
+            assert call(style) == saved_style
+            seen.extend(["model-summary-and-batch-conflict", "reader-style-roundtrip"])
             granted = setting(voice, grant, True)
             assert granted == call(voice) and granted["enabled"]
             form = {"confirm": True, "revision": granted["revision"]}

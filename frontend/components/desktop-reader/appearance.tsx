@@ -1,14 +1,15 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { z } from "zod";
+import { faces, papers, leading, darkPaper } from "@/lib/print-settings";
 import icon from "./glyphs.module.css";
 import css from "./reader.module.css";
 
 const schema = z
   .object({
     size: z.number().int().min(16).max(23),
-    font: z.enum(["serif", "sans"]),
-    line: z.union([z.literal(30), z.literal(34), z.literal(40)]),
-    paper: z.enum(["white", "warm", "dark"]),
+    font: z.enum(faces.map((face) => face.key)),
+    line: z.literal(leading.map((option) => option.key)),
+    paper: z.enum(papers.map((option) => option.key)),
   })
   .strict();
 export type Appearance = z.infer<typeof schema>;
@@ -95,12 +96,6 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-const papers = [
-  ["white", "素白", icon.panelSun],
-  ["warm", "暖纸", icon.panelSun1],
-  ["dark", "深色", icon.panelMoon],
-] as const;
-
 export function AppearanceDialog({
   value,
   change,
@@ -148,7 +143,12 @@ export function AppearanceDialog({
             <i className={icon.panelX} aria-hidden />
           </button>
         </header>
-        <AppearanceControls value={value} change={change} saved={saved} service={service} />
+        <AppearanceControls
+          value={value}
+          change={change}
+          saved={saved}
+          service={service}
+        />
         <footer>
           <button onClick={() => change(defaults)}>恢复默认</button>
           <button onClick={close}>完成</button>
@@ -169,87 +169,103 @@ export function AppearanceControls({
   saved: boolean;
   service?: ReactNode;
 }) {
- return (        <div className={css.options}>
-          <div className={css.sample} role="group" aria-label="正文预览">
-            翻过几页，停下来核对一句话。
-            <br />
-            再回到刚才读过的地方。
-          </div>
-          <Row label="字号">
-            <button
-              disabled={value.size <= 16}
-              aria-label="A − 缩小字号"
-              onClick={() => change({ size: value.size - 1 })}
-            >
-              A −
-            </button>
-            <button
-              disabled={value.size >= 23}
-              aria-label="A ＋ 放大字号"
-              onClick={() => change({ size: value.size + 1 })}
-            >
-              A ＋
-            </button>
-            <button onClick={() => change({ size: defaults.size })}>
-              标准
-            </button>
-          </Row>
-          <Row label="字体">
-            <button
-              aria-pressed={value.font === "serif"}
-              onClick={() => change({ font: "serif" })}
-            >
-              宋体
-            </button>
-            <button
-              aria-pressed={value.font === "sans"}
-              onClick={() => change({ font: "sans" })}
-            >
-              黑体
-            </button>
-          </Row>
-          <Row label="行距">
-            {([30, 34, 40] as const).map((line, i) => (
-              <button
-                key={line}
-                aria-pressed={line === value.line}
-                onClick={() => change({ line })}
-              >
-                {["紧凑", "标准", "舒展"][i]}
-              </button>
-            ))}
-          </Row>
-          <Row label="纸色">
-            {papers.map(([paper, name, glyph]) => (
-              <button
-                key={paper}
-                data-swatch={paper}
-                aria-pressed={value.paper === paper}
-                onClick={() => change({ paper })}
-              >
-                <i className={glyph} aria-hidden />
-                {name}
-              </button>
-            ))}
-          </Row>
-          <div className={css.hint}>
-            <span>
-              {saved
-                ? "调整字号和行距仅影响正文。"
-                : service
-                  ? "浏览器未能保存这次调整。"
-                  : "浏览器未能保存，仅对当前文章生效。"}
-            </span>
-            <output>
-              {value.size} px ·{" "}
-              {papers.find(([paper]) => value.paper === paper)?.[1]}
-            </output>
-          </div>
-          {service}
-        </div>
-);
+  return (
+    <div className={css.options}>
+      <div className={css.sample} role="group" aria-label="正文预览">
+        翻过几页，停下来核对一句话。
+        <br />
+        再回到刚才读过的地方。
+      </div>
+      <Row label="字号">
+        <button
+          disabled={value.size <= 16}
+          aria-label="A − 缩小字号"
+          onClick={() => change({ size: value.size - 1 })}
+        >
+          A −
+        </button>
+        <button
+          disabled={value.size >= 23}
+          aria-label="A ＋ 放大字号"
+          onClick={() => change({ size: value.size + 1 })}
+        >
+          A ＋
+        </button>
+        <button onClick={() => change({ size: defaults.size })}>标准</button>
+      </Row>
+      <Row label="字体">
+        {faces.map(({ key, label }) => (
+          <button
+            key={key}
+            aria-pressed={value.font === key}
+            onClick={() => change({ font: key })}
+          >
+            {label}
+          </button>
+        ))}
+      </Row>
+      <Row label="行距">
+        {leading.map(({ key, label }) => (
+          <button
+            key={key}
+            aria-pressed={value.line === key}
+            onClick={() => change({ line: key })}
+          >
+            {label.slice(0, -2)}
+          </button>
+        ))}
+      </Row>
+      <Row label="纸色">
+        {papers.map(({ key: paper, label: name }) => (
+          <button
+            key={paper}
+            data-swatch={paper}
+            aria-pressed={value.paper === paper}
+            onClick={() => change({ paper })}
+          >
+            <i
+              className={
+                darkPaper(paper)
+                  ? icon.panelMoon
+                  : paper === "white"
+                    ? icon.panelSun
+                    : icon.panelSun1
+              }
+              aria-hidden
+            />
+            {name}
+          </button>
+        ))}
+      </Row>
+      <div className={css.hint}>
+        <span>
+          {saved
+            ? "调整字号和行距仅影响正文。"
+            : service
+              ? "浏览器未能保存这次调整。"
+              : "浏览器未能保存，仅对当前文章生效。"}
+        </span>
+        <output>
+          {value.size} px ·{" "}
+          {papers.find(({ key }) => value.paper === key)?.label}
+        </output>
+      </div>
+      {service}
+    </div>
+  );
 }
-export function AppearanceSample(props: Parameters<typeof AppearanceControls>[0]) {
- return <section className={css.reader} data-preview="settings" {...paperAttributes(props.value)}>
- <div className={css.panel}><AppearanceControls {...props}/></div></section>;
+export function AppearanceSample(
+  props: Parameters<typeof AppearanceControls>[0],
+) {
+  return (
+    <section
+      className={css.reader}
+      data-preview="settings"
+      {...paperAttributes(props.value)}
+    >
+      <div className={css.panel}>
+        <AppearanceControls {...props} />
+      </div>
+    </section>
+  );
 }

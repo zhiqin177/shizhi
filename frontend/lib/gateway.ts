@@ -95,6 +95,7 @@ export async function gateway(
   if (
     (destination.demo || destination.development) &&
     (/^reading\/project-(index|purpose)(?:\/|$)/.test(name) ||
+      /^(?:settings\/api\/check$|reading\/companion\/input(?:\/|$)|(?:settings|reading)\/voice\/input$)/.test(name) ||
       /^(?:discovery\/locations|settings\/(?:voice(?:\/qwen)?|metered)|reading\/voice\/(?:check|transcribe|qwen\/[^/]+)|home\/organizer\/.*|reading\/companion\/model\/.*|settings\/skills\/(?:receivers(?:\/draft)?|[0-9a-f]{32}\/delivery-draft)|skill-tasks(?:\/.*)?|settings\/skills\/builtin\/(?:recall|preview))$/.test(name))
   ) {
     return errorResponse(403, "restricted_mode", "请在本机正式版中操作。");
@@ -157,6 +158,28 @@ export async function gateway(
     }
     if (body.length !== Number(size))
       return errorResponse(400, "invalid_length", "请求内容不完整。");
+    // Connecting ordinary sources predates the desktop-only project capability.
+    // Never let a nested opt-in bypass the project boundary on this shared route.
+    if (
+      (destination.demo || destination.development) &&
+      name === "discovery/connect"
+    ) {
+      try {
+        const data: unknown = JSON.parse(
+          new TextDecoder("utf-8", { fatal: true }).decode(body),
+        );
+        if (!data || typeof data !== "object" || Array.isArray(data))
+          return errorResponse(400, "invalid_input", "请重新选择来源。");
+        if ("recognize_projects" in data && data.recognize_projects !== false)
+          return errorResponse(
+            403,
+            "restricted_mode",
+            "请在本机正式版中识别项目。",
+          );
+      } catch {
+        return errorResponse(400, "invalid_input", "请重新选择来源。");
+      }
+    }
     headers["content-type"] = "application/json";
     headers["content-length"] = String(body.length);
     headers["x-shizhi-action"] = "1";

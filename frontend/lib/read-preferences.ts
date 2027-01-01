@@ -2,10 +2,18 @@ import { z } from "zod";
 import { id, text, revision } from "./reader-data";
 const hex = text.regex(/^#[\da-fA-F]{6}$/);
 export const prefs = z.object({
-  font: z.enum(["system", "serif", "sans", "mono"]),
+  font: z.enum([
+    "system",
+    "serif",
+    "sans",
+    "mono",
+    "kai",
+    "song_medium",
+    "sans_medium",
+  ]),
   font_size: z.number().int().min(12).max(36),
   line_height: z.number().min(1.2).max(2.6),
-  paper: z.enum(["white", "ivory", "sage", "gray", "custom"]),
+  paper: z.enum(["white", "ivory", "sage", "gray", "custom", "mist", "night"]),
   custom_color: hex,
   theme: z.enum(["light", "dark"]),
 });
@@ -22,11 +30,15 @@ export const typography = (s: z.infer<typeof settings>) => ({
   lineHeight: s.preferences.line_height,
   color: s.preview.foreground,
   background: s.preview.background,
+  fontWeight: s.preferences.font.endsWith("_medium") ? 600 : 400,
   fontFamily: {
     system: "inherit",
     serif: "var(--serif)",
     sans: "sans-serif",
     mono: "monospace",
+    kai: '"LXGW WenKai", "Kaiti SC", "STKaiti", "KaiTi", serif',
+    song_medium: "var(--serif)",
+    sans_medium: "sans-serif",
   }[s.preferences.font],
 });
 const permission = z.object({ key: text, label: text, scope: text });
@@ -62,6 +74,7 @@ export const choice = z.object({
 export const models = z.object({
   schema_version: z.literal("model.choices.v1"),
   advisory_only: z.literal(true),
+  revision: text.min(1).max(80).optional(),
   items: z.array(choice),
 });
 const key = text.regex(/^[a-z-]{1,40}$/);

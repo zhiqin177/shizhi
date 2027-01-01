@@ -1,0 +1,286 @@
+/* Dialog geometry, typography and footer are shared with the date picker. */
+.card {
+  overflow-wrap: anywhere;
+}
+.card .option,
+.card .all,
+.card .row,
+.check,
+.field,
+.count,
+.card .link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.card .option {
+  width: 100%;
+  text-align: left;
+  color: var(--ink);
+  padding: 10px 0;
+  min-height: 68px;
+  border-top: 1px solid var(--rule);
+  font-size: 15px;
+  font-weight: 500;
+  gap: 13px;
+}
+.card .option strong {
+  font-weight: 600;
+}
+.card .option > span:nth-child(2),
+.card .name {
+  min-width: 0;
+  flex: 1;
+}
+.card .option:enabled:hover,
+.card .row:has(input:enabled):hover {
+  background-color: var(--soft);
+}
+.card :is(.row, .option, .check, .all, .callout) small {
+  display: block;
+  color: var(--caption);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.6;
+}
+.card .option small,
+.card .callout small {
+  margin-top: 3px;
+}
+.card .iconWell {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: var(--leaf);
+  color: var(--muted);
+}
+.folder,
+.next,
+.arrow,
+.history,
+.layers {
+  flex: none;
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  background: currentColor;
+  mask: center / contain no-repeat;
+}
+.folder {
+  mask-image: url("./art/folder.svg");
+}
+.history {
+  mask-image: url("./art/history.svg");
+}
+.iconWell i {
+  width: 21px;
+  height: 21px;
+}
+.next {
+  width: 15px;
+  height: 15px;
+  mask-image: url("./art/next.svg");
+}
+.arrow {
+  width: 14px;
+  height: 14px;
+  mask-image: url("../daily-reading/settings/right.svg");
+}
+.layers {
+  mask-image: url("./art/layers.svg");
+}
+.card .link {
+  padding: 0 2px;
+  gap: 5px;
+  min-height: 40px;
+  font-size: 14px;
+}
+.card .link:enabled:hover,
+.count button:enabled:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.card .all {
+  min-height: 42px;
+  border-bottom: 1px solid var(--rule);
+  color: var(--pine);
+  font-weight: 550;
+}
+.card .all small,
+.card .row > small,
+.card .count button {
+  margin-left: auto;
+  white-space: nowrap;
+  flex: none;
+}
+.card .rows {
+  max-height: min(35dvh, 298px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding: 6px;
+  scrollbar-width: thin;
+  margin: 0 -10px;
+  padding: 1px 0;
+}
+.card .single,
+.card .group {
+  padding-inline: 10px;
+}
+.card .group {
+  border-radius: 12px;
+  background: var(--control);
+}
+.card .group + .group {
+  margin-top: 4px;
+}
+.card .row {
+  min-height: 58px;
+  padding-block: 9px;
+  border-bottom: 1px solid var(--rule);
+  font-weight: 550;
+  font-size: 15px;
+}
+.card .row:has(input:disabled) {
+  color: var(--muted);
+  cursor: default;
+}
+.card .group .row:last-child {
+  border-color: transparent;
+}
+.card .row .folder {
+  color: var(--muted);
+}
+.card .name em {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--pine);
+}
+.card .count {
+  color: var(--caption);
+  font-size: 13px;
+  min-height: 38px;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.card .count b {
+  color: var(--pine);
+}
+.card .count button {
+  padding: 6px 0;
+}
+.card .check {
+  border-top: 1px solid var(--rule);
+  padding: 12px 0;
+  margin-top: 4px;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+}
+.card .check label {
+  font-size: 15px;
+  font-weight: 550;
+  min-height: 36px;
+}
+.card .check small {
+  flex-basis: 100%;
+  margin-left: 30px;
+}
+.card .field {
+  min-height: 42px;
+  padding: 7px 0;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  font-size: 14px;
+  color: var(--muted);
+}
+.card .field > strong {
+  max-width: 100%;
+  font-weight: 600;
+  color: var(--ink);
+}
+.card .field input,
+.card .time {
+  min-width: 0;
+  min-height: 38px;
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  padding: 6px 10px;
+  color: var(--ink);
+  background: var(--surface);
+  font: inherit;
+  font-size: 15px;
+}
+.card .field input:not([type="time"]) {
+  flex: 1 1 150px;
+}
+.card .time {
+  font-variant-numeric: tabular-nums;
+}
+.card .callout,
+.card .notes,
+.card :global(.modal-body) p.callout {
+  margin: 10px 0;
+  padding: 12px 14px;
+  border-radius: 11px;
+  background: var(--leaf);
+  color: var(--deep);
+}
+.card .notes {
+  display: grid;
+  gap: 3px;
+  background: var(--control);
+  color: var(--muted);
+  font-size: 13px;
+}
+.card .notes[role="alert"] {
+  color: var(--warning);
+}
+@media (max-width: 410px) {
+  .card .link {
+    font-size: 13px;
+    gap: 1px;
+  }
+  .card .row {
+    font-size: 14px;
+    gap: 7px;
+  }
+  .card .row > small {
+    font-size: 12px;
+  }
+  .card .check small {
+    margin-left: 0;
+  }
+  .card .check label {
+    font-size: 14px;
+  }
+  .card .time {
+    font-size: 14px;
+  }
+}
+@media (max-width: 345px) {
+  .card .row .folder {
+    display: none;
+  }
+  .card .option {
+    gap: 8px;
+  }
+}
+.card label.projectName {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin-bottom: 10px;
+  color: var(--ink);
+  font-weight: 550;
+}
+.card label.projectName input {
+  border-color: transparent;
+  background: var(--control);
+  padding: 10px 12px;
+  font-weight: 400;
+}
+.card label.projectName input:focus-visible {
+  border-color: var(--pine);
+}

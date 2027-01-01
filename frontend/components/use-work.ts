@@ -35,6 +35,8 @@ export function needsCheck(e: ReadError | null) {
         "stale",
         "stale_version",
         "stale_preview",
+        "project_list_stale",
+        "project_source_unavailable",
         "review_closed",
         "pair_active",
         "pair_closed",
@@ -243,7 +245,11 @@ export function usePolling<T>(
   };
 }
 
+// Optional leave guard for a non-modal panel. Closing it must not discard a
+// draft in a different section of the same window.
+export const PanelLeaveContext = createContext<string | null>(null);
 export function useDirty(dirty: boolean) {
+  const panel = useContext(PanelLeaveContext);
   // Keep navigation and reload in sync with the visible save status,
   // including async saves that commit outside the original click.
   useLayoutEffect(() => {
@@ -256,11 +262,13 @@ export function useDirty(dirty: boolean) {
       event.preventDefault();
     }
     window.addEventListener("shizhi-leave", guard);
+    if (panel) window.addEventListener(panel, guard);
     window.addEventListener("beforeunload", warn);
     return () => {
       window.removeEventListener("shizhi-leave", guard);
+      if (panel) window.removeEventListener(panel, guard);
       window.removeEventListener("beforeunload", warn);
     };
-  }, [dirty]);
+  }, [dirty, panel]);
   return () => !dirty || window.confirm("放弃本次尚未保存的内容？");
 }

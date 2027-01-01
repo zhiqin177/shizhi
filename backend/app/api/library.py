@@ -17,6 +17,7 @@ from app.schemas import topic_recall as discovery_spec
 from app.schemas.collection import PreviewRequest, PreviewTimes
 from app.schemas.contracts import ErrorBody
 from app.schemas.discovery_locations import DiscoveryLocations
+from app.schemas.project_hints import ProjectAppRef, ProjectConnection, RecognizeProjects
 from app.schemas.project_topics import Reference, ReferenceQuery, TopicPage, TopicQuery
 from app.schemas.retrieval import Retrieve, Retrieved
 from app.services import (
@@ -24,6 +25,7 @@ from app.services import (
     discovery,
     library,
     library_ask,
+    project_hints,
     project_topics,
     projects,
     provenance,
@@ -84,8 +86,33 @@ def dismiss(data: contract.Decision, request: Request, owner: Owner) -> contract
 
 
 @router.post("/discovery/connect", status_code=201)
-def connect(data: contract.ConnectApps, request: Request, owner: Owner) -> contract.ConnectionResult:
-    return discovery.connect(request.app.state, owner, data)
+def connect(
+    data: contract.ConnectApps, request: Request, owner: Owner
+) -> ProjectConnection | contract.ConnectionResult:
+    state = request.app.state
+    if not data.recognize_projects:
+        return discovery.connect(state, owner, data)
+    if request.query_params:
+        raise AppError("invalid_input", "不接受查询参数。", 422)
+
+    def recheck(db):
+        return project_folder.recheck_owner(request, db, owner)
+
+    with state.db() as db:
+        recheck(db)
+        project_hints.desktop(db, state)
+    # App discovery itself is not a grant. Only the sources actually confirmed
+    # in this transaction can contribute to the automatic, one-time suggestion.
+    receipt = discovery.connect(state, owner, data)
+    selected = RecognizeProjects(
+        confirm=True,
+        scope="selected_projects_once",
+        sources=[ProjectAppRef(source_id=s.id, version=s.version) for s in receipt.sources],
+    )
+    suggestions = project_hints.recognize(
+        state, owner, selected, recheck, project_folder.selection_session(request, owner)
+    )
+    return ProjectConnection(sources=receipt.sources, version=receipt.version, projects=suggestions)
 
 
 @router.post("/collection/preview")
@@ -128,8 +155,10 @@ def edit_source(
 
 
 @router.post("/sources/{uid}/sync", status_code=202)
-def start_sync(uid: Key, data: contract.Decision, request: Request, owner: Owner) -> contract.RunView:
-    return request.app.state.scheduler.queue(owner, uid, data.version)
+def start_sync(
+    uid: Key, data: contract.SyncDecision, request: Request, owner: Owner
+) -> contract.RunView:
+    return request.app.state.scheduler.queue(owner, uid, data.version, window=data.window)
 
 
 @router.get("/sync-runs/{uid}")

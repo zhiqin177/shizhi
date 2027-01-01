@@ -89,7 +89,7 @@ export function MainNav({
             {night ? "日间模式" : "夜间模式"}
           </button>
         )}
-        <DeskLink href={route("skills")}>
+        <DeskLink href={route("sources")}>
           <i className="sz-art sz-gear" aria-hidden />
           设置
         </DeskLink>

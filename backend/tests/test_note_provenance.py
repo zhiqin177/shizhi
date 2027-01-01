@@ -56,7 +56,11 @@ def saved_note(t, run, *, label="旧稿核对", lens="research"):
 
 
 @pytest.fixture(params=["orca_export", "grok_export"])
-def collect(t, request):
+def collect(t, request, monkeypatch):
+    # The home cutoff is fixed by the scheduler fixture. A wall-clock import
+    # would eventually fall after it and make every provenance check vacuous.
+    stored_at = t.now - 1000
+    monkeypatch.setattr("time.time_ns", lambda: stored_at * 1_000_000)
     path = t.folder / "陶土.json"
     date = t.now - 3000
     source = None
@@ -88,6 +92,15 @@ def note_for(t, item, **options):
 def finding(t):
     (item,) = call(t, "home")["findings"]
     return item
+
+
+def test_future_import_stays_out_until_its_exact_recording_time(t, collect):
+    first, _ = collect(LABEL)
+    note_for(t, first)
+    t.now -= 1001
+    assert not call(t, "home")["findings"]
+    t.now += 1
+    assert finding(t)["note"]["headline"] == "旧稿核对"
 
 
 @pytest.mark.parametrize("case", ["anchor", "middle", "answer"])

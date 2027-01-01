@@ -1,3 +1,4 @@
+import { readSpeed } from "./readout-speed";
 import { z } from "zod";
 import { call, ReadError } from "./client";
 import { voiceMessage } from "./voice";
@@ -158,6 +159,7 @@ export async function playPcm(
   for (let i = 0; i < channel.length; i++)
     channel[i] = raw.getInt16(i * 2, true) / 32768;
   node.buffer = buffer;
+  if (node.playbackRate) node.playbackRate.value = readSpeed();
   node.connect(ctx.destination);
   let finish: () => void = () => {};
   const done = new Promise<void>((resolve) => {

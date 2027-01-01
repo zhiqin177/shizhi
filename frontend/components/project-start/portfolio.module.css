@@ -1,0 +1,251 @@
+.tools,
+.actions,
+.checks .root,
+.checks .root span,
+.checks .arrival,
+.updates,
+.bottom {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  overflow-wrap: anywhere;
+}
+.tools {
+  margin-left: auto;
+  flex: none;
+}
+.tools button,
+.actions button,
+.checks button,
+.updates button,
+.message button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0;
+  font: inherit;
+  font-weight: 500;
+  color: var(--pine);
+  cursor: pointer;
+}
+.tools button {
+  color: var(--muted);
+}
+.tools .primary,
+.actions .primary {
+  justify-content: center;
+  color: #fff;
+  background: #194d40;
+  border-radius: 9px;
+  padding: 9px 18px;
+  min-height: 44px;
+  font-weight: 600;
+}
+.tools .primary:hover,
+.actions .primary:hover {
+  background: #226453;
+}
+:is(.tools, .actions, .checks, .updates, .message)
+  button:not(.primary, .arrival):hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.welcome {
+  margin: 22px 0 17px;
+  padding: 24px;
+  background: var(--leaf);
+  border-radius: 15px;
+}
+.folder,
+.arrow {
+  display: inline-block;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  background: currentColor;
+  mask: url("./art/folder.svg") center / contain no-repeat;
+}
+.arrow {
+  width: 14px;
+  height: 14px;
+  mask-image: url("../daily-reading/settings/right.svg");
+}
+.welcome .folder {
+  display: block;
+  width: 28px;
+  height: 28px;
+  color: var(--muted);
+}
+.welcome h2 {
+  margin-top: 12px;
+  font-size: 21px;
+}
+.welcome p {
+  font-size: 15px;
+  line-height: 1.75;
+}
+.footnote {
+  font-size: 14px;
+}
+.actions {
+  gap: 8px 17px;
+  margin-top: 14px;
+}
+.checks {
+  margin: 20px 0 8px;
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.checks .root {
+  background: var(--control);
+  padding: 6px 15px;
+  min-height: 53px;
+  border-radius: 11px;
+  gap: 4px 12px;
+}
+.checks .root span:first-child {
+  color: var(--ink);
+  font-weight: 550;
+  gap: 8px;
+  flex-wrap: nowrap;
+  max-width: 100%;
+}
+.checks .root span:nth-child(2) {
+  margin-left: auto;
+  color: var(--pine);
+}
+.checks .root button {
+  color: var(--muted);
+}
+.checks .root .alert {
+  width: 100%;
+  color: var(--warning);
+  text-align: left;
+}
+.checks .arrival {
+  width: 100%;
+  min-height: 68px;
+  color: var(--deep);
+  padding: 14px 17px;
+  background: var(--leaf);
+  font-size: 15px;
+  border-radius: 11px;
+  text-align: left;
+}
+.checks .arrival span {
+  color: var(--ink);
+}
+.checks .arrival b {
+  margin-left: auto;
+  font-size: 14px;
+  font-weight: 550;
+}
+.checks .arrival:hover {
+  box-shadow: inset 0 0 0 1px var(--pine);
+}
+.checks .unseen {
+  justify-self: start;
+}
+.message,
+.updates {
+  color: var(--caption);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.message button {
+  margin-left: 8px;
+}
+.updates {
+  margin-top: 6px;
+  gap: 3px 12px;
+}
+.updates:empty {
+  display: none;
+}
+.updates button {
+  font-size: 14px;
+}
+.updates .change {
+  margin-left: auto;
+}
+.bottom {
+  padding: 16px 0 0;
+  justify-content: space-between;
+}
+@media (max-width: 560px) {
+  .tools {
+    gap: 7px;
+    font-size: 14px;
+  }
+  .tools .primary {
+    padding: 7px 11px;
+    min-height: 40px;
+  }
+  .welcome {
+    padding: 18px;
+  }
+  .welcome h2 {
+    font-size: 19px;
+  }
+  .actions button {
+    font-size: 14px;
+  }
+  .actions .primary {
+    padding-inline: 12px;
+  }
+  .checks .root {
+    gap: 0 8px;
+    padding: 7px 12px;
+  }
+  .checks .root span:first-child {
+    width: 100%;
+    min-height: 29px;
+  }
+  .checks .root span:nth-child(2) {
+    margin-left: 0;
+    margin-right: auto;
+  }
+}
+@media (max-width: 380px) {
+  .tools {
+    font-size: 13px;
+  }
+  .tools .primary {
+    padding-inline: 9px;
+  }
+}
+.checks .root small {
+  font-size: 12.5px;
+  color: var(--caption);
+  width: 100%;
+  margin: -4px 0 4px;
+}
+.list article {
+  padding: 18px 0;
+}
+.list article > dl {
+  background: none;
+  padding: 0;
+  margin: 10px 0;
+  font-size: 15px;
+}
+.list article > dl div {
+  grid-template-columns: 74px minmax(0, 1fr);
+  padding: 3px 0;
+  line-height: 1.75;
+}
+.list article > h2 {
+  font-size: 19px;
+  overflow-wrap: anywhere;
+}
+.list article > footer {
+  font-size: 13px;
+}
+.list > section > p {
+  font-weight: 550;
+  font-size: 14px;
+}

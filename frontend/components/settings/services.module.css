@@ -1,0 +1,362 @@
+.modal:global(.modal) {
+  min-width: 0;
+  max-height: calc(100dvh - 32px);
+  border-radius: 18px;
+  box-shadow: 0 16px 45px #14271f29;
+  background: var(--window);
+  color: var(--ink);
+  margin: auto;
+  padding: 0;
+}
+.models:global(.modal) {
+  width: min(620px, calc(100% - 26px));
+}
+.api:global(.modal) {
+  width: min(596px, calc(100% - 26px));
+}
+.modal::backdrop {
+  backdrop-filter: none;
+  background: #12221e3f;
+}
+.modal :global(.modal-bar) {
+  border: 0;
+  padding: 26px 28px 12px;
+  background: var(--window);
+}
+.modal :global(.modal-bar) h2 {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  font:
+    500 23px/34px "Noto Sans SC",
+    "PingFang SC",
+    sans-serif;
+  color: var(--ink);
+}
+.modal :global(.modal-bar) h2::before {
+  content: "";
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  background: var(--tile) center/22px 22px no-repeat url("./art/spark.svg");
+}
+.api :global(.modal-bar) h2::before {
+  background-image: url("./art/link.svg");
+}
+.modal :global(.modal-bar .icon-button) {
+  background: transparent url("./art/x.svg") center/19px 19px no-repeat;
+}
+.modal :global(.modal-bar .icon-button) svg {
+  visibility: hidden;
+}
+.modal :global(.modal-body) {
+  padding: 0 28px 20px;
+  background: var(--window);
+  font-size: 14px;
+  line-height: 1.55;
+  scrollbar-gutter: auto;
+  overflow-x: hidden;
+}
+.modal :global(.modal-body) > p:first-child {
+  font-size: 14px;
+  line-height: 21px;
+  color: var(--caption);
+  margin: 2px 0 18px;
+}
+.modal :global(.modal-body) label {
+  color: var(--ink);
+}
+.modal :global(.modal-body) small {
+  line-height: 1.55;
+  color: var(--caption);
+  font-size: 13px;
+}
+
+.modal :global(.modal-inside) {
+  max-height: calc(100dvh - 32px);
+}
+.modal .footer button {
+  font-weight: 500;
+}
+.brief,
+.tasks button[data-tone="soft"] > span {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.switcher,
+.tabs,
+.enable,
+.notice,
+.fieldBox,
+.reset {
+  display: flex;
+  align-items: center;
+}
+.switcher,
+.enable,
+.reset {
+  justify-content: space-between;
+  gap: 10px;
+}
+.switcher {
+  margin: 4px 0 9px;
+}
+.tabs {
+  padding: 3px;
+  gap: 2px;
+  border-radius: 9px;
+  background: var(--control);
+}
+.tabs button,
+.test,
+.remove {
+  font-size: 14px;
+  line-height: 20px;
+  padding: 5px 13px;
+  border-radius: 7px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.tabs button {
+  color: var(--ink);
+  min-width: 97px;
+}
+.tabs button[aria-pressed="true"] {
+  background: var(--pine);
+  color: var(--window);
+}
+.test {
+  padding: 4px 16px;
+  background: var(--tile);
+  color: var(--pine);
+}
+.test:hover {
+  background: var(--active);
+}
+.field {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 16px;
+  min-width: 0;
+}
+.field > label {
+  font-size: 15px;
+  line-height: 23px;
+  font-weight: 500;
+}
+.fieldBox {
+  min-height: 44px;
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  background: var(--window);
+  min-width: 0;
+  padding: 0 5px 0 14px;
+}
+.fieldBox:focus-within {
+  border-color: var(--pine);
+  box-shadow: 0 0 0 2px var(--tile);
+}
+.fieldBox > input {
+  margin: 0;
+  border: none;
+  height: 42px;
+  background: transparent;
+  padding: 0;
+  flex: 1;
+  min-width: 0;
+  width: 0;
+  font:
+    400 15px/22px "Noto Sans SC",
+    "PingFang SC",
+    sans-serif;
+  color: var(--ink);
+}
+.fieldBox > input:focus-visible {
+  outline: none;
+}
+.fieldBox > input[readonly] {
+  color: var(--body);
+}
+.fieldBox > button {
+  flex: none;
+  font-size: 13px;
+}
+.fieldBox > button[aria-expanded],
+.arrow {
+  padding: 10px;
+  line-height: 1;
+  --glyph: 18px;
+  background: transparent;
+}
+.enable {
+  min-height: 57px;
+  margin-bottom: 8px;
+}
+.enable strong {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 24px;
+}
+.enable small {
+  display: block;
+  margin-top: 3px;
+}
+.enable > button {
+  flex-shrink: 0;
+}
+.notice {
+  padding: 8px 12px;
+  gap: 8px;
+  border-radius: 9px;
+  background: var(--control);
+  min-height: 44px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--body);
+  --glyph: 16px;
+}
+.notice span {
+  flex: 1;
+}
+.notice[data-error="true"],
+.remove {
+  color: var(--warning, #99521a);
+}
+.remove {
+  padding-inline: 0;
+  font-size: 13px;
+}
+.remove:hover {
+  text-decoration: underline;
+}
+.modal .footer {
+  margin-top: 11px;
+  padding-top: 21px;
+  gap: 10px;
+}
+.modal .footer button {
+  min-height: 36px;
+}
+.modal .footer [data-danger="true"] {
+  color: white;
+  background: #963c29;
+  border-color: #963c29;
+}
+.tasks {
+  border-radius: 12px;
+}
+.tasks > div {
+  padding-inline: 16px;
+}
+.tasks > div + div::before {
+  inset-inline: 16px;
+}
+.tasks button[data-tone="soft"] {
+  width: 196px;
+  height: 36px;
+}
+.menu {
+  width: min(250px, calc(100vw - 42px));
+}
+.menu button > small {
+  font-size: 12px;
+  color: var(--pine);
+}
+.menu > div > button span {
+  overflow-wrap: anywhere;
+}
+.custom {
+  padding: 6px 10px;
+}
+.custom summary {
+  font-size: 13px;
+  color: var(--pine);
+  cursor: pointer;
+}
+.custom > div {
+  padding-top: 6px;
+}
+.reset {
+  padding: 16px 10px 4px 0;
+  font-size: 13px;
+  color: var(--caption);
+  min-height: 57px;
+}
+.reset button {
+  flex: none;
+}
+.rates {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.rates button {
+  padding: 5px 8px;
+  flex: auto;
+}
+.rates button[aria-pressed="true"] {
+  color: var(--deep);
+  background: var(--tile);
+  border-color: var(--pine);
+}
+@media (max-width: 575px) {
+  .modal :global(.modal-body) {
+    padding-inline: 15px;
+  }
+  .modal :global(.modal-bar) {
+    padding: 16px 15px 11px;
+  }
+  .tasks > div {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 7px;
+    padding: 11px 14px;
+  }
+  .tasks > div > div {
+    width: 100%;
+  }
+  .tasks button[data-tone="soft"] {
+    width: 100%;
+  }
+  .tabs button {
+    min-width: 0;
+    padding-inline: 8px;
+    font-size: 13px;
+  }
+  .test {
+    padding-inline: 8px;
+    font-size: 13px;
+  }
+  .fieldBox {
+    padding-left: 9px;
+  }
+  .fieldBox > input {
+    font-size: 14px;
+  }
+  .reset {
+    padding-right: 0;
+    gap: 3px;
+  }
+  .reset button {
+    padding-inline: 3px;
+  }
+  .modal .footer {
+    gap: 6px;
+    padding-top: 12px;
+  }
+  .modal .footer button {
+    padding-inline: 9px;
+  }
+  .modal .footer .remove {
+    padding-inline: 0;
+  }
+  .switcher {
+    gap: 4px;
+  }
+  .modal :global(.modal-bar) h2 {
+    font-size: 20px;
+  }
+}

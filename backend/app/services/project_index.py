@@ -12,8 +12,9 @@ from app.models.project_index import ProjectBinding, ProjectRoot, ProjectSightin
 from app.repositories.audit import log
 from app.repositories.owned import all_for, owned
 from app.schemas import project_index as spec
+from app.schemas.collection import Fixed
 from app.schemas.library import ProjectCreate
-from app.services import projects
+from app.services import collection, projects
 from app.services.project_bindings import Matches
 from app.services.research import normalized
 from app.tools.documents import private_text
@@ -28,6 +29,37 @@ ISSUES = {
     "project_overlap": "有项目也在其他已选目录下，已跳过重复项。",
     "scan_failed": "本次未能完成检查，保留上次结果。请稍后重试。",
 }
+
+
+def _next_check(root, now):
+    if root.automatic and root.daily_at is not None:
+        # After a late wake-up, finish just one check and skip every elapsed slot.
+        plan = Fixed(mode="fixed", days=list(range(1, 8)), times=[root.daily_at])
+        return collection.upcoming(plan, now, count=1)[0]
+    return now + INTERVAL
+
+
+def followed_ids(db, owner):
+    # Keep the reading portfolio's explicit following semantics, including finished projects.
+    return set(
+        db.scalars(
+            select(Project.id).where(
+                Project.owner_id == owner, Project.state.in_(("active", "completed"))
+            )
+        )
+    )
+
+
+def _source_changed(item, observation):
+    if item is None or not item.present:
+        return None
+    if item.source_count != observation.source_count or (
+        item.shape and observation.shape and item.shape != observation.shape
+    ):
+        return True
+    if item.latest_at is None or observation.latest_at is None:
+        return None
+    return item.latest_at != observation.latest_at
 
 
 def _safe_name(name):
@@ -107,6 +139,7 @@ def enroll(db, owner, location, result, automatic, now):
         raise AppError("invalid_path", "请重新选择项目目录。", 422)
     root = ProjectRoot(
         owner_id=owner,
+        created_at=now,
         location=location,
         identity=result.identity,
         name=name,
@@ -138,6 +171,7 @@ def record(db, root, result, now, *, initial=False):
         )
     )
     bound = {b.identity: b for b in all_for(db, ProjectBinding, owner)}
+    followed = followed_ids(db, owner) if bound else set()
     seen = set()
     overlap = False
     for found in result.entries:
@@ -150,9 +184,14 @@ def record(db, root, result, now, *, initial=False):
             continue
         seen.add(identity)
         item = current.get(identity)
+        binding = bound.get(identity)
+        changed = (
+            _source_changed(item, observation) if binding and binding.project_id in followed else None
+        )
         if not item:
-            item = ProjectSighting(owner_id=owner, root_id=root.id, identity=identity)
+            item = ProjectSighting(owner_id=owner, root_id=root.id, identity=identity, created_at=now)
             db.add(item)
+        item.source_changed = changed
         item.present = True
         item.name = _safe_name(found.name)
         item.location = found.location
@@ -161,16 +200,18 @@ def record(db, root, result, now, *, initial=False):
         item.source_count = observation.source_count
         item.latest_at = observation.latest_at
         item.shape = observation.shape
-        if identity in bound:
-            bound[identity].shape = observation.shape
+        if binding:
+            binding.shape = observation.shape
     if initial and overlap and not seen:
         raise AppError("project_duplicate", "该目录的项目已经在其他授权范围内。", 409)
     for identity, item in current.items():
         if identity not in seen:
             item.present = False
+            item.source_changed = None
     root.issue = "project_overlap" if overlap else None
     root.checked_at = now
-    root.next_check = now + INTERVAL
+    root.attempted_at = now
+    root.next_check = _next_check(root, now)
     if not initial:
         root.touch()
     db.flush()
@@ -180,18 +221,22 @@ def failure(db, root, code, now):
     root.issue = code if code in ISSUES else "scan_failed"
     if code == "project_root_changed":
         root.automatic = False
-    root.next_check = now + INTERVAL
+        root.daily_at = None
+    root.attempted_at = now
+    root.next_check = _next_check(root, now)
     root.touch()
     log(db, root.owner_id, "project_index", root.issue, root.id)
 
 
-def schedule(db, root, automatic, now):
+def schedule(db, root, automatic, now, *, daily_at=None):
     if automatic and root.issue == "project_root_changed":
         raise AppError("project_root_changed", ISSUES["project_root_changed"], 409)
     root.automatic = automatic
-    root.next_check = now + INTERVAL
+    root.daily_at = daily_at if automatic else None
+    root.next_check = _next_check(root, now)
     root.touch()
-    log(db, root.owner_id, "project_index", "resume" if automatic else "pause", root.id)
+    action = "daily" if root.daily_at else "resume" if automatic else "pause"
+    log(db, root.owner_id, "project_index", action, root.id)
 
 
 def revoke(db, root):
@@ -313,20 +358,32 @@ def choices(db, owner):
             **entry.model_dump(), parent_name=parent, batch_block=block(root, entry, item, parent)
         )
 
-    def rank(entry):
-        return (
-            entry.latest_at is None,
-            -((entry.latest_at or 0) // 1000),
-            normalized(entry.name),
-            normalized(entry.parent_name),
-            entry.id,
-        )
+    def grouped(root):
+        rows = [choice(root, entry) for entry in root.entries]
+        # Only group inside this grant. Same labels do not imply a shared folder.
+        newest = defaultdict(int)
+        for entry in rows:
+            key = normalized(entry.name)
+            newest[key] = max(newest[key], entry.latest_at or 0)
+
+        def rank(entry):
+            name = normalized(entry.name)
+            return (
+                -int(newest[name] // 1000),
+                name,
+                entry.latest_at is None,
+                -((entry.latest_at or 0) // 1000),
+                normalized(entry.parent_name),
+                entry.id,
+            )
+
+        return sorted(rows, key=rank)
 
     return spec.Choices(
         roots=[
             spec.ChoiceRoot(
                 **root.model_dump(exclude={"entries"}),
-                entries=sorted((choice(root, entry) for entry in root.entries), key=rank),
+                entries=grouped(root),
             )
             for root in index.roots
         ]
@@ -354,7 +411,7 @@ def batch_targets(db, owner, key, data):
     return root, [items[item_id] for item_id in data.entry_ids]
 
 
-def add_candidates(db, owner, key, data, observations):
+def add_candidates(db, owner, key, data, observations, *, follow=False):
     root, items = batch_targets(db, owner, key, data)
     if len(items) != len(observations):
         raise conflict()
@@ -364,10 +421,10 @@ def add_candidates(db, owner, key, data, observations):
         projects.create(
             db,
             owner,
-            ProjectCreate(confirm=True, name=item.name, follow=False),
+            ProjectCreate(confirm=True, name=item.name, follow=follow),
             observation=observation,
             indexed=True,
         )
-        log(db, owner, "project_index", "add", item.id)
+        log(db, owner, "project_index", "follow" if follow else "add", item.id)
     root.touch()
     db.flush()

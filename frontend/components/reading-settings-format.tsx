@@ -11,12 +11,14 @@ import {
   type Typography,
 } from "./desktop-reader/typography";
 import * as api from "@/lib/reader-data";
-import { Modal } from "./dialog";
+import { faces, leading, papers, sizes } from "@/lib/print-settings";
+import { Group, Select, Icon, Pending, Pop } from "./settings/controls";
+import ui from "./settings/settings.module.css";
+import fmt from "./settings/format.module.css";
 import { ActionNotice, Published } from "./read-ui";
 import { useAction, useDirty, useRead } from "./use-work";
 import { ReadState } from "./work";
 import {
-  AppearanceSample,
   loadAppearance,
   paperAttributes,
   saveAppearance,
@@ -83,7 +85,7 @@ function Trial({ value, close }: { value: Appearance; close: () => void }) {
   const { data, error, reload } = useRead("typography:trial", loadSample);
   const copy = data && sampleCopy(data);
   return (
-    <Modal title="试读一篇文章" variant={style.trial} onClose={close}>
+    <div className={fmt.trial}>
       {data === undefined ? (
         <ReadState error={error} reload={reload} />
       ) : data === null ? (
@@ -115,7 +117,7 @@ function Trial({ value, close }: { value: Appearance; close: () => void }) {
         </button>
         <span className="rd-help">试读不保存排版或阅读记录。</span>
       </div>
-    </Modal>
+    </div>
   );
 }
 
@@ -133,7 +135,7 @@ function Format({
   );
   const [changed, touch] = useState<Partial<Appearance>>({});
   const sample = { ...baseline, ...changed };
-  const [trial, show] = useState(false);
+  const [sampleIndex, cycle] = useState(0);
   const [saved, say] = useState("");
   const action = useAction();
   const dirty = Object.keys(changed).length > 0;
@@ -145,7 +147,7 @@ function Format({
       p.font_size > 23 ||
       p.font === "mono" ||
       p.font === "system" ||
-      !["white", "ivory"].includes(p.paper) ||
+      p.paper === "custom" ||
       Math.abs(p.font_size * p.line_height - forReader(p).line) > 0.15);
   function update(patch: Partial<Appearance>) {
     touch(updateChanges(baseline, changed, patch));
@@ -170,66 +172,132 @@ function Format({
       },
     );
   }
+  const disabled = action.disabled;
   return (
-    <>
-      <div className="reading-heading">
-        <h1>阅读排版</h1>
-        <button disabled={action.disabled} onClick={reset}>
-          恢复默认
-        </button>
-      </div>
-      <p className="rd-help">
-        调整字体、字号、行距和纸色。保存后会同时更新本机服务和当前浏览器的正文排版。
-      </p>
-      {limited && (
-        <p className="rd-help">
-          旧版的部分选项按最接近的桌面样式预览。保留未调整的旧设置，字号和行距联动。
-        </p>
-      )}
-      <div className="reading-format">
-        <fieldset
-          disabled={action.disabled}
-          className={style.sample}
-          aria-label="阅读排版选项"
+    <Group
+      id="appearance"
+      title="阅读排版"
+      tools={
+        <Pop tone="quiet" label="试读一篇文章" value="试读一篇文章" wide>
+          {(close) => <Trial value={sample} close={close} />}
+        </Pop>
+      }
+    >
+      <div className={fmt.body}>
+        <div className={fmt.controls} role="group" aria-label="正文排版">
+          <strong>正文</strong>
+          <Select
+            label="正文字体"
+            disabled={disabled}
+            current={sample.font}
+            choices={faces}
+            choose={(font) => update({ font })}
+            explanation="字体取自本机。文楷未安装时优先使用系统楷体。"
+          />
+          <div className={fmt.size}>
+            <button
+              aria-label="缩小字号"
+              disabled={disabled || sample.size <= 16}
+              onClick={() => update({ size: sample.size - 1 })}
+            >
+              <Icon name="minus" />
+            </button>
+            <Select
+              label="字号"
+              tone="small"
+              current={sample.size}
+              choices={sizes}
+              disabled={disabled}
+              choose={(size) => update({ size })}
+            />
+            <button
+              aria-label="放大字号"
+              disabled={disabled || sample.size >= 23}
+              onClick={() => update({ size: sample.size + 1 })}
+            >
+              <Icon name="plus" />
+            </button>
+          </div>
+          <Select
+            label="行距"
+            disabled={disabled}
+            current={sample.line}
+            choices={leading}
+            choose={(line) => update({ line })}
+          />
+          <Select
+            label="纸色"
+            disabled={disabled}
+            current={sample.paper}
+            choices={papers.map((p) => ({ ...p, swatch: p.key }))}
+            choose={(paper) => update({ paper })}
+          />
+          <button className={ui.link} disabled={disabled} onClick={reset}>
+            恢复默认
+          </button>
+        </div>
+        <div
+          className={fmt.sample + " " + reader.reader}
+          {...paperAttributes(sample)}
+          aria-label="排版试读"
         >
-          <AppearanceSample value={sample} saved change={update} />
-        </fieldset>
-        <div className="reading-actions">
+          <p>{paragraphs[sampleIndex]}</p>
+        </div>
+        <div className={fmt.bottom}>
           <button
-            type="button"
-            className="reading-primary"
-            disabled={action.disabled}
+            className={ui.link}
+            onClick={() => cycle((sampleIndex + 1) % paragraphs.length)}
+          >
+            换一段
+          </button>
+          <span role="status">
+            {dirty ? "修改尚未保存" : saved || "调整只影响这里的试读。"}
+          </span>
+          <button
+            className={ui.btn}
+            disabled={!dirty || action.busy}
+            onClick={() => {
+              touch({});
+              say("");
+            }}
+          >
+            取消调整
+          </button>
+          <button
+            className={ui.primary}
             onClick={save}
+            disabled={!dirty || disabled}
           >
             {action.busy ? "正在保存…" : "保存排版"}
           </button>
-          <button
-            type="button"
-            aria-haspopup="dialog"
-            onClick={() => show(true)}
-          >
-            试读一篇文章
-          </button>
         </div>
+        {limited && (
+          <p className={ui.note}>
+            部分原设置按最接近的样式试读。保存时只修改调整过的项目。
+          </p>
+        )}
         <ActionNotice
           error={action.error}
           retry={() => {
             if (canLeave()) reload();
           }}
         />
-        <p role="status" className="rd-help">
-          {dirty ? "修改尚未保存" : saved}
-        </p>
       </div>
-      {trial && <Trial value={sample} close={() => show(false)} />}
-    </>
+    </Group>
   );
 }
+const paragraphs = [
+  "合上电脑时，拾知会记住你读到的那一段。\n第二天再打开文章，原句和旁边的摘记还在一起。",
+  "读到值得留下的一句话，就把它摘下来。\n写下当时的想法，以后还能从这句话回到原文。",
+  "同一件事，不同资料可能有不同说法。\n并排读一读两边的原文，再判断哪些细节值得相信。",
+];
 export function FormatPanel() {
   const state = useRead("shared-typography", readTypography);
   return state.data ? (
     <Format record={state.data} install={state.install} reload={state.reload} />
   ) : (
-    <ReadState error={state.error} reload={state.reload} />
+    <Group id="appearance" title="阅读排版">
+      <Pending error={state.error} retry={state.reload} />
+    </Group>
   );
 }

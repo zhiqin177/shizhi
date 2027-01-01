@@ -1,125 +1,86 @@
-<h1 align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/showcase/wordmark-dark.png">
-    <img src="docs/showcase/wordmark.png" width="272" alt="Shizhi · 拾知">
-  </picture>
-</h1>
+![Shizhi · One local library for your AI answers](docs/overview/cover-en.png)
 
 <p align="center">
-  <strong>Find the sentence behind a claim, even weeks later.</strong><br>
-  A Mac workspace for product managers. Read stories, save quotes and follow projects locally.
+  <a href="README.md">简体中文</a>　·　<strong>English</strong>　·　<a href="#quick-start">Quick start</a>　·　<a href="docs/guide.md">Guide in Chinese</a>　·　<a href="https://github.com/zhiqin177/shizhi/archive/refs/heads/main.zip">Download source</a>
 </p>
+
+**Which AI did I ask about that last week?**
+
+Shizhi collects research questions and answers from the AI apps and command-line agents you choose on your Mac. Pick a date range, then search across those conversations for the original wording and its source. Local collection and search work without a model key.
+
+## One search across three agents
+
+Imagine building a voice notes app. You asked **Codex** where old highlights should point after an edit, **Claude Code** how to avoid duplicate uploads, and **Gemini CLI** how to measure transcription speed. A week later, choose local search (本机检索) in the side panel and send `语音笔记` (“voice notes”).
+
+[![Three imported Q&A threads in the center and matching passages in the local search panel](docs/overview/agent-search.png)](docs/overview/agent-search.png)
+
+Click **核对原文** below a result. Shizhi opens the saved exchange and highlights the passage. Read the surrounding text or save a quote alongside your own note.
+
+<details>
+<summary><strong>See the highlighted passage from Codex</strong></summary>
+
+<p align="center"><img src="docs/overview/passage.png" width="670" alt="The highlighted answer and its source in the reader"></p>
+
+Screenshots show the current Chinese interface. The app inventory and conversation histories are fictional. The actual importer, search service and citation lookup produced the results shown here.
+
+</details>
+
+## What Shizhi can collect
+
+| Source on your Mac | Available material |
+| --- | --- |
+| Codex, Claude Code, Gemini CLI | Research Q&A saved locally. The Claude Code reader uses the main session and skips subagents and tool output. |
+| DeepSeek Harness, WorkBuddy, Qwen Workbench, Orca | Supported local conversations. Orca requires a local index. |
+| Grok Bot | Individual stories from local daily reports, with links back to the report when available. Ordinary chats are excluded. |
+| Other apps and browser chats | Select a supported export or import a report yourself. |
+
+An installed app needs a readable history in a supported format. The Codex and Gemini CLI readers are limited to those tools’ local records. They do not retrieve entire web chat accounts. [Source details in Chinese](docs/guide.md#应用支持范围)
+
+## Choose apps, then dates
 
 <p align="center">
-  <a href="#quick-start"><img src="docs/showcase/mac.png" width="90" alt="Local on macOS"></a>
-  <a href="CHANGELOG.md"><img src="docs/showcase/source-version.svg" width="92" alt="RC12 source"></a>
-  <a href="LICENSE"><img src="docs/showcase/mit.png" width="84" alt="MIT license"></a>
+  <img src="docs/overview/apps.png" width="40%" alt="Codex, Claude Code and Gemini CLI checked. Qwen Workbench left unchecked.">
+  &nbsp;&nbsp;
+  <img src="docs/overview/dates.png" width="49%" alt="Separate date step with 7 days, 30 days, all available history and custom dates">
 </p>
 
-<p align="center">
-  <a href="#quick-start"><strong>Try on Mac</strong></a> ·
-  <a href="#read-on-a-phone">Phone</a> ·
-  <a href="docs/guide.md">Guide</a> ·
-  <a href="https://github.com/zhiqin177/shizhi/archive/refs/heads/main.zip">ZIP</a><br>
-  <sub><a href="README.md">简体中文</a> · <strong>English</strong></sub>
-</p>
+1. **Discover apps.** Choose where Shizhi can look for installed tools. Discovery reads app information. Select a source before Shizhi can read its history.
+2. **Import once.** The date step defaults to the last seven days. Choose 30 days, all available records or a custom range, then click 确认收录一次.
+3. **Set a schedule if you want one.** Each source has its own frequency under Settings → Sources. A one-time import leaves scheduling off for new sources.
 
-<p align="center">
-  <a href="docs/showcase/read.webp">
-    <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="docs/showcase/today.png">
-      <img src="docs/showcase/read.webp" width="100%" alt="Open a fictional review, check twelve recordings made in a quiet room and return to item two in the full bulletin.">
-    </picture>
-  </a><br>
-  <sub>Demo stills　<a href="docs/showcase/today.png">① Today</a>　<a href="docs/showcase/story.png">② Article</a>　<a href="docs/showcase/report.png">③ Full bulletin</a></sub>
-</p>
-
-## Would 220 ms hold up on the subway?
-
-A fictional review of a transcription app reports a median delay of **220 ms** before the first character appears. In the same bulletin, a commuter says the app missed a name on the subway. What can you safely put in a product brief?
-
-1. **Read the article.** Today separates the bulletin into individual stories. The review used twelve recordings on the same phone in a quiet room. The reviewers never tested a noisy environment.
-2. **Open the full bulletin.** Follow the link to item two. The review measured speed. The commuter reported a missed word. Each tells you something different.
-3. **Keep a quote.** In your own library, select the sentence and add a note to test subway conditions. Open the quote from Notes to check the original wording later.
-
-Search or choose a category and move between stories within that selection. Shizhi labels excerpts, missing originals and research questions that still need an answer.
+Find questions in Today → Research Q&A (研究问答) or in the library. The main news tab is reserved for daily stories. Project tracking requires a separate selection.
 
 ## Quick start
 
-Try the Chinese interface on a Mac with **no model key or personal files**. Install Git, [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Node.js 26 or later](https://nodejs.org/en/download) with npm. Initial setup needs internet access. uv can provide Python 3.12.
+On macOS, install Git, [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Node.js 26 or later](https://nodejs.org/en/download). The first installation needs a network connection.
 
 ```sh
-git clone --depth 1 --branch main https://github.com/zhiqin177/shizhi.git shizhi
+git clone --depth 1 --branch main https://github.com/zhiqin177/shizhi.git
 cd shizhi
 uv sync --directory backend --locked --python 3.12
 (cd frontend && npm ci --no-audit --no-fund && NEXT_TELEMETRY_DISABLED=1 npm run build)
 backend/.venv/bin/python scripts/demo_today.py
 ```
 
-In 今日阅读 (Today), open **弦音 2.0 · 转写延迟**. Scroll down to 原文与出处 for the full bulletin. Leave the terminal running. Press Enter to reopen the page and `Ctrl+C` to quit. The demo limits writes and external calls. A normal exit removes the temporary library.
+The temporary demo contains a separate set of fictional news stories. Open a story to check its source. Writes are restricted and app discovery is disabled. Press `Ctrl+C` to quit. If you downloaded the ZIP, start at `uv sync` in the extracted project directory.
 
-<details>
-<summary><strong>Using a ZIP file or an older release?</strong></summary>
-
-Extract the [main branch ZIP](https://github.com/zhiqin177/shizhi/archive/refs/heads/main.zip) into an empty directory. Open a terminal in the folder containing `frontend`, `backend` and `scripts`, then begin at the `uv sync` line. This page shows the RC12 source. The [v2.0.0 release](https://github.com/zhiqin177/shizhi/releases/tag/v2.0.0) retains the earlier interface.
-
-</details>
-
-## Follow a project
-
-Open 语音笔记 (Voice Notes) in 在研项目 (Projects). A small pilot is under way. Someone needs to review speaker labels on twelve recordings. The list shows both the deadline and the last update.
-
-![Three sample projects with their current stage, next step, deadline, pending reviews and update time](docs/images/projects.png)
-
-In your own library, open the project timeline and check the evidence behind each suggestion. You can accept a new deadline and leave the stage and next step unchanged.
-
-## Read on a phone
-
-In 设置 → 手机与设备 (Settings → Phones and devices), choose what each phone can read. A newly paired phone starts with public headlines, excerpts and available source details. Approve full articles, research summaries and project progress separately.
-
-<p align="center">
-  <a href="docs/showcase/phone.png"><img src="docs/showcase/phone.png" width="680" alt="The read-only phone interface shows an approved article, project history, next steps, a separately approved deadline and update times."></a><br>
-  <sub>Fictional data over a simulated connection. A physical device needs a secure reader endpoint and pairing.</sub>
-</p>
-
-未提供 (not provided) means the phone did not receive that field. A deadline may still exist on the Mac. You can withdraw an item or revoke a device. [Access and withdrawal guide in Chinese](docs/guide.md#手机授权)
-
-## From a quote to a project
-
-Select public items in Today and review the excerpts before requesting a digest. In the reader, select a passage to check the evidence locally. You can then review the exact question, quotations and service before requesting a model explanation.
-
-Use project discovery to grant access to a project folder or a workspace. Shizhi checks source file names, types and sizes locally. Choose which candidates to follow. A PRD is optional. To hand off a Skill, review a draft, choose an authorized local receiver and review each returned item.
-
-## Use your own library
-
-**[Back up existing data and check the upgrade steps](docs/guide.md#升级与回退) first.** Startup may migrate the database. After setup, quit the demo and run this command from the project root.
+**Ready to bring in your own conversations?** Quit the demo and run the command below from the same directory. If you already use Shizhi, [back up before upgrading](docs/local-package.md). Keep the old program, complete data directory and matching private configuration together, outside the repository.
 
 ```sh
 backend/.venv/bin/python scripts/launch.py --auto-port
 ```
 
-When you first open an empty personal library, Today asks whether to look for AI apps on your Mac. Choose apps, import a file, or skip setup. The first import runs once. To keep a source up to date, set its own schedule in Settings → Sources. [First steps in Chinese](docs/guide.md#第一次打开个人资料库)
+Choose 允许扫描 on first launch, or open 设置 → 资料来源 → 添加来源 → 从应用识别 to add an app later. [First import walkthrough in Chinese](docs/guide.md#第一次打开个人资料库)
 
-- **Collect.** Choose a file or dedicated folder in Settings → Sources. Protect your system account, backups, local data in `data/` and configuration in `backend/.env`.
-- **Read.** Find reports and research questions with excerpts from the original answers. Missing answers are labeled. Continue from saved items or history. Local reading, search and Skill templates work without a model key.
-- **Ask by voice.** Record up to 20 seconds, review the transcript and decide whether to ask. The desktop supports local speech and optional Qwen transcription and read-aloud. [Voice setup in Chinese](docs/guide.md#电脑语音)
-- **Review access.** Approve reading, sending and metered usage separately. Saving a quote or note does not send it to a model. [Settings explained in Chinese](docs/guide.md#权限页能改什么)
+## After import
 
-<details>
-<summary><strong>Development and verification</strong></summary>
+| What you want to do | Where to go |
+| --- | --- |
+| Find the original answer | [Library](docs/guide.md#连续阅读与查证) · Filter by keyword and check quotes against their sources. |
+| Follow a development project | [Projects](docs/guide.md#项目核对) · Verify the project folder and review progress, next steps and dates separately. |
+| Ask about a file or use a Skill | [Models and services](docs/guide.md#模型与服务) · Choose local search or configure a provider and voice input. |
+| Read on another device | [Phone access](docs/guide.md#手机授权) · Pair a device, approve specific content and withdraw individual items. |
 
-The desktop uses Next.js and React. Vite builds the separate phone reader. FastAPI manages local requests and permissions. SQLite stores your library. Run these offline checks after setup.
+**Your library stays on your Mac.** If you select a remote model, sending a question submits the question and listed materials to that service. Connection tests, cloud transcription and read-aloud may also incur charges. [Permissions and costs](docs/guide.md#权限页能改什么)
 
-```sh
-(cd backend && .venv/bin/python -B -m pytest -q)
-(cd frontend && npm run typecheck && npm run lint)
-backend/.venv/bin/python -IB scripts/check_device_integration_api.py
-backend/.venv/bin/python -IB scripts/check_voice_settings_api.py
-node --test scripts/test_qwen_voice.mjs
-```
-
-These checks use temporary databases and fictional content. Live providers, audio input and pairing a physical phone across networks require separate verification. [Full checks and scope](docs/guide.md#开发验证)
-
-</details>
-
-[Guide in Chinese](docs/guide.md) · [Changelog](CHANGELOG.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [MIT license](LICENSE)
+[Development checks](docs/guide.md#开发验证) · [Changelog](CHANGELOG.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [MIT license](LICENSE)
