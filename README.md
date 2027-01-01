@@ -1,7 +1,10 @@
-![拾知 Shizhi · 把不同 Agent 的问答收进本机知识库](docs/overview/cover-zh.png)
+<picture>
+  <source media="(max-width: 660px)" srcset="docs/overview/cover-compact-zh.png">
+  <img src="docs/overview/cover-zh.png" alt="拾知 Shizhi · 把不同 Agent 的问答收进本机知识库">
+</picture>
 
 <p align="center">
-  <strong>简体中文</strong>　·　<a href="README.en.md">English</a>　·　<a href="#快速开始">快速开始</a>　·　<a href="docs/guide.md">使用指南</a>　·　<a href="https://github.com/zhiqin177/shizhi/archive/refs/heads/main.zip">下载源码</a>
+  <a href="README.en.md">English</a> · <a href="#快速开始">快速开始</a> · <a href="docs/guide.md">使用指南</a> · <a href="https://github.com/zhiqin177/shizhi/archive/refs/heads/main.zip">下载源码</a>
 </p>
 
 **上次那个好办法，我是在哪个 AI 里问的？**
@@ -12,7 +15,10 @@
 
 比如，做「语音笔记」时，你在 **Codex** 里讨论过摘记如何定位，在 **Claude Code** 里问过断网重传，又用 **Gemini CLI** 研究过转写延迟。过了一周，打开拾知，在右侧伴读栏选「本机检索」，输入 `语音笔记` 并发送。
 
-[![拾知当前源码和虚构样例。中间按来源列出三条研究问答，右侧按同一关键词查到三段原文](docs/overview/agent-search.png)](docs/overview/agent-search.png)
+<picture>
+  <source media="(max-width: 660px)" srcset="docs/overview/agent-results.png">
+  <img src="docs/overview/agent-search.png" alt="在本机搜索语音笔记，查到三个来源的虚构问答原文">
+</picture>
 
 点结果下的 **核对原文**，拾知会打开收录的对话，标出那句话。想留作判断依据，可以连同上下文一起读，再把原句和自己的想法存进摘记。
 

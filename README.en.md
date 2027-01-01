@@ -1,7 +1,10 @@
-![Shizhi · One local library for your AI answers](docs/overview/cover-en.png)
+<picture>
+  <source media="(max-width: 660px)" srcset="docs/overview/cover-compact-en.png">
+  <img src="docs/overview/cover-en.png" alt="Shizhi · One local library for your AI answers">
+</picture>
 
 <p align="center">
-  <a href="README.md">简体中文</a>　·　<strong>English</strong>　·　<a href="#quick-start">Quick start</a>　·　<a href="docs/guide.md">Guide in Chinese</a>　·　<a href="https://github.com/zhiqin177/shizhi/archive/refs/heads/main.zip">Download source</a>
+  <a href="README.md">简体中文</a> · <a href="#quick-start">Quick start</a> · <a href="docs/guide.md">Guide</a> · <a href="https://github.com/zhiqin177/shizhi/archive/refs/heads/main.zip">Source</a>
 </p>
 
 **Which AI did I ask about that last week?**
@@ -12,7 +15,10 @@ Shizhi collects research questions and answers from the AI apps and command-line
 
 Imagine building a voice notes app. You asked **Codex** where old highlights should point after an edit, **Claude Code** how to avoid duplicate uploads, and **Gemini CLI** how to measure transcription speed. A week later, choose local search (本机检索) in the side panel and send `语音笔记` (“voice notes”).
 
-[![Three imported Q&A threads in the center and matching passages in the local search panel](docs/overview/agent-search.png)](docs/overview/agent-search.png)
+<picture>
+  <source media="(max-width: 660px)" srcset="docs/overview/agent-results.png">
+  <img src="docs/overview/agent-search.png" alt="Local search found three relevant passages in fictional agent histories">
+</picture>
 
 Click **核对原文** below a result. Shizhi opens the saved exchange and highlights the passage. Read the surrounding text or save a quote alongside your own note.
 
