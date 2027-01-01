@@ -171,7 +171,7 @@ def test_old_and_new_cursors_resume_on_the_same_unwritten_question(paths, tmp_pa
         assert seen == ([LAST] if prior else [PROCESS, Q, LAST])
         with u.client.app.state.db() as db:
             saved = db.get(Source, src["id"]).checkpoint[key]
-            assert (saved["qa"], saved["next"]) == ((prior, 1) if prior else (7, 2))
+            assert (saved["qa"], saved["next"]) == ((prior, 1) if prior else (8, 2))
     with offline(paths) as u:
         stats = sync(u, src)
         assert stats["added"] == 1 and stats["duplicates"] == 0

@@ -24,6 +24,7 @@ from app.services import (
     retrieval_tasks,
 )
 from app.services.report_identity import report_digest
+from app.services.research_visibility import searchable_body
 from app.services.retrieval_match import literal_match, matcher, prefixes
 from app.services.retrieval_types import Passage, Plan
 from app.tools.documents import AI_EXTENSIONS
@@ -82,11 +83,12 @@ def _plan(db, owner, q, options, title=None):
     return initial
 
 
-def _text_fields():
+def _text_fields(*, readable_only=False):
     title = func.coalesce(func.json_extract(Entry.edits, "$.title"), Entry.title)
     tags = func.coalesce(func.json_extract(Entry.edits, "$.tags"), Entry.tags)
     category = func.coalesce(func.json_extract(Entry.edits, "$.category"), Entry.category)
-    return title, library.effective_body(), tags, category
+    body = library.effective_body()
+    return title, searchable_body(category, body) if readable_only else body, tags, category
 
 
 def _words(plan):
@@ -213,8 +215,8 @@ def _source_scope(owner, source, filters):
     return [*filters, proof]
 
 
-def _matching_rows(db, owner, plan, options, filters, tags_table, *, scoped=False):
-    title, body, tags, category = _text_fields()
+def _matching_rows(db, owner, plan, options, filters, tags_table, *, scoped=False, readable_only=False):
+    title, body, tags, category = _text_fields(readable_only=readable_only)
     words = _words(plan)
     check = matcher(plan)
     expand = bool(plan.groups or plan.must)
@@ -267,10 +269,10 @@ def _matching_rows(db, owner, plan, options, filters, tags_table, *, scoped=Fals
             yield row, tag_values, how
 
 
-def _additional(db, owner, plan, options, filters, query, skip):
+def _additional(db, owner, plan, options, filters, query, skip, *, readable_only=False):
     # A second pass uses the very same owned WHERE clause and the effective fields.
     # Do not use tags, filenames or a previous edition as substitutes for missing text.
-    title, body, _, category = _text_fields()
+    title, body, _, category = _text_fields(readable_only=readable_only)
     conditions = _source_scope(owner, options.source, filters)
 
     def near(field, hint):
@@ -311,9 +313,22 @@ def _supplement(plan, query, row, title, body, category):
     )
 
 
-def _current(db, owner, plan, options, filters, tags_table, *, scoped=False, allow_leads=True):
+def _current(
+    db,
+    owner,
+    plan,
+    options,
+    filters,
+    tags_table,
+    *,
+    scoped=False,
+    allow_leads=True,
+    readable_only=False,
+):
     topic, exact = retrieval_intent.evidence_plans(plan)
-    rows = _matching_rows(db, owner, topic, options, filters, tags_table, scoped=scoped)
+    rows = _matching_rows(
+        db, owner, topic, options, filters, tags_table, scoped=scoped, readable_only=readable_only
+    )
     seen = set()
     answered = False
     rank = retrieval_rank.for_search()
@@ -346,14 +361,16 @@ def _current(db, owner, plan, options, filters, tags_table, *, scoped=False, all
             answered |= item.sufficient
             yield item
     if not answered and (query := retrieval_recall.prepare(plan)):
-        for item in _additional(db, owner, plan, options, filters, query, seen):
+        for item in _additional(
+            db, owner, plan, options, filters, query, seen, readable_only=readable_only
+        ):
             if allow_leads or not item.passage.related:
                 answered |= item.sufficient
                 yield item
     if not answered and (retry := retrieval_paraphrase.prepare(plan)):
         reading = retry.plan
         for row, tags, how in _matching_rows(
-            db, owner, reading, options, filters, tags_table, scoped=scoped
+            db, owner, reading, options, filters, tags_table, scoped=scoped, readable_only=readable_only
         ):
             item = _rank_reading(
                 reading,
@@ -447,13 +464,32 @@ def _combine(left, right):
 
 
 def _search(
-    db, owner, plan, options, filters, tags_table, *, similar, entry=None, edition=None, scoped=False
+    db,
+    owner,
+    plan,
+    options,
+    filters,
+    tags_table,
+    *,
+    similar,
+    entry=None,
+    edition=None,
+    scoped=False,
+    readable_only=False,
 ):
     def read(part):
         if edition:
             return _historical(db, owner, part, options, filters, entry, edition)
         return _current(
-            db, owner, part, options, filters, tags_table, scoped=scoped, allow_leads=similar
+            db,
+            owner,
+            part,
+            options,
+            filters,
+            tags_table,
+            scoped=scoped,
+            allow_leads=similar,
+            readable_only=readable_only,
         )
 
     parts = retrieval_parts.split_question(plan)
@@ -505,7 +541,9 @@ def _window(db, owner, options, matches):
 def ranked_page(db, owner, q, options, filters, tags_table, *, readable_only=False):
     """Legacy cards keep their exact shape and explicitly grouped count."""
     plan = _plan(db, owner, q, options)
-    matches, _ = _search(db, owner, plan, options, filters, tags_table, similar=False)
+    matches, _ = _search(
+        db, owner, plan, options, filters, tags_table, similar=False, readable_only=readable_only
+    )
     window = _window(db, owner, options, matches)
     cards = library.cards(
         db, owner, [row for _, row in window], _words(plan)[0], readable_only=readable_only
@@ -513,7 +551,7 @@ def ranked_page(db, owner, q, options, filters, tags_table, *, readable_only=Fal
     for card, (item, row) in zip(cards, window, strict=True):
         span = item.passage
         text = row.edits.get("body", row.body)
-        if span.end and len(text) > 230:
+        if span.end and len(text) > 230 and not card.missing:
             card.excerpt = " ".join(text[span.start : span.end].split())
     return LibraryPage(
         items=cards,

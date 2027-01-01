@@ -4,6 +4,7 @@ import re
 import unicodedata
 
 from app.services import quality
+from app.services.research_permissions import WINDOW, permission_turn
 
 # Match complete control replies only. A question about NO_REPLY, or an answer
 # explaining it, is useful technical material.
@@ -89,6 +90,14 @@ def placeholder(text: str) -> bool:
     if not isinstance(text, str) or len(text) > 64:
         return False
     return bool(_MARKER.fullmatch(_INTRO.sub("", text.strip(), count=1)))
+
+
+def absent_reply(text: str) -> bool:
+    """A stored control reply must not become a research finding."""
+    return isinstance(text, str) and (placeholder(text) or permission_turn(text))
+
+
+REPLY_WINDOW = WINDOW + 1
 
 
 def control_reply(text: str) -> bool:

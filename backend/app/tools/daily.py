@@ -281,7 +281,9 @@ def deliveries(messages, issue=None, *, as_of=None):
             if MARKER.search(heading[:100]) or (msg.thread, msg.request) in requests:
                 reject("too_large")
             continue
-        text, why = usable_answer(replace(msg, text=without_operations(msg.text)))
+        text, why = usable_answer(
+            replace(msg, text=without_operations(msg.text)), filter_approvals=False
+        )
         if why:
             continue
         lines = text.splitlines()

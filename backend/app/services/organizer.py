@@ -26,6 +26,7 @@ from app.services import library, news, quality
 from app.services.agent import ERRORS, expired, require_current, unique_keys
 from app.services.permissions import UNSAFE, sanitize
 from app.services.research import INJECTION, Message, digest, usable_answer
+from app.services.research_permissions import permission_turn
 from app.tools import providers
 from app.tools.accounts import guard_dispatch, probe
 from app.tools.documents import private_text, protect_credentials
@@ -127,6 +128,7 @@ def checked_source(db, owner, pick, position, cfg, *, daily=False):
             row.category != "question"
             or data["category"] != "question"
             or (row.missing and not row.edits.get("body"))
+            or permission_turn(title)
             or not usable_answer(Message("", "", "assistant", text, 0, 0))[0]
         ):
             raise AppError("no_answer", "只可选择有可靠回答的研究问答。", 422)

@@ -9,11 +9,16 @@ from app.schemas import library_ask as spec
 from app.schemas.retrieval import Retrieve
 from app.services import ask_passages as passages
 from app.services import library, model_choices, provenance, retrieval
+from app.services.research_permissions import permission_turn
 
 
 def _original(db, owner, key, version, project):
     row = owned(db, Entry, owner, key, version)
     if row.missing or "body" in row.edits or not row.body:
+        return None
+    if row.category == "question" and (
+        permission_turn(row.edits.get("title", row.title)) or permission_turn(row.body)
+    ):
         return None
     if project is not None:
         link = db.scalar(

@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 from app.services import quality, research_content
+from app.services.research_permissions import permission_turn
 from app.tools.documents import private_text
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
@@ -169,7 +170,9 @@ def tags_for(title, text):
     return list(dict.fromkeys(tags))[:12]
 
 
-def _filtered_question(raw: str, context=False, *, legacy_cursor=False, previous_intent=False) -> str:
+def _filtered_question(
+    raw: str, context=False, *, legacy_cursor=False, previous_intent=False, filter_approvals=True
+) -> str:
     if not raw or len(raw) > 12000:
         return ""
     normalized_raw = unicodedata.normalize("NFKC", raw)
@@ -196,6 +199,7 @@ def _filtered_question(raw: str, context=False, *, legacy_cursor=False, previous
             or (quality.administrative(clean) and not technical)
             or (not legacy_cursor and quality.coordination(clean))
             or CONTACT.fullmatch(clean)
+            or (filter_approvals and permission_turn(clean))
         ):
             continue
         request = REQUEST.match(clean)
@@ -233,6 +237,8 @@ def _display_title(title: str, issue) -> str:
 
 
 def question_only(raw: str, context=False, *, issue=None) -> str:
+    if permission_turn(raw):
+        return ""
     title = _display_title(_filtered_question(raw, context), issue)
     return "" if research_content.housekeeping(title) else title
 
@@ -255,6 +261,9 @@ class Message:
     # Only for adjacency checks within one export. Never part of a turn ID.
     segment: int = 0
     split_conflict: bool = False
+    # A dialog can be serialized with a human or assistant role. Keep the
+    # physical row for adjacency and old checkpoint ordering.
+    approval: bool = False
 
     @property
     def message_ref(self):
@@ -283,6 +292,9 @@ class Research:
     # The displayed prompt represents several distinct, eligible questions
     # with one message ID. A later adjacent reply cannot resolve that group.
     multiple_message_prompts: bool = field(default=False, repr=False)
+    # Never persisted. Old parsers count the original slots before selection.
+    approval_prompt: bool = field(default=False, repr=False)
+    approval_reply: bool = field(default=False, repr=False)
 
 
 def short_receipt(text: str) -> bool:
@@ -294,13 +306,15 @@ def short_receipt(text: str) -> bool:
     return len(text) < 120 and bool(ACK.search(text) or CHAT.fullmatch(text))
 
 
-def usable_answer(item, *, cursor=False, previous_intent=False):
+def usable_answer(item, *, cursor=False, previous_intent=False, filter_approvals=True):
     """Old cursor grouping must run before discarding newly recognized control replies."""
     if not item.complete or not item.text.strip():
         return "", "incomplete"
     text = item.text.strip()
     if private_text(text) or INJECTION.search(text) or len(text) > 120000:
         return "", "unsafe_answer"
+    if filter_approvals and not cursor and (item.approval or permission_turn(text)):
+        return "", "incomplete"
     if cursor or previous_intent:
         if quality.noise(text) or (len(text) < 120 and (ACK.search(text) or CHAT.fullmatch(text))):
             return "", "incomplete"
@@ -349,14 +363,18 @@ def _message_replays(copies):
 
 
 def select_records(records):
-    """Apply selection after replay resolution, preserving v5/v6 resume offsets."""
+    """Apply selection after replay resolution, preserving v5–v7 resume offsets."""
     selected = []
     for row in records:
-        if research_content.housekeeping(row.title):
+        if (
+            row.approval_prompt
+            or research_content.housekeeping(row.title)
+            or permission_turn(row.title)
+        ):
             continue
         # Keep revision grouping unchanged even for repeated messages. A bare
         # machine status is never evidence for the answer to a real question.
-        if row.body and research_content.control_reply(row.body):
+        if row.body and (row.approval_reply or research_content.control_reply(row.body)):
             row = replace(row, body="", missing="incomplete", answer_at=0)
         selected.append(row)
     return selected
@@ -371,14 +389,18 @@ def pair(
     legacy_cursor=False,
     cursor_rows=False,
     previous_intent=False,
+    legacy_approvals=False,
 ):
     """Exact request joins first. Legacy Orca permits one unambiguous adjacent answer."""
     previous_intent = legacy_cursor or previous_intent
+    legacy_approvals = previous_intent or legacy_approvals
     by_thread = defaultdict(list)
     seen = set()
     for m in messages:
         if m.role not in ("user", "assistant") or not m.thread:
             continue
+        if not m.approval and (m.role == "user" or legacy_approvals) and permission_turn(m.text):
+            m = replace(m, approval=True)
         # Without a request, every user is a boundary, even an exact replay.
         # Its adjacent answer must not slide back onto another question.
         if not m.request or m.anonymous:
@@ -407,6 +429,10 @@ def pair(
         keyed = defaultdict(list)
         users = defaultdict(list)
         for m in rows:
+            if m.role == "user" and m.approval and not legacy_approvals:
+                # A decision in a keyed turn is not a competing question.
+                # Keep it in rows so unkeyed answers cannot cross the boundary.
+                continue
             if m.role == "user" and (m.request or m.message_ref):
                 users[bool(m.request), m.request or m.ref].append(m)
             elif m.request:
@@ -444,8 +470,16 @@ def pair(
             # These are alternatives within one turn, not follow-ups to
             # one another. Classify each against the context before the group.
             before = prior_context.setdefault(group, context) if repeated else context
+            if m.approval and not legacy_approvals:
+                filtered += 1
+                context = False
+                continue
             question = _filtered_question(
-                m.text, before, legacy_cursor=legacy_cursor, previous_intent=previous_intent
+                m.text,
+                before,
+                legacy_cursor=legacy_cursor,
+                previous_intent=previous_intent,
+                filter_approvals=not legacy_approvals,
             )
             title = _display_title(question, issue if m.complete else None)
             context = bool(title) or (repeated and group in pending)
@@ -492,6 +526,7 @@ def pair(
             else:
                 candidates = following
             answers = []
+            approval_reply = False
             for candidate in candidates:
                 if m.at and candidate.at and candidate.at < m.at:
                     missing = "unlinked"
@@ -500,6 +535,7 @@ def pair(
                     candidate,
                     cursor=legacy_cursor or (replay and previous_intent),
                     previous_intent=previous_intent,
+                    filter_approvals=not legacy_approvals,
                 )
                 if (
                     text
@@ -509,6 +545,7 @@ def pair(
                     text, reason = "", "incomplete"
                 if text:
                     answers.append((text, candidate.at))
+                    approval_reply |= candidate.approval
                 else:
                     missing = reason
             body, answer_at = "", 0
@@ -554,6 +591,8 @@ def pair(
                 explicit_request=None if m.anonymous or not (m.request or m.ref) else bool(m.request),
                 ambiguous_refs=(m.ref,) if m.request and m.ref and m.ref != m.request else (),
                 question_at=m.at,
+                approval_prompt=m.approval,
+                approval_reply=approval_reply,
             )
             if replay:
                 pos = pending.setdefault(group, len(results))

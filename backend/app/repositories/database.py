@@ -16,7 +16,8 @@ from app.core.config import BACKEND
 from app.services.daily_evidence import daily_checker, daily_index, daily_reader
 from app.services.daily_original import search_reader
 from app.services.report_identity import report_digest
-from app.services.research_content import placeholder
+from app.services.research_content import absent_reply
+from app.services.research_permissions import permission_turn
 from app.services.research_visibility import readable
 from app.tools.news_versions import conflicts
 
@@ -106,7 +107,8 @@ def database(folder: Path):
         @event.listens_for(engine, "connect")
         def pragmas(conn, _):
             conn.create_function("research_readable", 2, readable, deterministic=True)
-            conn.create_function("research_placeholder", 1, placeholder, deterministic=True)
+            conn.create_function("research_approval", 1, permission_turn, deterministic=True)
+            conn.create_function("research_placeholder", 1, absent_reply, deterministic=True)
             conn.create_function("benchmark_conflict", 4, benchmark_conflict, deterministic=True)
             encoding = conn.execute("PRAGMA encoding").fetchone()[0]
             conn.create_function(

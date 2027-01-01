@@ -18,6 +18,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from app.services.research import Message, digest, timestamp, usable_answer
+from app.services.research_permissions import approval_event
 from app.tools.documents import ReadIssue, direct_files, read_bytes, text_bytes
 from app.tools.project_inventory import project_folders
 
@@ -434,6 +435,7 @@ def _events(numbered, namespace, fallback, issue, native_daily, basis=0, cuts=()
                 anonymous=anonymous,
                 legacy_first=digest(None, role, text, 0) if anonymous and basis == 0 else "",
                 segment=bisect_right(cuts, n),
+                approval=not native_daily and approval_event(row, msg, row.get("content")),
             ),
         )
 

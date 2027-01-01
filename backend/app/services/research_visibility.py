@@ -18,6 +18,7 @@ from app.services.research import (
     REQUEST_ACTION,
     short_receipt,
 )
+from app.services.research_permissions import permission_turn
 
 HEAD = 400
 
@@ -34,6 +35,7 @@ def readable(title, answer_head):
     if (
         not clean
         or research_content.housekeeping(clean)
+        or permission_turn(clean)
         or research_content.CONTEXT_ONLY.fullmatch(clean)
         or CHAT.fullmatch(clean)
         or CONTACT.fullmatch(clean)
@@ -55,6 +57,8 @@ def readable(title, answer_head):
         # A progress preamble may precede a substantive conclusion. Never
         # classify the entire reply as an update from a truncated prefix.
         return True
+    if permission_turn(answer_head):
+        return True
     answer = research_content.reply_content(answer_head.strip())
     return not (
         not answer
@@ -63,6 +67,15 @@ def readable(title, answer_head):
         or CONTACT.fullmatch(answer)
         or DELIVERY.search(FILLER.sub("", answer))
         or short_receipt(answer)
+    )
+
+
+def searchable_body(category, body):
+    """Hide absent replies before matching, ranking or paginating a reading search."""
+    return case(
+        (category != "question", body),
+        (func.research_placeholder(func.substr(body, 1, research_content.REPLY_WINDOW)) == 1, ""),
+        else_=body,
     )
 
 

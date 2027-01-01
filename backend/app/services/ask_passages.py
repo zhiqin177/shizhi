@@ -5,10 +5,11 @@ from collections import defaultdict
 from dataclasses import dataclass
 from heapq import heappush, heappushpop
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select, true
 
 from app.models.library import Entry
 from app.services import ask_fields, library
+from app.services.research_content import REPLY_WINDOW
 
 # One cursor to find usable substrings, one batched pass for all follow-ups.
 # Do not use a user's paginated card excerpts as the corpus.
@@ -81,6 +82,20 @@ def corpus(db, owner, options):
         .where(
             *filters,
             Entry.missing == "",
+            # A legacy approval cannot supply a lead or crowd out valid evidence.
+            case(
+                (
+                    Entry.category == "question",
+                    (
+                        func.research_approval(
+                            func.coalesce(func.json_extract(Entry.edits, "$.title"), Entry.title)
+                        )
+                        == 0
+                    )
+                    & (func.research_approval(func.substr(Entry.body, 1, REPLY_WINDOW)) == 0),
+                ),
+                else_=true(),
+            ),
             Entry.body != "",
             func.json_type(Entry.edits, "$.body").is_(None),
         )

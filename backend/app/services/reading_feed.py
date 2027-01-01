@@ -17,7 +17,7 @@ from app.services.home import project_signals
 from app.services.reading_time import reading_time
 from app.services.research import SHANGHAI
 from app.services.research_content import answer_lead
-from app.services.research_visibility import eligible
+from app.services.research_visibility import eligible, searchable_body
 from app.tools import daily
 
 _SECTIONS = {
@@ -177,6 +177,8 @@ def _query(db, owner, data, now, *, keys=None):
             # Apply the same rule to lists, calendar, history and keyed detail.
             # Genuine unanswered questions stay visible with their missing reason.
             filters.append(eligible(category, *fields))
+            if data.q:
+                fields = (title, searchable_body(category, fields[1]))
             meta_values = tags
             if data.project_id:
                 filters.append(

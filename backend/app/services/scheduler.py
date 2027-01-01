@@ -49,8 +49,9 @@ RESEARCH_PAGE = 2000
 # v5 groups message IDs without a request. Conflicts can shrink a group and dated revisions grow it.
 # v6 skips coordination and agent mail. v7 recognizes technical questions
 # beginning with an operation and substantive answers after receipts.
-# Retry unfinished v5/v6 offsets with the parser that originally counted them.
-RESEARCH_CURSOR_VERSION = 7
+# v8 distinguishes approval dialogs from questions and competing answers.
+# Retry unfinished v5–v7 offsets with the parser that originally counted them.
+RESEARCH_CURSOR_VERSION = 8
 
 
 def restore_slot(task, source):
@@ -201,7 +202,7 @@ class Collector:
         parser_version = RESEARCH_CURSOR_VERSION
         if (
             isinstance(cursor, dict)
-            and cursor.get("qa") in (5, 6, RESEARCH_CURSOR_VERSION)
+            and cursor.get("qa") in (5, 6, 7, RESEARCH_CURSOR_VERSION)
             and cursor.get("signature") == sig
             and cursor.get("grant") == source.version
         ):
@@ -232,6 +233,7 @@ class Collector:
                 issue=self.issue,
                 legacy_cursor=parser_version == 5,
                 previous_intent=parser_version < 7,
+                legacy_approvals=parser_version < 8,
                 cursor_rows=True,
             )
             self.stats.filtered += filtered

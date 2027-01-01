@@ -7,6 +7,7 @@ from collections.abc import Iterable
 from itertools import islice
 
 from app.services.research import Message, digest, timestamp
+from app.services.research_permissions import approval_event
 from app.tools.documents import ReadIssue
 
 
@@ -401,6 +402,7 @@ def messages(rows: Iterable, kind, namespace, stamp, issue, *, offset=0, active=
                 fallback_at=0 if when else stamp,
                 anonymous=anonymous,
                 legacy_first=digest(thread, role, 0, text) if anonymous else "",
+                approval=approval_event(row, event, row.get("data"), content),
             )
         )
     if incompatible:

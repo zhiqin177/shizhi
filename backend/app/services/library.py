@@ -474,7 +474,7 @@ def excerpt(text, query):
 def reading_answer(data, missing):
     """Only the reading view treats a legacy control token as an absent reply."""
     body = data["body"]
-    if data["category"] == "question" and research_content.placeholder(body):
+    if data["category"] == "question" and research_content.absent_reply(body):
         return "", "incomplete"
     return body, "" if body.strip() else (missing or "no_answer")
 
@@ -575,7 +575,7 @@ def search_filters(db, owner, options, *, history=False, readable_only=False):
             filters.extend(
                 [
                     category == "question",
-                    (body == "") | (func.research_placeholder(func.substr(body, 1, 65)) == 1),
+                    research_visibility.searchable_body(category, body) == "",
                 ]
             )
         else:
