@@ -122,8 +122,12 @@
   overscroll-behavior: contain;
   scroll-padding: 6px;
   scrollbar-width: thin;
-  margin: 0 -10px;
   padding: 1px 0;
+}
+/* Only grouped lists inset their rows. Keep plain workspace rows on the
+   same edges as Select all, the selection count and the daily check. */
+.card .rows:has(> .group, > .single) {
+  margin-inline: -10px;
 }
 .card .single,
 .card .group {
